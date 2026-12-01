@@ -49,6 +49,13 @@
       <div class="stat"><div class="v" id="ritmo">–</div><div class="k">Partidas por minuto</div></div>
       <div class="stat"><div class="v" id="todos">–</div><div class="k">Partidas de todos los voluntarios (últimas 24 h)</div></div>
     </div>
+    <h3>Qué tan fuerte es MK Chess ahora</h3>
+    <div class="stats">
+      <div class="stat"><div class="v" id="xElo">–</div><div class="k">ELO estimado (escala CCRL)</div></div>
+      <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno</div></div>
+      <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
+    </div>
+    <p class="nota">Se actualiza solo cada minuto: apenas una versión nueva gana su prueba o hay una medición nueva, aparece acá (GitHub puede tardar hasta 5 minutos en publicarla).</p>
     <h3>Ayudando ahora mismo</h3>
     <div class="stats">
       <div class="stat"><div class="v" id="personas">–</div><div class="k">Personas ayudando</div></div>
@@ -135,6 +142,26 @@ async function enviar(forzar) {
   }
   mostrar();
 }
+
+// ---------- ELO actual del motor (los mismos datos que la página principal)
+const RAW_DATA = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/";
+async function leerJson(nombre) {
+  for (const url of [RAW_DATA + nombre + "?t=" + Date.now(), nombre + "?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) return await r.json(); } catch (e) {}
+  }
+  return null;
+}
+async function mostrarElo() {
+  const ext = await leerJson("elo_externo.json");
+  if (ext && ext.externo && ext.externo.length) { const m = ext.externo[ext.externo.length - 1]; $("xElo").textContent = m.elo + " ± " + m.error; }
+  else $("xElo").textContent = "midiendo";
+  const d = await leerJson("elo.json");
+  if (d && d.versiones && d.versiones.length) {
+    const v = d.versiones[d.versiones.length - 1];
+    $("sElo").textContent = Math.round(v.elo); $("sVer").textContent = "v" + v.version;
+  }
+}
+mostrarElo(); setInterval(mostrarElo, 60000);
 
 // ---------- cuánta gente y cuántos núcleos están ayudando ahora (números reales, públicos)
 const ID_AYUDA = (() => {
