@@ -1,5 +1,5 @@
 {
- "servidor": "",
+ "servidor": "https://mkchess-voluntarios.elrinodesco.workers.dev",
  "nodos": 5000,
  "nota": "servidor: dirección del receptor en Cloudflare (cloudflare/worker.js). nodos: debe ser igual a NODOS en .github/workflows/entrenar.yml"
 }
