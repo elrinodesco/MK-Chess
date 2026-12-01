@@ -16,6 +16,7 @@ import scipy.sparse as sp
 H, QA, QB, SCALE = 256, 255, 64, 400
 LAMBDA = 0.75          # peso del puntaje de la búsqueda frente al resultado de la partida
 LOTE = 16384
+SCRELU = False         # activación: False = CReLU (versión 1 del archivo), True = SCReLU (versión 2)
 REG = np.dtype([("n", "u1"), ("stm", "u1"), ("score", "<i2"), ("res", "u1"), ("pad", "u1", 3),
                 ("sq", "u1", 32), ("pc", "u1", 32)])
 
@@ -58,6 +59,8 @@ class Red:
     def adelante(self, xs, xn):
         pre = np.concatenate([xs @ self.p["w1"], xn @ self.p["w1"]], 1) + np.tile(self.p["b1"], 2)
         h = np.clip(pre, 0, 1)
+        if SCRELU:
+            h = h * h
         return pre, h, h @ self.p["w2"] + self.p["b2"][0]
 
     def paso(self, xs, xn, y, lr):
@@ -67,6 +70,8 @@ class Red:
         dout = (2 * (p - y) * p * (1 - p) / len(y)).astype(np.float32)
         g = {"w2": h.T @ dout, "b2": np.array([dout.sum()], np.float32)}
         dh = np.outer(dout, self.p["w2"]) * ((pre > 0) & (pre < 1))
+        if SCRELU:
+            dh = dh * (2 * np.clip(pre, 0, 1))
         ds, dn = dh[:, :H], dh[:, H:]
         g["b1"] = ds.sum(0) + dn.sum(0)
         g["w1"] = np.asarray(xs.T @ ds) + np.asarray(xn.T @ dn)
@@ -88,7 +93,7 @@ class Red:
 def exportar(red, ruta):
     q = lambda x, s: np.clip(np.round(x * s), -32767, 32767).astype("<i2")
     with open(ruta, "wb") as f:
-        f.write(b"MKNN" + struct.pack("<II", 1, H))
+        f.write(b"MKNN" + struct.pack("<II", 2 if SCRELU else 1, H))
         f.write(q(red.p["w1"], QA).tobytes()); f.write(q(red.p["b1"], QA).tobytes())
         f.write(q(red.p["w2"], QB).tobytes())
         f.write(struct.pack("<i", int(round(float(red.p["b2"][0]) * QA * QB))))
@@ -97,7 +102,7 @@ def exportar(red, ruta):
 def importar(red, ruta):
     """Carga una red guardada (enteros) como punto de partida."""
     raw = open(ruta, "rb").read()
-    assert raw[:4] == b"MKNN" and struct.unpack("<II", raw[4:12]) == (1, H), "red con formato distinto"
+    assert raw[:4] == b"MKNN" and struct.unpack("<II", raw[4:12]) == (2 if SCRELU else 1, H), "red con formato distinto"
     o = 12
     w1 = np.frombuffer(raw, "<i2", 768 * H, o).reshape(768, H); o += 768 * H * 2
     b1 = np.frombuffer(raw, "<i2", H, o); o += H * 2
@@ -114,6 +119,9 @@ def main():
     desde, lr0 = None, 1e-3
     if "--desde" in args:
         i = args.index("--desde"); desde = args[i + 1]; del args[i:i + 2]
+    global SCRELU
+    if "--screlu" in args:
+        args.remove("--screlu"); SCRELU = True
     if "--lr" in args:
         i = args.index("--lr"); lr0 = float(args[i + 1]); del args[i:i + 2]
     salida, minutos, archivos = args[0], float(args[1]), args[2:]

@@ -1,0 +1,3 @@
+opciones=--screlu
+minutos=120
+datos=datos_*.bin.gz

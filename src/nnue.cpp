@@ -27,7 +27,8 @@ bool leer_red(const unsigned char* d, size_t n, Net& net) {
     uint32_t ver, h;
     std::memcpy(&ver, d + 4, 4);
     std::memcpy(&h, d + 8, 4);
-    if (ver != 1 || h != H) return false;
+    if ((ver != 1 && ver != 2) || h != H) return false;
+    net.activacion = (int)ver;
     const unsigned char* p = d + 12;
     std::memcpy(net.w1, p, sizeof(net.w1)); p += sizeof(net.w1);
     std::memcpy(net.b1, p, sizeof(net.b1)); p += sizeof(net.b1);
@@ -89,7 +90,21 @@ static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
     return s;
 }
 
+// SCReLU: cada neurona aporta (recortada)^2 * peso; se suma en 64 bits y se vuelve a la escala QA*QB
+static inline int64_t screlu_dot(const int16_t* x, const int16_t* w) {
+    int64_t s = 0;
+    for (int i = 0; i < H; i++) {
+        int v = x[i] < 0 ? 0 : x[i] > QA ? QA : x[i];
+        s += (int64_t)(v * w[i]) * v;
+    }
+    return s;
+}
+
 int evaluate(const Acc& a, int stm) {
+    if (cur->activacion == 2) {
+        int64_t s = (screlu_dot(a.v[stm], W2[0]) + screlu_dot(a.v[stm ^ 1], W2[1])) / QA + B2;
+        return int(s * SCALE / (QA * QB));
+    }
     int32_t s = crelu_dot(a.v[stm], W2[0]) + crelu_dot(a.v[stm ^ 1], W2[1]) + B2;
     return int((int64_t)s * SCALE / (QA * QB));
 }

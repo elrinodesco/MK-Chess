@@ -25,6 +25,7 @@ struct alignas(64) Net {
     int16_t b1[H];
     int16_t w2[2][H];
     int32_t b2;
+    int activacion;  // 1 = CReLU (recortada), 2 = SCReLU (recortada y al cuadrado)
 };
 
 extern bool enabled;
