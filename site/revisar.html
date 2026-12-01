@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Revisión de partida</title>
 <style>
+  /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
+  * { touch-action: manipulation; }
+  button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
     --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --border: #2a313c;
     --light: #ebecd0; --dark: #739552; --last: rgba(255, 255, 51, .5);
@@ -371,7 +374,8 @@ function textoResultado() {
 async function cargar() {
   const qs = new URLSearchParams(location.search), h = location.hash;
   try {
-    if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));
+    if (qs.get("p")) P = Partidas.descompactar(qs.get("p").replace(/[^0-9A-Za-z]/g, ""));
+    else if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));  // links viejos
     else if (qs.get("id")) P = Partidas.buscar(qs.get("id"));
   } catch (e) { P = null; }
   if (!P) { $("coach").innerHTML = `<div class="txt"><b>No encontré esa partida.</b><br>Puede que el link esté incompleto o que la partida ya no esté en este navegador.</div>`; return; }

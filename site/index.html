@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MK Chess</title>
 <style>
+  /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
+  * { touch-action: manipulation; }
+  button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
     --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff;
     --light: #ebecd0; --dark: #739552; --sel: #f5f682; --last: rgba(255, 255, 51, .5); --dot: rgba(0,0,0,.28);

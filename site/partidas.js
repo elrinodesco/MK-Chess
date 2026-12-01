@@ -65,7 +65,59 @@ const Partidas = (() => {
     return { id: "compartida", nombre: c.n || "Jugador", color: c.c === "b" ? "b" : "w", jugadas: c.m ? c.m.split(" ") : [],
       resultado: c.r || "*", motivo: c.t || "", version: c.v, fecha: c.d, tiempo: c.s, fenInicial: c.f || INICIAL, compartida: true };
   }
-  function linkCompartir(p) { return new URL("revisar.html#g=" + codificar(p), location.href).href; }
+  // Link corto para compartir: la partida va empaquetada en bytes y escrita solo con letras y números,
+  // porque WhatsApp y otras apps toman "_", "-", "~" o "*" como formato y cortan el link.
+  const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const PROMO = "nbrq";
+  function aB62(bytes) {
+    let n = 1n;  // el 1 inicial conserva los ceros del principio
+    for (const x of bytes) n = n * 256n + BigInt(x);
+    let s = "";
+    while (n > 0n) { s = B62[Number(n % 62n)] + s; n /= 62n; }
+    return s;
+  }
+  function deB62(s) {
+    let n = 0n;
+    for (const ch of s) { const v = B62.indexOf(ch); if (v < 0) throw new Error("link inválido"); n = n * 62n + BigInt(v); }
+    const b = [];
+    while (n >= 256n) { b.unshift(Number(n % 256n)); n /= 256n; }
+    if (n !== 1n) throw new Error("link inválido");
+    return Uint8Array.from(b);
+  }
+  function compactar(p) {
+    const b = [1];
+    const txt = (t) => { const u = new TextEncoder().encode(String(t == null ? "" : t)).slice(0, 255); b.push(u.length, ...u); };
+    const sq = (t) => (t.charCodeAt(1) - 49) * 8 + (t.charCodeAt(0) - 97);
+    txt(p.nombre); b.push(p.color === "b" ? 1 : 0); txt(p.resultado); txt(p.motivo); txt(p.version);
+    const seg = Math.max(0, Math.floor((Date.parse(p.fecha) || 0) / 1000));
+    b.push((seg >>> 24) & 255, (seg >>> 16) & 255, (seg >>> 8) & 255, seg & 255);
+    txt(p.tiempo); txt(p.fenInicial && p.fenInicial !== INICIAL ? p.fenInicial : "");
+    for (const j of p.jugadas) {
+      const v = sq(j.slice(0, 2)) | (sq(j.slice(2, 4)) << 6) | ((PROMO.indexOf(j[4]) + 1) << 12);
+      b.push(v >> 8, v & 255);
+    }
+    return aB62(b);
+  }
+  function descompactar(code) {
+    const b = deB62(code);
+    let i = 0;
+    if (b[i++] !== 1) throw new Error("formato desconocido");
+    const txt = () => { const n = b[i++]; const t = new TextDecoder().decode(b.slice(i, i + n)); i += n; return t; };
+    const num = (t) => (/^\d+$/.test(t) ? Number(t) : t || undefined);
+    const casilla = (x) => String.fromCharCode(97 + (x & 7)) + String.fromCharCode(49 + (x >> 3));
+    const nombre = txt(), color = b[i++] ? "b" : "w", resultado = txt(), motivo = txt(), version = num(txt());
+    const seg = ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; i += 4;
+    const tiempo = num(txt()), fen = txt();
+    const jugadas = [];
+    while (i + 1 < b.length) {
+      const v = (b[i] << 8) | b[i + 1]; i += 2;
+      const pr = v >> 12;
+      jugadas.push(casilla(v & 63) + casilla((v >> 6) & 63) + (pr ? PROMO[pr - 1] : ""));
+    }
+    return { id: "compartida", nombre: nombre || "Jugador", color, jugadas, resultado: resultado || "*", motivo, version,
+      fecha: seg ? new Date(seg * 1000).toISOString() : undefined, tiempo, fenInicial: fen || INICIAL, compartida: true };
+  }
+  function linkCompartir(p) { return new URL("revisar.html?p=" + compactar(p), location.href).href; }
 
   // ---- copia en la nube de las guardadas (receptor de Cloudflare, ver cloudflare/worker.js)
   // Cada navegador tiene un código propio; con ese código se recuperan las guardadas en otro lado.
@@ -117,6 +169,6 @@ const Partidas = (() => {
     return { nube: true, enNube: d.guardadas.filter((x) => x.enNube).length, total: d.guardadas.length, bajadas };
   }
 
-  return { leer, registrar, guardar, buscar, guardarAnalisis, nombre, ponerNombre, codificar, decodificar, linkCompartir,
+  return { leer, registrar, guardar, buscar, guardarAnalisis, nombre, ponerNombre, codificar, decodificar, compactar, descompactar, linkCompartir,
     sincronizar, codigo, ponerCodigo, MAX_RECIENTES, MAX_GUARDADAS, INICIAL };
 })();
