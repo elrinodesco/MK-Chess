@@ -135,6 +135,7 @@ jobs:
           git commit -m "Ronda de entrenamiento $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
           for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
       - name: Actualizar la pagina y seguir entrenando
+        if: always()   # aunque falle un paso anterior, la cadena de rondas no se corta
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

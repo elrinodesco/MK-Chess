@@ -67,6 +67,7 @@ def main():
         d["versiones"].append({"version": nueva, "fecha": ahora, "elo": round(ultima["elo"] + e_med, 1),
                                "delta": round(e_med, 1), "error": round(err_med, 1)})
         shutil.copy(candidato, "weights.txt")
+        os.makedirs("data/versiones", exist_ok=True)
         shutil.copy(candidato, f"data/versiones/v{nueva}.txt")
     json.dump(d, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"selfplay: {sp}")
