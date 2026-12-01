@@ -186,11 +186,15 @@ async function maquinasGithub() {
   if (Date.now() - ghVisto < 5 * 60000 && ghMaquinas !== null) return ghMaquinas;
   try {
     const API = "https://api.github.com/repos/elrinodesco/MK-Chess/actions/runs";
-    const corridas = (await (await fetch(API + "?status=in_progress&per_page=20")).json()).workflow_runs || [];
+    const r = await fetch(API + "?per_page=30");
+    if (!r.ok) throw new Error("GitHub no respondió");  // por ejemplo, límite de consultas: mejor no mostrar nada que mostrar 0
+    // una corrida figura "en cola" mientras le falte alguna máquina, aunque otras ya estén trabajando
+    const corridas = ((await r.json()).workflow_runs || []).filter((c) => c.status !== "completed");
     let n = 0;
     for (const c of corridas) {
-      const jobs = (await (await fetch(`${API}/${c.id}/jobs?per_page=100`)).json()).jobs || [];
-      n += jobs.filter((j) => j.status === "in_progress").length;
+      const rj = await fetch(API + "/" + c.id + "/jobs?per_page=100");
+      if (!rj.ok) throw new Error("GitHub no respondió");
+      n += ((await rj.json()).jobs || []).filter((j) => j.status === "in_progress").length;
     }
     ghMaquinas = n; ghVisto = Date.now();
   } catch (e) {}
