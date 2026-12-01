@@ -42,19 +42,22 @@ def main():
     dir_sp, dir_dec, dir_med, candidato = sys.argv[1:5]
     ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     sp = sumar(dir_sp, "SELFPLAY")
+    vol = sumar(dir_sp, "VOLUNTARIOS")  # partidas de voluntarios que pasaron la verificacion
     e_dec, err_dec, n_dec = estadistica(sumar(dir_dec, "RESULTADO"))
     e_med, err_med, n_med = estadistica(sumar(dir_med, "RESULTADO"))
     aceptada = n_dec > 0 and n_med > 0 and e_dec - err_dec > 0
 
     ruta = "data/elo.json"
     d = json.load(open(ruta, encoding="utf-8"))
-    d["partidas_selfplay_total"] = d.get("partidas_selfplay_total", 0) + sp.get("partidas", 0)
-    d["posiciones_total"] = d.get("posiciones_total", 0) + sp.get("posiciones", 0)
+    d["partidas_selfplay_total"] = d.get("partidas_selfplay_total", 0) + sp.get("partidas", 0) + vol.get("partidas", 0)
+    d["partidas_voluntarios_total"] = d.get("partidas_voluntarios_total", 0) + vol.get("partidas", 0)
+    d["posiciones_total"] = d.get("posiciones_total", 0) + sp.get("posiciones", 0) + vol.get("posiciones", 0)
     d["ultima_actualizacion"] = ahora
     ultima = d["versiones"][-1]
     d.setdefault("rondas", []).append({
         "fecha": ahora,
-        "partidas_selfplay": sp.get("partidas", 0),
+        "partidas_selfplay": sp.get("partidas", 0) + vol.get("partidas", 0),
+        "partidas_voluntarios": vol.get("partidas", 0),
         "partidas": n_dec + n_med,
         "elo": round(e_med, 1),
         "error": round(err_med, 1),
@@ -70,7 +73,7 @@ def main():
         os.makedirs("data/versiones", exist_ok=True)
         shutil.copy(candidato, f"data/versiones/v{nueva}.txt")
     json.dump(d, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(f"selfplay: {sp}")
+    print(f"selfplay: {sp}  voluntarios: {vol}")
     print(f"decision: {e_dec:+.1f} ± {err_dec:.1f} ({n_dec} partidas)")
     print(f"medicion: {e_med:+.1f} ± {err_med:.1f} ({n_med} partidas)")
     print("APROBADA" if aceptada else "DESCARTADA")
