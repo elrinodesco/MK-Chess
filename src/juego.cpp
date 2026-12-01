@@ -55,7 +55,8 @@ std::vector<Move> random_opening(uint64_t& rng, int plies) {
 
 // Juega una partida. Devuelve 1 (ganan blancas), 0 (tablas) o -1 (ganan negras).
 int play_game(const std::vector<Move>& opening, uint64_t nodes, const WeightSet* white,
-                     const WeightSet* black, std::vector<Sample>* samples) {
+                     const WeightSet* black, std::vector<Sample>* samples,
+                     const NNUE::Net* red_blancas, const NNUE::Net* red_negras) {
     Position pos;
     for (Move m : opening) pos.do_move(m);
     int win_streak = 0, draw_streak = 0;
@@ -67,6 +68,7 @@ int play_game(const std::vector<Move>& opening, uint64_t nodes, const WeightSet*
 
         const WeightSet* w = pos.side == WHITE ? white : black;
         if (w) apply_weights(*w);
+        if (red_blancas || red_negras) NNUE::usar(pos.side == WHITE ? red_blancas : red_negras);
         Search::clear();
         SearchLimits lim;
         lim.nodes = nodes;

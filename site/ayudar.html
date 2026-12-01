@@ -49,6 +49,13 @@
       <div class="stat"><div class="v" id="ritmo">–</div><div class="k">Partidas por minuto</div></div>
       <div class="stat"><div class="v" id="todos">–</div><div class="k">Partidas de todos los voluntarios (últimas 24 h)</div></div>
     </div>
+    <h3>Qué tan fuerte es MK Chess ahora</h3>
+    <div class="stats">
+      <div class="stat"><div class="v" id="xElo">–</div><div class="k">ELO estimado (escala CCRL)</div></div>
+      <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno</div></div>
+      <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
+    </div>
+    <p class="nota">Se actualiza solo cada minuto: apenas una versión nueva gana su prueba o hay una medición nueva, aparece acá (GitHub puede tardar hasta 5 minutos en publicarla).</p>
     <h3>Ayudando ahora mismo</h3>
     <div class="stats">
       <div class="stat"><div class="v" id="personas">–</div><div class="k">Personas ayudando</div></div>
@@ -72,7 +79,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/";
-let conf = null, version = null, pesos = null, workers = [], activo = false;
+let conf = null, version = null, pesos = null, red = null, workers = [], activo = false;
 let pendientes = [], jugadas = 0, enviadas = 0, inicio = 0, jugadasInicio = 0, ultimoEnvio = Date.now(), wakeLock = null;
 
 const nucleos = Math.max(1, navigator.hardwareConcurrency || 2);
@@ -87,12 +94,17 @@ async function actualizarPesos() {
   for (let intento = 0; intento < 3; intento++) {
     const v1 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
     const w = await texto(RAW + "weights.txt");
+    // red neuronal del entrenamiento (si existe): las partidas se juegan con ella, igual que en GitHub
+    let rn = null;
+    // si no se pudo bajar (y no es que no exista), mejor no jugar: esas partidas no coincidirían al verificarlas
+    { const r = await fetch(RAW + "red.nnue?t=" + Date.now(), { cache: "no-store" });
+      if (r.ok) rn = await r.arrayBuffer(); else if (r.status !== 404) throw new Error("red"); }
     const v2 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
     if (v1 !== v2) continue;
     if (v1 !== version) {
       if (version !== null && pendientes.length) pendientes = [];  // partidas de la versión vieja: ya no sirven
-      version = v1; pesos = w;
-      workers.forEach((wk) => wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos }));
+      version = v1; pesos = w; red = rn;
+      workers.forEach((wk) => wk.postMessage({ tipo: "pesos", version, texto: pesos, red: red && red.slice(0), nodos: conf.nodos }));
     }
     return true;
   }
@@ -107,7 +119,7 @@ function crearWorkers(n) {
       if (m.tipo === "partida" && m.version === version) { pendientes.push(m.texto); jugadas++; mostrar(); }
       if (m.tipo === "error") $("estado").textContent = "Error: " + m.error;
     };
-    if (pesos) wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos });
+    if (pesos) wk.postMessage({ tipo: "pesos", version, texto: pesos, red: red && red.slice(0), nodos: conf.nodos });
     if (activo) wk.postMessage({ tipo: "empezar" });
     workers.push(wk);
   }
@@ -136,6 +148,26 @@ async function enviar(forzar) {
   mostrar();
 }
 
+// ---------- ELO actual del motor (los mismos datos que la página principal)
+const RAW_DATA = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/";
+async function leerJson(nombre) {
+  for (const url of [RAW_DATA + nombre + "?t=" + Date.now(), nombre + "?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) return await r.json(); } catch (e) {}
+  }
+  return null;
+}
+async function mostrarElo() {
+  const ext = await leerJson("elo_externo.json");
+  if (ext && ext.externo && ext.externo.length) { const m = ext.externo[ext.externo.length - 1]; $("xElo").textContent = m.elo + " ± " + m.error; }
+  else $("xElo").textContent = "midiendo";
+  const d = await leerJson("elo.json");
+  if (d && d.versiones && d.versiones.length) {
+    const v = d.versiones[d.versiones.length - 1];
+    $("sElo").textContent = Math.round(v.elo); $("sVer").textContent = "v" + v.version;
+  }
+}
+mostrarElo(); setInterval(mostrarElo, 60000);
+
 // ---------- cuánta gente y cuántos núcleos están ayudando ahora (números reales, públicos)
 const ID_AYUDA = (() => {
   try {
@@ -159,11 +191,15 @@ async function maquinasGithub() {
   if (Date.now() - ghVisto < 5 * 60000 && ghMaquinas !== null) return ghMaquinas;
   try {
     const API = "https://api.github.com/repos/elrinodesco/MK-Chess/actions/runs";
-    const corridas = (await (await fetch(API + "?status=in_progress&per_page=20")).json()).workflow_runs || [];
+    const r = await fetch(API + "?per_page=30");
+    if (!r.ok) throw new Error("GitHub no respondió");  // por ejemplo, límite de consultas: mejor no mostrar nada que mostrar 0
+    // una corrida figura "en cola" mientras le falte alguna máquina, aunque otras ya estén trabajando
+    const corridas = ((await r.json()).workflow_runs || []).filter((c) => c.status !== "completed");
     let n = 0;
     for (const c of corridas) {
-      const jobs = (await (await fetch(`${API}/${c.id}/jobs?per_page=100`)).json()).jobs || [];
-      n += jobs.filter((j) => j.status === "in_progress").length;
+      const rj = await fetch(API + "/" + c.id + "/jobs?per_page=100");
+      if (!rj.ok) throw new Error("GitHub no respondió");
+      n += ((await rj.json()).jobs || []).filter((j) => j.status === "in_progress").length;
     }
     ghMaquinas = n; ghVisto = Date.now();
   } catch (e) {}

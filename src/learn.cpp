@@ -203,8 +203,19 @@ static double score_from_elo(double e) { return 1.0 / (1.0 + std::pow(10.0, -e /
 
 int match(int argc, char** argv) {
     if (argc < 7) { fprintf(stderr, "uso: match <pesosA|-> <pesosB|-> <pares> <nodos> <semilla> [elo0 elo1]\n"); return 1; }
-    WeightSet a = load_weights(argv[2]);
-    WeightSet b = load_weights(argv[3]);
+    // si se pasan dos redes (.nnue), se enfrentan las redes; si no, dos juegos de pesos
+    auto es_red = [](const std::string& s) { return s.size() > 5 && s.substr(s.size() - 5) == ".nnue"; };
+    bool redes = es_red(argv[2]) && es_red(argv[3]);
+    static NNUE::Net red_a, red_b;
+    if (redes) {
+        if (!NNUE::load_file(argv[2], red_a) || !NNUE::load_file(argv[3], red_b)) { fprintf(stderr, "no pude leer las redes\n"); return 1; }
+        NNUE::enabled = true;
+    }
+    WeightSet a = load_weights(redes ? "-" : argv[2]);
+    WeightSet b = load_weights(redes ? "-" : argv[3]);
+    if (redes) a = b = current_weights();
+    const NNUE::Net* na = redes ? &red_a : nullptr;
+    const NNUE::Net* nb = redes ? &red_b : nullptr;
     int pairs = atoi(argv[4]);
     uint64_t nodes = strtoull(argv[5], nullptr, 10);
     uint64_t rng = strtoull(argv[6], nullptr, 10) * 0x9E3779B97F4A7C15ULL + 7;
@@ -220,8 +231,8 @@ int match(int argc, char** argv) {
     for (int p = 0; p < pairs; p++) {
         if (max_secs > 0 && seconds_since(t0) >= max_secs) break;
         std::vector<Move> opening = random_opening(rng, 8 + int(rng_next(rng) % 5));
-        int r1 = play_game(opening, nodes, &a, &b, nullptr);   // A con blancas
-        int r2 = -play_game(opening, nodes, &b, &a, nullptr);  // A con negras
+        int r1 = play_game(opening, nodes, &a, &b, nullptr, na, nb);   // A con blancas
+        int r2 = -play_game(opening, nodes, &b, &a, nullptr, nb, na);  // A con negras
         for (int r : {r1, r2}) {
             if (r > 0) W++;
             else if (r < 0) L++;
@@ -386,4 +397,45 @@ int etiquetar(int argc, char** argv) {
     printf("HUMANAS partidas=%d posiciones=%d\n", partidas, posiciones);
     return 0;
 }
+// Convierte posiciones de texto (fen;puntaje_blancas;resultado_blancas) al formato binario con el
+// que se entrena la red neuronal. Cada registro ocupa 72 bytes:
+//   n, bando, puntaje (int16, desde el bando que mueve), resultado (0/1/2 desde el bando que mueve),
+//   3 de relleno, 32 casillas, 32 piezas
+int redbin(int argc, char** argv) {
+    if (argc < 4) { fprintf(stderr, "uso: redbin <salida.bin> <entrada.txt>...\n"); return 1; }
+    FILE* out = fopen(argv[2], "wb");
+    if (!out) return 1;
+    long n = 0, malas = 0;
+    Position pos;
+    for (int a = 3; a < argc; a++) {
+        std::ifstream in(argv[a]);
+        std::string line;
+        while (std::getline(in, line)) {
+            size_t p1 = line.find(';'), p2 = line.rfind(';');
+            if (p1 == std::string::npos || p2 == p1) { malas++; continue; }
+            if (!pos.set_fen(line.substr(0, p1))) { malas++; continue; }
+            int sw = atoi(line.substr(p1 + 1, p2 - p1 - 1).c_str());
+            double rw = atof(line.substr(p2 + 1).c_str());
+            unsigned char rec[72] = {0};
+            int k = 0;
+            for (int sq = 0; sq < 64 && k < 32; sq++)
+                if (pos.board[sq] != NO_PIECE) rec[8 + k] = (unsigned char)sq, rec[40 + k] = (unsigned char)pos.board[sq], k++;
+            int stm = pos.side;
+            int sc = std::max(-32000, std::min(32000, stm == WHITE ? sw : -sw));
+            int r = rw > 0.75 ? 2 : rw < 0.25 ? 0 : 1;
+            if (stm == BLACK) r = 2 - r;
+            rec[0] = (unsigned char)k;
+            rec[1] = (unsigned char)stm;
+            int16_t s16 = (int16_t)sc;
+            memcpy(rec + 2, &s16, 2);
+            rec[4] = (unsigned char)r;
+            fwrite(rec, 1, 72, out);
+            n++;
+        }
+    }
+    fclose(out);
+    printf("REDBIN posiciones=%ld descartadas=%ld\n", n, malas);
+    return 0;
+}
+
 }  // namespace Learn

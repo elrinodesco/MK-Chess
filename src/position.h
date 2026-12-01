@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "bitboard.h"
+#include "nnue.h"
 
 enum CastleRight { WK_CASTLE = 1, WQ_CASTLE = 2, BK_CASTLE = 4, BQ_CASTLE = 8 };
 
@@ -42,6 +43,19 @@ public:
     int fullmove;
     U64 key;
     std::vector<StateInfo> history;
+
+    // acumuladores de la red neuronal: uno por jugada hecha (se copian y se actualizan de a poco)
+    std::vector<NNUE::Acc> accs;
+    int acc_i = 0;
+    bool acc_ready = false;
+    bool acc_track = false;
+    void nn_sync() {  // recalcula el acumulador actual desde cero
+        if (!NNUE::enabled) { acc_ready = false; return; }
+        if ((int)accs.size() <= acc_i) accs.resize(acc_i + 64);
+        NNUE::refresh(board, accs[acc_i]);
+        acc_ready = true;
+    }
+    const NNUE::Acc& acc() const { return accs[acc_i]; }
 
     Position() { set_fen(START_FEN); }
     static const char* START_FEN;

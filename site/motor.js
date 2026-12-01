@@ -44,6 +44,12 @@ async function cargarMotor(bytes) {
   };
   return {
     cargarPesos: (txt) => { escribir(txt); return e.load_weights() === 1; },
+    // red neuronal (bytes de red.nnue): con ella, la evaluación la hace la red
+    cargarRed: (bytes) => {
+      const b = new Uint8Array(bytes), p = e.net_buffer(b.length);
+      new Uint8Array(memoria.buffer, p, b.length).set(b);
+      return e.load_net(b.length) === 1;
+    },
     ponerFen: (fen) => { escribir(fen); return e.set_fen() === 1; },
     fen: () => leer(e.get_fen()),
     jugar: (uci) => { escribir(uci); return e.play_move() === 1; },

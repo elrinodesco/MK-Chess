@@ -5,6 +5,7 @@
 #include "eval.h"
 #include "search.h"
 #include "juego.h"
+#include "nnue.h"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(name)))
 
@@ -29,6 +30,21 @@ EXPORT("engine_init") void engine_init() {
 
 // Pesos aprendidos (texto en io_buf). Devuelve 1 si se cargaron.
 EXPORT("load_weights") int load_weights() { return Eval::load_from_string(io_buf) ? 1 : 0; }
+
+// Red neuronal: la pagina pide un buffer del tamano del archivo, copia los bytes y llama a load_net.
+static unsigned char* net_buf = nullptr;
+EXPORT("net_buffer") unsigned char* net_buffer(int n) {
+    delete[] net_buf;
+    net_buf = new unsigned char[n > 0 ? n : 1];
+    return net_buf;
+}
+EXPORT("load_net") int load_net(int n) {
+    int ok = net_buf && NNUE::load_from_memory(net_buf, (size_t)n) ? 1 : 0;
+    delete[] net_buf;
+    net_buf = nullptr;
+    pos.nn_sync();
+    return ok;
+}
 
 // FEN en io_buf. Devuelve 1 si es valido.
 EXPORT("set_fen") int set_fen() {
