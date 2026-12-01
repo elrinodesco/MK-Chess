@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisión de partida</title>
+<style>
+  :root {
+    --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --border: #2a313c;
+    --light: #ebecd0; --dark: #739552; --last: rgba(255, 255, 51, .5);
+    --brillante: #1fb5a2; --genial: #5b8bb4; --mejor: #81b64c; --excelente: #81b64c; --buena: #8fae7a;
+    --imprecision: #f0b93a; --error: #e8892f; --omision: #e3625b; --grave: #c9342f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; } header a { color: var(--accent); font-size: 14px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 20px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .jugador { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 0; }
+  .jugador .av { width: 32px; height: 32px; border-radius: 4px; background: #3a4250; display: flex; align-items: center; justify-content: center; flex: none; }
+  .jugador .av img { width: 28px; height: 28px; }
+  .jugador .nom { font-weight: 600; font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jugador .nom small { color: var(--muted); font-weight: 400; }
+  .jugador .prec { font-size: 13px; color: var(--muted); }
+  .tabzona { display: flex; gap: 6px; }
+  #evalbar { position: relative; width: 14px; flex: none; background: #403d39; border-radius: 3px; overflow: hidden; }
+  #evalblanco { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f0f0f0; transition: height .35s; }
+  #tabWrap { position: relative; flex: 1; min-width: 0; }
+  #tablero { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 6px; overflow: hidden; user-select: none; }
+  #flechas { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  .c { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .c.l { background: var(--light); } .c.d { background: var(--dark); }
+  .c.ult::before { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .p { position: relative; z-index: 1; width: 100%; height: 100%; display: block; pointer-events: none; }
+  .coord { position: absolute; font-size: 11px; font-weight: 700; z-index: 2; }
+  .c.l .coord { color: var(--dark); } .c.d .coord { color: var(--light); }
+  .coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
+  .c .marca { position: absolute; top: -2%; right: -2%; width: 42%; height: 42%; z-index: 6; font-size: min(3.2vw, 17px); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .ins { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 11px; line-height: 1; flex: none; letter-spacing: -.5px; }
+  .ins.brillante { background: var(--brillante); } .ins.genial { background: var(--genial); } .ins.mejor { background: var(--mejor); }
+  .ins.excelente { background: var(--excelente); } .ins.buena { background: var(--buena); } .ins.imprecision { background: var(--imprecision); }
+  .ins.error { background: var(--error); } .ins.omision { background: var(--omision); } .ins.grave { background: var(--grave); }
+  .controles { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: 6px; margin-top: 10px; }
+  button { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); } button:disabled { opacity: .45; cursor: default; }
+  button.prim { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 600; }
+  .controles button { font-size: 20px; padding: 6px 0; line-height: 1.2; }
+  .controles #girar { font-size: 15px; padding: 6px 12px; }
+  #coach { display: flex; gap: 10px; align-items: flex-start; background: #232a34; border-radius: 8px; padding: 12px; min-height: 64px; }
+  #coach .ins { width: 30px; height: 30px; font-size: 14px; }
+  #coach .txt { flex: 1; } #coach .txt b { font-size: 16px; } #coach .ev { font-weight: 700; font-variant-numeric: tabular-nums; background: #12151a; border-radius: 5px; padding: 2px 7px; font-size: 14px; }
+  #progreso { height: 6px; background: #232a34; border-radius: 3px; overflow: hidden; margin: 10px 0 4px; }
+  #progreso div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #estado { font-size: 13px; color: var(--muted); }
+  #resumen { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #resumen td, #resumen th { padding: 5px 4px; text-align: center; }
+  #resumen td:nth-child(2) { text-align: left; } #resumen th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  #resumen tr.prec td { font-size: 20px; font-weight: 800; padding-bottom: 10px; }
+  #resumen td .ins { width: 20px; height: 20px; }
+  #grafico { width: 100%; height: 70px; display: block; margin-top: 12px; background: #403d39; border-radius: 6px; cursor: pointer; }
+  #jugadas { display: grid; grid-template-columns: 34px 1fr 1fr; max-height: 260px; overflow: auto; font-size: 14px; margin-top: 12px; background: #161a20; border-radius: 6px; }
+  #jugadas div { padding: 4px 6px; display: flex; align-items: center; gap: 5px; }
+  #jugadas .n { color: var(--muted); background: #1b2028; }
+  #jugadas .j { cursor: pointer; border-radius: 3px; } #jugadas .j:hover { background: #262d38; }
+  #jugadas .j.act { background: #3a4250; font-weight: 700; }
+  #jugadas .ins { width: 16px; height: 16px; font-size: 9px; }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  #aviso { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 6px; }
+  .nota { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+  h2 { margin: 0 0 10px; font-size: 16px; }
+  #resultado { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+</style>
+</head>
+<body>
+<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a></header>
+<main>
+  <section class="panel">
+    <div class="jugador" id="barraArriba"></div>
+    <div class="tabzona">
+      <div id="evalbar"><div id="evalblanco"></div></div>
+      <div id="tabWrap"><div id="tablero" aria-label="Tablero"></div><svg id="flechas" viewBox="0 0 800 800"></svg></div>
+    </div>
+    <div class="jugador" id="barraAbajo"></div>
+    <div class="controles">
+      <button id="bInicio" title="Principio (Inicio)" aria-label="Principio">⏮</button>
+      <button id="bAtras" title="Anterior (←)" aria-label="Anterior">◀</button>
+      <button id="bPlay" title="Reproducir / pausar (espacio)" aria-label="Reproducir">▶</button>
+      <button id="bAdelante" title="Siguiente (→)" aria-label="Siguiente">▶︎|</button>
+      <button id="bFinal" title="Final (Fin)" aria-label="Final">⏭</button>
+      <button id="girar" title="Girar tablero">Girar</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Revisión de la partida</h2>
+    <p id="resultado"></p>
+    <div id="coach"><div class="txt">Cargando…</div></div>
+    <div id="progreso"><div></div></div>
+    <div id="estado"></div>
+    <table id="resumen"></table>
+    <svg id="grafico" viewBox="0 0 600 70" preserveAspectRatio="none" aria-label="Evaluación a lo largo de la partida"></svg>
+    <div id="jugadas"></div>
+    <div class="fila">
+      <button id="bCompartir" class="prim">Compartir partida</button>
+      <button id="bGuardar">Guardar partida</button>
+    </div>
+    <div id="aviso"></div>
+    <p class="nota">La calidad de cada jugada la decide MK Chess analizando cada posición unos segundos: compara la evaluación de la mejor jugada con la de la jugada hecha. Es la opinión de este motor, no de Stockfish ni de chess.com.</p>
+  </section>
+</main>
+<script src="partidas.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function imgPieza(p) {
+  const im = document.createElement("img"); im.className = "p"; im.alt = p; im.draggable = false;
+  im.src = `piezas/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`; return im;
+}
+function parseFen(f) {
+  const t = {}; const [pos, turno] = f.split(" ");
+  pos.split("/").forEach((fila, i) => { let c = 0; for (const ch of fila) { if (/\d/.test(ch)) c += +ch; else { t["abcdefgh"[c] + (8 - i)] = ch; c++; } } });
+  return { tablero: t, turno };
+}
+
+// ---------- motor en segundo plano
+const worker = new Worker("worker.js"); let pedidos = 0; const esperando = {};
+worker.onmessage = (e) => { const cb = esperando[e.data.id]; delete esperando[e.data.id]; if (cb) cb(e.data.res); };
+function motor(cmd, ...args) {
+  return new Promise((ok, mal) => { const id = ++pedidos; esperando[id] = (r) => (r && r.error ? mal(new Error(r.error)) : ok(r)); worker.postMessage({ id, cmd, args }); });
+}
+
+// ---------- clasificación de jugadas
+const TIPOS = {
+  brillante: { s: "!!", t: "brillante", f: "es brillante" }, genial: { s: "!", t: "genial", f: "es genial" },
+  mejor: { s: "★", t: "mejor", f: "es la mejor jugada" }, excelente: { s: "✓", t: "excelente", f: "es excelente" },
+  buena: { s: "✓", t: "buena", f: "es buena" }, imprecision: { s: "?!", t: "imprecisión", f: "es una imprecisión" },
+  error: { s: "?", t: "error", f: "es un error" }, omision: { s: "✕", t: "omisión", f: "es una omisión" },
+  grave: { s: "??", t: "error grave", f: "es un error grave" },
+};
+const ORDEN = ["brillante", "genial", "mejor", "excelente", "buena", "imprecision", "error", "omision", "grave"];
+const NOMBRES = { brillante: "Brillante", genial: "Genial", mejor: "Mejor", excelente: "Excelente", buena: "Buena", imprecision: "Imprecisión", error: "Error", omision: "Omisión", grave: "Error grave" };
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const MATE = 32000;
+// probabilidad de ganar a partir de la evaluación en centipeones (fórmula de lichess)
+function prob(cp) {
+  if (Math.abs(cp) > 31000) return cp > 0 ? 1 : 0;
+  cp = Math.max(-1500, Math.min(1500, cp)); return 1 / (1 + Math.exp(-0.00368208 * cp));
+}
+// piezas de un color que atacan una casilla (valores)
+function atacantes(t, sq, color) {
+  const f = "abcdefgh".indexOf(sq[0]), r = +sq[1] - 1, res = [];
+  const en = (ff, rr) => (ff >= 0 && ff < 8 && rr >= 0 && rr < 8 ? t["abcdefgh"[ff] + (rr + 1)] : undefined);
+  const mio = (p) => p && ((p === p.toUpperCase()) === (color === "w"));
+  const tipo = (p) => p.toLowerCase();
+  const dp = color === "w" ? -1 : 1;  // un peón blanco ataca hacia arriba: está una fila abajo
+  for (const df of [-1, 1]) { const p = en(f + df, r + dp); if (mio(p) && tipo(p) === "p") res.push(1); }
+  for (const [a, b] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) { const p = en(f + a, r + b); if (mio(p) && tipo(p) === "n") res.push(3); }
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { if (!a && !b) continue; const p = en(f + a, r + b); if (mio(p) && tipo(p) === "k") res.push(100); }
+  for (const [a, b, tipos] of [[1, 0, "rq"], [-1, 0, "rq"], [0, 1, "rq"], [0, -1, "rq"], [1, 1, "bq"], [1, -1, "bq"], [-1, 1, "bq"], [-1, -1, "bq"]]) {
+    for (let k = 1; k < 8; k++) {
+      const ff = f + a * k, rr = r + b * k; if (ff < 0 || ff > 7 || rr < 0 || rr > 7) break;
+      const p = en(ff, rr); if (!p) continue;
+      if (mio(p) && tipos.includes(tipo(p))) res.push(VAL[tipo(p)]);
+      break;
+    }
+  }
+  return res;
+}
+// ¿la jugada deja una pieza propia (alfil, caballo, torre o dama) para que la capturen ganando material?
+function esSacrificio(fenAntes, fenDespues, uci) {
+  const antes = parseFen(fenAntes).tablero, despues = parseFen(fenDespues).tablero;
+  const pieza = antes[uci.slice(0, 2)]; if (!pieza || uci.length === 5) return false;
+  const yo = pieza === pieza.toUpperCase() ? "w" : "b", rival = yo === "w" ? "b" : "w";
+  const v = VAL[pieza.toLowerCase()]; if (v < 3) return false;
+  const capturada = antes[uci.slice(2, 4)] ? VAL[antes[uci.slice(2, 4)].toLowerCase()] : 0;
+  if (v - capturada < 2) return false;
+  const at = atacantes(despues, uci.slice(2, 4), rival); if (!at.length) return false;
+  const def = atacantes(despues, uci.slice(2, 4), yo);
+  return !def.length || Math.min(...at) < v;
+}
+function clasificar(A, i) {
+  // A.puntos[i]: evaluación de la posición i desde el lado que mueve; A.mejor[i]: mejor jugada según el motor
+  const jug = A.jugadas[i];
+  const antes = A.puntos[i], despues = -A.puntos[i + 1];
+  const pMejor = prob(antes), pJugada = prob(despues), perdida = Math.max(0, pMejor - pJugada);
+  let c;
+  if (jug === A.mejor[i] || perdida < 0.005) c = jug === A.mejor[i] ? "mejor" : "excelente";
+  else if (perdida < 0.02) c = "excelente";
+  else if (perdida < 0.05) c = "buena";
+  else if (perdida < 0.10) c = "imprecision";
+  else if (perdida < 0.20) c = "error";
+  else c = "grave";
+  const previa = i > 0 ? A.clases[i - 1] : null;
+  // omisión: el rival se equivocó y no se aprovechó, pero tampoco quedaste perdiendo
+  if ((c === "error" || c === "grave") && (previa === "error" || previa === "grave") && pJugada >= 0.35) c = "omision";
+  if (perdida < 0.02 && pJugada < 0.98) {
+    // brillante: sacrificio de pieza que el motor considera la mejor jugada (o casi), sin quedar peor
+    if (pJugada >= 0.45 && esSacrificio(A.fens[i], A.fens[i + 1], jug) && pMejor < 0.97) c = "brillante";
+    // genial: castigar bien un error del rival
+    else if ((previa === "error" || previa === "grave" || previa === "omision") && pJugada - prob(-A.puntos[i - 1]) >= 0.15) c = "genial";
+  }
+  return { c, perdida, pAntes: pMejor, pDespues: pJugada };
+}
+function precision(lista) {
+  // por jugada: 103.1668 * e^(-0.04354 * pérdida en %) - 3.1669 (fórmula pública de lichess), y se promedia
+  if (!lista.length) return null;
+  const v = lista.map((x) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * x.perdida * 100) - 3.1669)));
+  return v.reduce((a, b) => a + b, 0) / v.length;
+}
+
+// ---------- estado de la revisión
+let P = null, A = null, ply = 0, girado = false, reproduciendo = null, analizado = 0;
+
+function evalTexto(cpBlancas) {
+  if (Math.abs(cpBlancas) > 31000) return (cpBlancas > 0 ? "" : "-") + "M" + Math.ceil((MATE - Math.abs(cpBlancas)) / 2);
+  return (cpBlancas > 0 ? "+" : "") + (cpBlancas / 100).toFixed(1);
+}
+const blancas = (i) => (A.fens[i].split(" ")[1] === "w" ? A.puntos[i] : -A.puntos[i]);
+
+function barras() {
+  const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
+  const acc = { w: null, b: null };
+  if (analizado >= A.jugadas.length) for (const col of ["w", "b"]) acc[col] = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === col));
+  const fila = (c) => {
+    const yo = c === P.color;
+    const nom = yo ? esc(P.nombre) : `MK Chess <small>${P.version != null ? "v" + esc(P.version) : ""}</small>`;
+    return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nom}</div>` +
+      (acc[c] != null ? `<div class="prec">Precisión ${acc[c].toFixed(1)}</div>` : "");
+  };
+  $("barraArriba").innerHTML = fila(arriba); $("barraAbajo").innerHTML = fila(abajo);
+}
+
+function flecha(uci, color) {
+  const xy = (sq) => {
+    let f = "abcdefgh".indexOf(sq[0]), r = +sq[1] - 1;
+    if (girado) { f = 7 - f; r = 7 - r; }
+    return [f * 100 + 50, (7 - r) * 100 + 50];
+  };
+  const [x1, y1] = xy(uci.slice(0, 2)), [x2, y2] = xy(uci.slice(2, 4));
+  const ang = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1) - 30;
+  const ex = x1 + Math.cos(ang) * L, ey = y1 + Math.sin(ang) * L;
+  const pt = (d, a) => `${ex + Math.cos(ang + a) * d},${ey + Math.sin(ang + a) * d}`;
+  return `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="18" stroke-linecap="round" opacity=".85"/>` +
+    `<polygon points="${x2 - Math.cos(ang) * 8},${y2 - Math.sin(ang) * 8} ${pt(34, Math.PI * 0.72)} ${pt(34, -Math.PI * 0.72)}" fill="${color}" opacity=".85"/>`;
+}
+
+function dibujar() {
+  const { tablero } = parseFen(A.fens[ply]);
+  const ult = ply > 0 ? A.jugadas[ply - 1] : null, info = ply > 0 ? A.info[ply - 1] : null;
+  const t = $("tablero"); t.innerHTML = "";
+  for (let i = 0; i < 64; i++) {
+    const r = girado ? i >> 3 : 7 - (i >> 3), f = girado ? 7 - (i & 7) : i & 7, sq = "abcdefgh"[f] + (r + 1);
+    const d = document.createElement("div"); d.className = "c " + ((r + f) % 2 ? "l" : "d");
+    if (ult && (ult.slice(0, 2) === sq || ult.slice(2, 4) === sq)) d.classList.add("ult");
+    if (tablero[sq]) d.appendChild(imgPieza(tablero[sq]));
+    if (info && ult.slice(2, 4) === sq) { const m = document.createElement("span"); m.className = "ins marca " + info.c; m.textContent = TIPOS[info.c].s; d.appendChild(m); }
+    if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
+    if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
+    t.appendChild(d);
+  }
+  // flecha con la mejor jugada cuando la jugada hecha no fue la mejor
+  let fl = "";
+  if (info && A.mejor[ply - 1] && A.mejor[ply - 1] !== ult && !["mejor", "brillante", "genial"].includes(info.c)) fl = flecha(A.mejor[ply - 1], "rgba(129,182,76,.95)");
+  $("flechas").innerHTML = fl;
+  // barra de evaluación
+  if (ply <= analizado && A.puntos[ply] != null) {
+    const cp = blancas(ply); let frac = Math.abs(cp) > 31000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.pow(10, -cp / 400));
+    frac = Math.min(0.97, Math.max(0.03, frac));
+    $("evalblanco").style.height = (girado ? 1 - frac : frac) * 100 + "%";
+    $("evalblanco").style.top = girado ? "0" : ""; $("evalblanco").style.bottom = girado ? "" : "0";
+  }
+  coach(); listaJugadas(); barras(); grafico();
+  $("bInicio").disabled = $("bAtras").disabled = ply === 0;
+  $("bFinal").disabled = $("bAdelante").disabled = ply >= A.jugadas.length;
+}
+
+function coach() {
+  const el = $("coach");
+  if (ply === 0) { el.innerHTML = `<div class="txt"><b>Posición inicial.</b><br>Usá los botones de abajo del tablero o tocá una jugada de la lista.</div>`; return; }
+  const i = ply - 1, info = A.info[i], san = A.sans[i];
+  if (!info) { el.innerHTML = `<div class="txt"><b>${esc(san)}</b><br>Analizando esta jugada…</div>`; return; }
+  const ev = evalTexto(blancas(ply));
+  let extra = "";
+  if (A.mejor[i] && A.mejor[i] !== A.jugadas[i] && !["brillante", "genial"].includes(info.c)) extra = `<br>La mejor era <b>${esc(A.mejorSan[i])}</b>.`;
+  if (info.c === "brillante") extra = "<br>Sacrificio de pieza que el motor considera correcto.";
+  if (info.c === "genial") extra = "<br>Aprovechó el error del rival.";
+  if (info.c === "omision") extra += " No aprovechó el error del rival.";
+  el.innerHTML = `<span class="ins ${info.c}">${TIPOS[info.c].s}</span><div class="txt"><b>${esc(san)} ${TIPOS[info.c].f}</b>${extra}</div><span class="ev">${ev}</span>`;
+}
+
+function listaJugadas() {
+  const L = $("jugadas"); let h = "", n = +(A.fens[0].split(" ")[5] || 1), i = 0;
+  const celda = (k) => k < A.sans.length ? `<div class="j${k === ply - 1 ? " act" : ""}" data-k="${k}">${A.info[k] ? `<span class="ins ${A.info[k].c}">${TIPOS[A.info[k].c].s}</span>` : ""}${esc(A.sans[k])}</div>` : "<div></div>";
+  if (A.fens[0].split(" ")[1] === "b" && A.sans.length) { h += `<div class="n">${n}.</div><div>…</div>${celda(0)}`; i = 1; n++; }
+  for (; i < A.sans.length; i += 2, n++) h += `<div class="n">${n}.</div>${celda(i)}${celda(i + 1)}`;
+  L.innerHTML = h;
+  const a = L.querySelector(".act");
+  if (a) { const top = a.offsetTop - L.offsetTop; if (top < L.scrollTop || top > L.scrollTop + L.clientHeight - 30) L.scrollTop = top - L.clientHeight / 2; }
+}
+$("jugadas").addEventListener("click", (e) => { const j = e.target.closest(".j"); if (j) { pausar(); ir(+j.dataset.k + 1); } });
+
+function resumen() {
+  if (analizado < A.jugadas.length) { $("resumen").innerHTML = ""; return; }
+  const yo = P.color, rival = yo === "w" ? "b" : "w";
+  const cuenta = (col) => { const c = {}; A.info.forEach((x, i) => { if (x && A.fens[i].split(" ")[1] === col) c[x.c] = (c[x.c] || 0) + 1; }); return c; };
+  const cy = cuenta(yo), cr = cuenta(rival);
+  const py = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === yo)), pr = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === rival));
+  let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>MK Chess</th></tr>`;
+  h += `<tr class="prec"><td>${py != null ? py.toFixed(1) : "–"}</td><td style="text-align:center;font-size:13px;color:var(--muted);font-weight:600">Precisión</td><td>${pr != null ? pr.toFixed(1) : "–"}</td></tr>`;
+  for (const k of ORDEN) h += `<tr><td>${cy[k] || 0}</td><td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td><td>${cr[k] || 0}</td></tr>`;
+  $("resumen").innerHTML = h;
+}
+
+function grafico() {
+  const svg = $("grafico"); const n = A.jugadas.length; if (!n) { svg.innerHTML = ""; return; }
+  const X = (i) => (i / n) * 600, Y = (i) => { const cp = blancas(i); const fr = Math.abs(cp) > 31000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.pow(10, -cp / 400)); return 70 - fr * 70; };
+  let pts = `0,70`; for (let i = 0; i <= Math.min(analizado, n); i++) pts += ` ${X(i)},${Y(i)}`; pts += ` ${X(Math.min(analizado, n))},70`;
+  let h = `<polygon points="${pts}" fill="#f0f0f0"/><line x1="0" x2="600" y1="35" y2="35" stroke="#888" stroke-width="1" stroke-dasharray="4 4"/>`;
+  A.info.forEach((x, i) => { if (x && ["grave", "error", "omision", "brillante"].includes(x.c)) h += `<circle cx="${X(i + 1)}" cy="${Y(i + 1)}" r="4" fill="var(--${x.c})"/>`; });
+  h += `<line x1="${X(ply)}" x2="${X(ply)}" y1="0" y2="70" stroke="#4fa3ff" stroke-width="2"/>`;
+  svg.innerHTML = h;
+}
+$("grafico").addEventListener("click", (e) => { const r = $("grafico").getBoundingClientRect(); pausar(); ir(Math.round(((e.clientX - r.left) / r.width) * A.jugadas.length)); });
+
+// ---------- controles (como chess.com)
+function ir(k) { ply = Math.max(0, Math.min(A.jugadas.length, k)); dibujar(); }
+function pausar() { if (reproduciendo) { clearInterval(reproduciendo); reproduciendo = null; } $("bPlay").textContent = "▶"; $("bPlay").setAttribute("aria-label", "Reproducir"); }
+function reproducir() {
+  if (ply >= A.jugadas.length) ir(0);
+  $("bPlay").textContent = "⏸"; $("bPlay").setAttribute("aria-label", "Pausar");
+  reproduciendo = setInterval(() => { if (ply >= A.jugadas.length) pausar(); else ir(ply + 1); }, 1300);
+}
+$("bInicio").onclick = () => { pausar(); ir(0); };
+$("bAtras").onclick = () => { pausar(); ir(ply - 1); };
+$("bAdelante").onclick = () => { pausar(); ir(ply + 1); };
+$("bFinal").onclick = () => { pausar(); ir(A.jugadas.length); };
+$("bPlay").onclick = () => (reproduciendo ? pausar() : reproducir());
+$("girar").onclick = () => { girado = !girado; dibujar(); };
+document.addEventListener("keydown", (e) => {
+  if (!A || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); $("bAtras").click(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); $("bAdelante").click(); }
+  else if (e.key === "Home") { e.preventDefault(); $("bInicio").click(); }
+  else if (e.key === "End") { e.preventDefault(); $("bFinal").click(); }
+  else if (e.key === " ") { e.preventDefault(); $("bPlay").click(); }
+});
+
+// ---------- compartir y guardar
+$("bCompartir").onclick = async () => {
+  const url = Partidas.linkCompartir(P);
+  try { if (navigator.share) { await navigator.share({ title: "Partida contra MK Chess", url }); return; } } catch (e) { if (e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(url); $("aviso").textContent = "Link copiado: pegalo donde quieras."; } catch (e) { prompt("Copiá este link:", url); }
+};
+$("bGuardar").onclick = () => {
+  const r = Partidas.guardar(P.id); if (r === "ok") Partidas.sincronizar();
+  $("aviso").textContent = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
+    lleno: "Ya tenés 5 partidas guardadas y no se pueden borrar, así que no entra otra.", no: "No se pudo guardar." }[r];
+  if (r === "ok" || r === "ya") $("bGuardar").disabled = true;
+};
+
+// ---------- carga y análisis
+const MS_POR_POSICION = 600;
+function textoResultado() {
+  const n = esc(P.nombre), gana = P.resultado === "1-0" ? "w" : P.resultado === "0-1" ? "b" : null;
+  const quien = P.resultado === "*" ? "Partida sin terminar" : gana === null ? "Tablas" : gana === P.color ? `Ganó ${n}` : "Ganó MK Chess";
+  const fecha = P.fecha ? " · " + new Date(P.fecha).toLocaleDateString("es-AR") : "";
+  return `<b>${quien}</b>${P.motivo ? " " + esc(P.motivo) : ""} · ${n} con ${P.color === "w" ? "blancas" : "negras"}${fecha}${P.compartida ? " · partida compartida" : ""}`;
+}
+
+async function cargar() {
+  const qs = new URLSearchParams(location.search), h = location.hash;
+  try {
+    if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));
+    else if (qs.get("id")) P = Partidas.buscar(qs.get("id"));
+  } catch (e) { P = null; }
+  if (!P) { $("coach").innerHTML = `<div class="txt"><b>No encontré esa partida.</b><br>Puede que el link esté incompleto o que la partida ya no esté en este navegador.</div>`; return; }
+  girado = P.color === "b";
+  $("resultado").innerHTML = textoResultado();
+  const d = Partidas.leer();
+  if (P.compartida || d.guardadas.some((x) => x.id === P.id)) { $("bGuardar").disabled = true; if (!P.compartida) $("aviso").textContent = "Esta partida está guardada."; }
+  if (P.compartida) $("bGuardar").style.display = "none";
+
+  // reconstruir posiciones y notación
+  A = { jugadas: [], sans: [], fens: [], puntos: [], mejor: [], mejorSan: [], info: [], clases: [] };
+  if (!(await motor("ponerFen", P.fenInicial))) { $("coach").innerHTML = `<div class="txt"><b>La posición inicial de esta partida no es válida.</b></div>`; return; }
+  A.fens.push(await motor("fen"));
+  for (const j of P.jugadas) {
+    const san = await motor("san", j);
+    if (!(await motor("jugar", j))) break;  // un link alterado con una jugada ilegal: se corta ahí
+    A.jugadas.push(j); A.sans.push(san); A.fens.push(await motor("fen"));
+  }
+  ply = A.jugadas.length; dibujar();
+
+  // análisis: se reutiliza si ya estaba hecho para esta partida
+  const prev = P.analisis;
+  if (prev && prev.puntos && prev.puntos.length === A.fens.length && prev.ms === MS_POR_POSICION) {
+    A.puntos = prev.puntos; A.mejor = prev.mejor; A.mejorSan = prev.mejorSan;
+    analizado = A.jugadas.length; completarClases(); terminarAnalisis(); return;
+  }
+  $("estado").textContent = "Analizando la partida…";
+  for (let i = 0; i < A.fens.length; i++) {
+    await motor("ponerFen", A.fens[i]);
+    const est = await motor("estado");
+    if (est === 1) { A.puntos[i] = -MATE; A.mejor[i] = null; }
+    else if (est === 2 || est === 3) { A.puntos[i] = 0; A.mejor[i] = null; }
+    else {
+      const r = await motor("pensar", MS_POR_POSICION);
+      A.puntos[i] = r.puntos; A.mejor[i] = r.jugada; A.mejorSan[i] = await motor("san", r.jugada);
+    }
+    if (i > 0) { analizado = i; A.info[i - 1] = clasificar(A, i - 1); A.clases[i - 1] = A.info[i - 1].c; }
+    $("progreso").firstElementChild.style.width = ((i + 1) / A.fens.length) * 100 + "%";
+    $("estado").textContent = `Analizando la partida… ${i + 1} de ${A.fens.length} posiciones`;
+    if (i === 0 || i % 2 === 0 || i === A.fens.length - 1) dibujar();
+  }
+  analizado = A.jugadas.length;
+  if (!P.compartida) Partidas.guardarAnalisis(P.id, { ms: MS_POR_POSICION, puntos: A.puntos, mejor: A.mejor, mejorSan: A.mejorSan });
+  terminarAnalisis();
+}
+function completarClases() { for (let i = 0; i < A.jugadas.length; i++) { A.info[i] = clasificar(A, i); A.clases[i] = A.info[i].c; } }
+function terminarAnalisis() {
+  $("progreso").style.display = "none";
+  $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición.`;
+  resumen(); ply = 0; dibujar();
+}
+cargar().catch((e) => { $("estado").textContent = "El motor tuvo un error: " + e.message + ". Probá recargar la página."; });
+</script>
+</body>
+</html>

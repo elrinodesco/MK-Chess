@@ -43,5 +43,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view motor-ultimo >/dev/null 2>&1 || \
-            gh release create motor-ultimo --title "Motor para voluntarios" --notes "Se actualiza solo con cada cambio del motor." --latest=false
-          gh release upload motor-ultimo bin/* red/voluntario.py --clobber
+            gh release create motor-ultimo --title "Motor compilado" --notes "Se actualiza solo con cada cambio del motor." --latest=false
+          gh release upload motor-ultimo bin/* --clobber

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayudar a MK Chess</title>
+<style>
+  :root { --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --good: #4cc38a; --bad: #e5675d; --border: #2a313c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; } header a { color: var(--accent); font-size: 14px; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  p { margin: 0 0 10px; }
+  .fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button, select { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 8px; padding: 9px 14px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.prim { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 700; font-size: 17px; padding: 12px 22px; }
+  button.prim.parar { background: #3a4250; border-color: #3a4250; color: var(--text); }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: #232a34; border-radius: 8px; padding: 10px; }
+  .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12.5px; color: var(--muted); }
+  #estado { margin-top: 12px; color: var(--muted); min-height: 22px; }
+  #estado b { color: var(--text); }
+  .nota { font-size: 13px; color: var(--muted); }
+  ul { margin: 0; padding-left: 20px; } li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a></header>
+<main>
+  <section class="panel">
+    <h2>Ayudá a entrenar a MK Chess</h2>
+    <p>Dejá esta página abierta y tu compu o tu celular juega partidas del motor contra sí mismo. Esas partidas se suman a las del entrenamiento y lo hacen más fuerte. No hace falta cuenta ni instalar nada.</p>
+    <div class="fila">
+      <button class="prim" id="boton" disabled>Empezar a ayudar</button>
+      <label class="nota">Usar <select id="nucleos" aria-label="Núcleos"></select></label>
+    </div>
+    <div id="estado">Preparando…</div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="jugadas">0</div><div class="k">Partidas que jugaste ahora</div></div>
+      <div class="stat"><div class="v" id="enviadas">0</div><div class="k">Partidas enviadas</div></div>
+      <div class="stat"><div class="v" id="ritmo">–</div><div class="k">Partidas por minuto</div></div>
+      <div class="stat"><div class="v" id="todos">–</div><div class="k">Partidas de todos los voluntarios (últimas 24 h)</div></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Cómo funciona</h2>
+    <ul class="nota">
+      <li>Mientras está abierta, la página usa el procesador. Podés elegir cuántos núcleos usar; con 1 casi no se nota.</li>
+      <li>En el celular dejá la pantalla prendida y esta pestaña a la vista: si la cambiás o se apaga la pantalla, el navegador la pausa.</li>
+      <li>Todas las partidas se pueden comprobar: el entrenamiento vuelve a jugar algunas al azar y, si alguna no coincide, descarta el lote entero.</li>
+      <li>Cuando el motor aprueba una versión nueva, la página la descarga sola. Las partidas sin enviar de la versión anterior se descartan, porque ya no sirven.</li>
+      <li>Solo se envían posiciones de ajedrez y resultados. No se envía nada tuyo.</li>
+    </ul>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/";
+let conf = null, version = null, pesos = null, workers = [], activo = false;
+let pendientes = [], jugadas = 0, enviadas = 0, inicio = 0, jugadasInicio = 0, ultimoEnvio = Date.now(), wakeLock = null;
+
+const nucleos = Math.max(1, navigator.hardwareConcurrency || 2);
+for (let n = 1; n <= nucleos; n++) { const o = document.createElement("option"); o.value = n; o.textContent = n === 1 ? "1 núcleo" : n + " núcleos"; $("nucleos").appendChild(o); }
+$("nucleos").value = Math.max(1, Math.min(nucleos - 1, Math.ceil(nucleos / 2)));
+
+async function json(url) { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error(url); return r.json(); }
+async function texto(url) { const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error(url); return r.text(); }
+
+// Baja los pesos actuales del entrenamiento (versión y pesos del mismo momento)
+async function actualizarPesos() {
+  for (let intento = 0; intento < 3; intento++) {
+    const v1 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
+    const w = await texto(RAW + "weights.txt");
+    const v2 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
+    if (v1 !== v2) continue;
+    if (v1 !== version) {
+      if (version !== null && pendientes.length) pendientes = [];  // partidas de la versión vieja: ya no sirven
+      version = v1; pesos = w;
+      workers.forEach((wk) => wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos }));
+    }
+    return true;
+  }
+  return false;
+}
+
+function crearWorkers(n) {
+  while (workers.length < n) {
+    const wk = new Worker("voluntario_worker.js");
+    wk.onmessage = (e) => {
+      const m = e.data;
+      if (m.tipo === "partida" && m.version === version) { pendientes.push(m.texto); jugadas++; mostrar(); }
+      if (m.tipo === "error") $("estado").textContent = "Error: " + m.error;
+    };
+    if (pesos) wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos });
+    if (activo) wk.postMessage({ tipo: "empezar" });
+    workers.push(wk);
+  }
+  while (workers.length > n) workers.pop().terminate();
+}
+
+function mostrar() {
+  $("jugadas").textContent = jugadas.toLocaleString("es-AR");
+  $("enviadas").textContent = enviadas.toLocaleString("es-AR");
+  const min = (Date.now() - inicio) / 60000;
+  if (activo && min > 0.2) $("ritmo").textContent = ((jugadas - jugadasInicio) / min).toFixed(1);
+}
+
+async function enviar(forzar) {
+  if (!pendientes.length || (!forzar && pendientes.length < 25 && Date.now() - ultimoEnvio < 120000)) return;
+  const lote = pendientes.splice(0, 100), v = version;
+  try {
+    const r = await fetch(conf.servidor + "/lote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: v, datos: lote.join("") }) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    enviadas += lote.length; ultimoEnvio = Date.now();
+    if (activo) $("estado").innerHTML = `<b>Ayudando.</b> Último envío: ${new Date().toLocaleTimeString("es-AR")} (motor v${v}).`;
+  } catch (e) {
+    if (v === version) pendientes = lote.concat(pendientes).slice(0, 600);  // se reintenta después
+    $("estado").textContent = "No pude enviar las partidas; reintento en un rato.";
+  }
+  mostrar();
+}
+
+async function estadoGlobal() {
+  try { const d = await json(conf.servidor + "/estado"); $("todos").textContent = Number(d.partidas_24h).toLocaleString("es-AR"); } catch (e) {}
+}
+
+async function pedirPantalla() { try { if (activo && "wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pedirPantalla(); else enviar(true); });
+window.addEventListener("pagehide", () => enviar(true));
+
+$("boton").onclick = () => {
+  activo = !activo;
+  if (activo) {
+    inicio = Date.now(); jugadasInicio = jugadas;
+    crearWorkers(+$("nucleos").value);
+    workers.forEach((wk) => wk.postMessage({ tipo: "empezar" }));
+    $("boton").textContent = "Pausar"; $("boton").classList.add("parar");
+    $("estado").innerHTML = `<b>Ayudando.</b> Jugando partidas con el motor v${version}…`;
+    pedirPantalla();
+  } else {
+    workers.forEach((wk) => wk.postMessage({ tipo: "parar" }));
+    $("boton").textContent = "Seguir ayudando"; $("boton").classList.remove("parar");
+    $("estado").textContent = "En pausa."; enviar(true);
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+};
+$("nucleos").onchange = () => { if (activo) crearWorkers(+$("nucleos").value); };
+
+(async () => {
+  try {
+    conf = await json("voluntarios.json");
+    if (!conf.servidor) { $("estado").textContent = "Todavía no está conectado el lugar que recibe las partidas. Volvé en un rato."; return; }
+    if (!(await actualizarPesos())) throw new Error("pesos");
+    crearWorkers(+$("nucleos").value);
+    $("boton").disabled = false;
+    $("estado").textContent = `Listo. Motor v${version}. Tocá "Empezar a ayudar".`;
+    estadoGlobal(); setInterval(estadoGlobal, 60000);
+    setInterval(() => enviar(false), 15000);
+    setInterval(() => actualizarPesos().catch(() => {}), 5 * 60000);
+  } catch (e) { $("estado").textContent = "No pude cargar el motor. Probá recargar la página."; }
+})();
+</script>
+</body>
+</html>

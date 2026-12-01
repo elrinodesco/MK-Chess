@@ -52,6 +52,7 @@ async function cargarMotor(bytes) {
     legales: () => leer(e.legal_moves()).trim().split(" ").filter(Boolean),
     estado: () => e.status(),
     enJaque: () => e.in_check() === 1,
+    partidaVoluntario: (hi, lo, nodos) => leer(e.volunteer_game(hi >>> 0, lo >>> 0, nodos)),
     pensar: (ms, prof = 0) => ({ jugada: leer(e.think(ms, prof)), puntos: e.last_score(), profundidad: e.last_depth() }),
   };
 }
