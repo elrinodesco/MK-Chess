@@ -7,7 +7,7 @@ Motor de ajedrez propio, escrito desde cero en C++, que aprende jugando contra s
 - [x] Hito 1: generador de jugadas (bitboards + magic bitboards), FEN, búsqueda alfa-beta, protocolo UCI
 - [x] Hito 1b: jugar contra el motor desde el navegador (WebAssembly, carpeta `site/`)
 - [x] Hito 3a: bucle de autoaprendizaje en GitHub Actions y ELO en vivo
-- [ ] Hito 2: cargar una posición desde una foto
+- [x] Hito 2: cargar una posición desde una foto o captura (red neuronal propia, `site/foto.js`)
 - [ ] Hito 3b: evaluación con red neuronal (NNUE)
 
 ## Cómo aprende
@@ -50,3 +50,13 @@ Comandos extra en modo UCI: `d` (muestra el tablero), `eval`, `perft N`.
 - Todo el código del motor es propio: no se llama a ninguna API ni a otro motor para decidir jugadas.
 - La evaluación es una función con pesos aprendibles; los valores iniciales son reglas simples escritas a mano
   y el motor los mejora a partir de sus propias partidas.
+
+## Foto a FEN
+
+La página busca el tablero en la imagen (el cuadrado donde las casillas alternan claro/oscuro),
+corta las 64 casillas y una red neuronal convolucional pequeña decide qué hay en cada una.
+La red se entrenó desde cero (`scripts/foto/`) con casillas generadas sintéticamente usando
+juegos de piezas de código abierto del proyecto lichess (`public/piece`), con colores de tablero,
+tamaños, desplazamientos, resaltados y desenfoques aleatorios. Tres juegos de piezas se dejan
+afuera del entrenamiento para medir cómo funciona con estilos que nunca vio.
+Las casillas dudosas se marcan en rojo para corregirlas a mano antes de usar la posición.

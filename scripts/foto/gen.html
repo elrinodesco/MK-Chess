@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><canvas id="c" width="32" height="32"></canvas><script>
+const SETS = window.SETS, PIEZAS = ["wP","wN","wB","wR","wQ","wK","bP","bN","bB","bR","bQ","bK"];
+const imgs = {};
+async function cargar(sets) {
+  const ps = [];
+  for (const s of sets) { imgs[s] = {}; for (const p of PIEZAS) ps.push(new Promise(ok => { const im = new Image(); im.onload = () => ok(); im.onerror = () => ok(); im.src = s + "/" + p + ".svg"; imgs[s][p] = im; })); }
+  await Promise.all(ps);
+}
+const TEMAS = [["#f0d9b5","#b58863"],["#dee3e6","#8ca2ad"],["#ffffdd","#86a666"],["#eeeed2","#769656"],["#dcdcdc","#ababab"],["#e8e0f0","#9f90b0"],["#e9d9b8","#a8825a"],["#ebecd0","#739552"],["#f0f1f0","#c4d8e4"],["#fce4b2","#d08b18"],["#e3c16f","#b88b4a"],["#ececec","#c1c18e"],["#d9d9d9","#6f6f6f"],["#f6f6f6","#4b7399"]];
+const GLIFOS = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+const FUENTES = ["serif", "sans-serif", "DejaVu Sans", "Noto Sans Symbols2", "FreeSerif"];
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function jit(hex, k) { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, v + rnd(-k, k)))); return `rgb(${c.join(",")})`; }
+function muestra(sets, pUnicode) {
+  const S = Math.round(rnd(24, 110));
+  const big = document.createElement("canvas"); big.width = big.height = Math.round(S * 1.5); const g = big.getContext("2d");
+  let tema = TEMAS[Math.floor(Math.random() * TEMAS.length)];
+  if (Math.random() < 0.15) { const h = rnd(0, 360); tema = null; var cl = `hsl(${h},${rnd(10,50)}%,${rnd(75,92)}%)`, cd = `hsl(${h},${rnd(15,50)}%,${rnd(35,60)}%)`; }
+  const light = tema ? jit(tema[0], 10) : cl, dark = tema ? jit(tema[1], 10) : cd;
+  const esClaro = Math.random() < 0.5;
+  const o = (big.width - S) / 2;
+  // casillas vecinas para simular recortes imperfectos
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { g.fillStyle = ((i + j) % 2 === 0) === esClaro ? light : dark; g.fillRect(o + i * S, o + j * S, S, S); }
+  if (Math.random() < 0.15) { g.fillStyle = `rgba(${rnd(150,255)},${rnd(150,255)},${rnd(0,120)},${rnd(.3,.6)})`; g.fillRect(o, o, S, S); }
+  let clase = 0;
+  if (Math.random() < 0.72) {
+    clase = 1 + Math.floor(Math.random() * 12); const p = PIEZAS[clase - 1];
+    const esc = rnd(0.78, 1.02), dx = rnd(-0.05, 0.05) * S, dy = rnd(-0.05, 0.05) * S, t = S * esc;
+    if (Math.random() < pUnicode) {
+      g.font = `${Math.round(t * 0.85)}px ${FUENTES[Math.floor(Math.random() * FUENTES.length)]}`; g.textAlign = "center"; g.textBaseline = "middle";
+      const blanca = p[0] === "w";
+      g.lineWidth = Math.max(1, t * 0.04); g.strokeStyle = blanca ? "#000" : "#fff8";
+      g.fillStyle = blanca ? "#fff" : "#111";
+      g.strokeText(GLIFOS[p[1]], o + S / 2 + dx, o + S / 2 + dy + t * 0.03); g.fillText(GLIFOS[p[1]], o + S / 2 + dx, o + S / 2 + dy + t * 0.03);
+    } else {
+      const s = sets[Math.floor(Math.random() * sets.length)];
+      g.drawImage(imgs[s][p], o + (S - t) / 2 + dx, o + (S - t) / 2 + dy, t, t);
+    }
+  } else if (Math.random() < 0.15) { g.fillStyle = "rgba(0,0,0,.2)"; g.beginPath(); g.arc(o + S / 2, o + S / 2, S * rnd(.1, .17), 0, 7); g.fill(); }
+  if (Math.random() < 0.15) { g.fillStyle = Math.random() < .5 ? dark : light; g.font = `${Math.round(S * .18)}px sans-serif`; g.fillText("abcdefgh12345678"[Math.floor(Math.random() * 16)], o + S * rnd(.03, .8), o + S * rnd(.2, .97)); }
+  // recorte con error de alineacion
+  const c = document.getElementById("c").getContext("2d", { willReadFrequently: true });
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  c.filter = Math.random() < 0.3 ? `blur(${rnd(0.2, 0.8)}px)` : "none";
+  const e = rnd(-0.07, 0.07) * S, f = rnd(-0.07, 0.07) * S, z = S * rnd(0.95, 1.06);
+  c.clearRect(0, 0, 32, 32);
+  c.drawImage(big, o + e - (z - S) / 2, o + f - (z - S) / 2, z, z, 0, 0, 32, 32);
+  const d = c.getImageData(0, 0, 32, 32).data; const out = new Uint8Array(32 * 32 * 3);
+  for (let i = 0, k = 0; i < d.length; i += 4) { out[k++] = d[i]; out[k++] = d[i + 1]; out[k++] = d[i + 2]; }
+  return { clase, out };
+}
+window.generar = async (sets, n, pUnicode) => {
+  if (!imgs[sets[0]]) await cargar(sets);
+  const X = new Uint8Array(n * 3072), Y = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const m = muestra(sets, pUnicode); X.set(m.out, i * 3072); Y[i] = m.clase; }
+  let s = ""; for (let i = 0; i < X.length; i += 32768) s += String.fromCharCode.apply(null, X.subarray(i, i + 32768));
+  let t = ""; for (let i = 0; i < Y.length; i++) t += String.fromCharCode(Y[i]);
+  return { x: btoa(s), y: btoa(t) };
+};
+</script></body></html>

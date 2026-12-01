@@ -50,6 +50,16 @@
   .ok { color: var(--good); } .no { color: var(--bad); }
   #jugadas { font-family: ui-monospace, monospace; font-size: 13px; max-height: 120px; overflow: auto; color: var(--muted); margin-top: 8px; }
   .derecha { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  #fotoVista { width: 100%; max-height: 320px; object-fit: contain; display: none; border-radius: 6px; background: #0003; }
+  #editor { display: none; margin-top: 10px; }
+  #editorTablero { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; max-width: 360px; aspect-ratio: 1; border-radius: 4px; overflow: hidden; }
+  #editorTablero .c { font-size: min(7vw, 34px); }
+  #editorTablero .c.duda { outline: 3px solid #e5675d; outline-offset: -3px; }
+  #paleta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  #paleta button { width: 40px; height: 40px; padding: 0; font-size: 26px; line-height: 1; }
+  #paleta button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .drop { border: 2px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; }
+  .drop:hover { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -84,6 +94,23 @@
 
   <div class="derecha">
     <section class="panel">
+      <h2>Cargar posición desde una foto</h2>
+      <label class="drop" for="fotoArchivo">Elegí una foto o captura del tablero (también podés pegarla con Ctrl+V)</label>
+      <input type="file" id="fotoArchivo" accept="image/*" hidden>
+      <canvas id="fotoCanvas" style="width:100%;display:none;border-radius:6px;margin-top:10px"></canvas>
+      <p class="nota" id="fotoEstado"></p>
+      <div id="editor">
+        <div id="editorTablero"></div>
+        <div id="paleta"></div>
+        <div class="fila">
+          <select id="fotoTurno" aria-label="Turno"><option value="w">Mueven blancas</option><option value="b">Mueven negras</option></select>
+          <button id="fotoGirar">Girar</button>
+          <button class="prim" id="fotoUsar">Usar esta posición</button>
+        </div>
+        <p class="nota">Revisá el tablero: las casillas con borde rojo son las que la red no tiene claras. Elegí una pieza abajo y tocá una casilla para corregirla.</p>
+      </div>
+    </section>
+    <section class="panel">
       <h2>ELO del motor (medido en vivo)</h2>
       <div class="stats">
         <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno actual</div></div>
@@ -99,6 +126,7 @@
     </section>
   </div>
 </main>
+<script src="foto.js"></script>
 <script>
 const PIEZAS = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
@@ -225,6 +253,58 @@ async function cargarElo() {
   $("rondas").innerHTML = (d.rondas || []).slice(-12).reverse().map((r) =>
     `<tr><td>${new Date(r.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.aceptada ? "ok" : "no"}">${r.aceptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin rondas todavía.</td></tr>`;
 }
+
+
+// ---------------- Foto a FEN
+let fotoCas = null, fotoDudas = [], fotoPieza = "P";
+function dibujarEditor() {
+  const t = $("editorTablero"); t.innerHTML = "";
+  fotoCas.forEach((p, i) => {
+    const r = 7 - (i >> 3), f = i & 7, d = document.createElement("div");
+    d.className = "c " + ((r + f) % 2 ? "l" : "d") + (fotoDudas.includes(i) ? " duda" : "");
+    if (p !== ".") { const s = document.createElement("span"); s.className = "p " + (p === p.toUpperCase() ? "w" : "b"); s.textContent = PIEZAS[p.toUpperCase()]; d.appendChild(s); }
+    d.onclick = () => { fotoCas[i] = fotoCas[i] === fotoPieza ? "." : fotoPieza; fotoDudas = fotoDudas.filter((k) => k !== i); dibujarEditor(); };
+    t.appendChild(d);
+  });
+}
+(function armarPaleta() {
+  const pal = $("paleta");
+  [".", "K", "Q", "R", "B", "N", "P", "k", "q", "r", "b", "n", "p"].forEach((p) => {
+    const b = document.createElement("button"); b.title = p === "." ? "Borrar" : p;
+    b.innerHTML = p === "." ? "✕" : `<span class="p ${p === p.toUpperCase() ? "w" : "b"}">${PIEZAS[p.toUpperCase()]}</span>`;
+    b.onclick = () => { fotoPieza = p; [...pal.children].forEach((x) => x.classList.remove("on")); b.classList.add("on"); };
+    if (p === "P") b.classList.add("on");
+    pal.appendChild(b);
+  });
+})();
+async function procesarFoto(archivo) {
+  if (!archivo || !archivo.type.startsWith("image/")) return;
+  $("fotoEstado").textContent = "Buscando el tablero…"; $("editor").style.display = "none";
+  const img = new Image(); img.src = URL.createObjectURL(archivo);
+  await img.decode();
+  await new Promise((r) => setTimeout(r, 30));
+  const t0 = performance.now();
+  const res = await reconocerFoto(img);
+  const cv = $("fotoCanvas"), k = Math.min(1, 800 / img.width); cv.width = img.width * k; cv.height = img.height * k;
+  const g = cv.getContext("2d"); g.drawImage(img, 0, 0, cv.width, cv.height);
+  g.strokeStyle = "#4fa3ff"; g.lineWidth = 3; g.strokeRect(res.rect.x * k, res.rect.y * k, res.rect.lado * k, res.rect.lado * k);
+  cv.style.display = "block";
+  fotoCas = res.casillas; fotoDudas = res.dudosas; dibujarEditor(); $("editor").style.display = "block";
+  $("fotoEstado").textContent = `Tablero encontrado (recuadro azul) y piezas reconocidas en ${Math.round(performance.now() - t0)} ms.` +
+    (res.girado ? " La foto estaba desde el lado de las negras: la giré." : "") +
+    (res.dudosas.length ? ` ${res.dudosas.length} casilla(s) con dudas.` : "");
+}
+$("fotoArchivo").onchange = (e) => procesarFoto(e.target.files[0]);
+document.addEventListener("paste", (e) => { const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/")); if (it) procesarFoto(it.getAsFile()); });
+$("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i) => 63 - i); dibujarEditor(); };
+$("fotoUsar").onclick = async () => {
+  if (pensando) return;
+  const f = casillasAFen(fotoCas, $("fotoTurno").value);
+  if (!(await motor("ponerFen", f))) { $("fotoEstado").textContent = "Esa posición no es válida (revisá que haya exactamente un rey de cada color)."; return; }
+  historial = []; ultima = null; sel = null;
+  if (!(await actualizar())) $("estado").textContent = "Posición cargada desde la foto. Usá \"¿Qué jugaría el motor acá?\" o jugá.";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
 
 (async () => {
   girado = false;

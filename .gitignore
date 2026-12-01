@@ -4,3 +4,5 @@ mkchess-*
 data/*.bin
 __pycache__/
 site/mkchess.wasm
+site/elo.json
+site/weights.txt
