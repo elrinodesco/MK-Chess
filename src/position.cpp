@@ -45,6 +45,7 @@ static struct CastleMaskInit {
 
 void Position::put_piece(int p, int sq) {
     board[sq] = p;
+    if (acc_track) NNUE::add(accs[acc_i], p, sq);
     pieces[p] |= bit(sq);
     occ[pcolor(p)] |= bit(sq);
     key ^= Zobrist::psq[p][sq];
@@ -52,6 +53,7 @@ void Position::put_piece(int p, int sq) {
 
 void Position::remove_piece(int sq) {
     int p = board[sq];
+    if (acc_track) NNUE::sub(accs[acc_i], p, sq);
     board[sq] = NO_PIECE;
     pieces[p] &= ~bit(sq);
     occ[pcolor(p)] &= ~bit(sq);
@@ -61,6 +63,7 @@ void Position::remove_piece(int sq) {
 void Position::move_piece(int from, int to) {
     int p = board[from];
     U64 ft = bit(from) | bit(to);
+    if (acc_track) { NNUE::sub(accs[acc_i], p, from); NNUE::add(accs[acc_i], p, to); }
     board[to] = p;
     board[from] = NO_PIECE;
     pieces[p] ^= ft;
@@ -84,6 +87,8 @@ bool Position::set_fen(const std::string& fen) {
     occ[0] = occ[1] = 0;
     key = 0;
     history.clear();
+    acc_track = false;
+    acc_i = 0;
     std::istringstream ss(fen);
     std::string placement, stm, cast, eps;
     int hm = 0, fm = 1;
@@ -128,6 +133,7 @@ bool Position::set_fen(const std::string& fen) {
     halfmove = hm;
     fullmove = fm;
     key = compute_key();
+    nn_sync();
     // el bando que no mueve no puede estar en jaque (posicion imposible)
     if (attacked(king_sq(side ^ 1), side)) return false;
     return true;
@@ -199,6 +205,12 @@ void Position::do_move(Move m) {
     int us = side, them = us ^ 1;
     int from = move_from(m), to = move_to(m), flag = move_flag(m);
     int p = board[from];
+    if (acc_ready) {
+        if ((int)accs.size() <= acc_i + 1) accs.resize(acc_i + 65);
+        accs[acc_i + 1] = accs[acc_i];
+        acc_i++;
+        acc_track = true;
+    }
 
     halfmove++;
     if (ep != NO_SQ) key ^= Zobrist::ep[file_of(ep)];
@@ -240,11 +252,16 @@ void Position::do_move(Move m) {
     side = them;
     key ^= Zobrist::side;
     history.push_back(st);
+    acc_track = false;
 }
 
 void Position::undo_move() {
     StateInfo st = history.back();
     history.pop_back();
+    if (acc_ready) {
+        if (acc_i > 0) acc_i--;
+        else acc_ready = false;
+    }
     Move m = st.move;
     side ^= 1;
     int us = side;

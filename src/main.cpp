@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 #include "eval.h"
+#include "nnue.h"
 #include "search.h"
 
 namespace Learn {
@@ -17,6 +18,7 @@ int voluntario(int argc, char** argv);
 int verificar(int argc, char** argv);
 int aperturas(int argc, char** argv);
 int etiquetar(int argc, char** argv);
+int redbin(int argc, char** argv);
 }
 
 static const char* BENCH_FENS[] = {
@@ -119,10 +121,13 @@ int main(int argc, char** argv) {
         if (mode == "verificar") return Learn::verificar(argc, argv);
         if (mode == "aperturas") return Learn::aperturas(argc, argv);
         if (mode == "etiquetar") return Learn::etiquetar(argc, argv);
+        if (mode == "redbin") return Learn::redbin(argc, argv);
         if (mode == "pesos" && argc > 2) return Eval::save(argv[2]) ? 0 : 1;  // exporta los pesos por defecto
     }
     // si existe weights.txt junto al ejecutable/directorio actual, se usa
     Eval::load("weights.txt");
+    // y si existe red.nnue, la evaluacion la hace la red neuronal
+    if (NNUE::load("red.nnue")) pos.nn_sync();
 
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -150,6 +155,10 @@ int main(int argc, char** argv) {
                 Search::stop = true;
                 join_search();
                 Search::set_hash(std::max(1, std::stoi(value)));
+            } else if (name == "RedFile") {
+                if (value != "<empty>" && !value.empty())
+                    printf("info string RedFile %s %s\n", value.c_str(), NNUE::load(value) ? "cargada" : "NO encontrada");
+                pos.nn_sync();
             } else if (name == "EvalFile") {
                 if (value != "<empty>" && !value.empty())
                     printf("info string EvalFile %s %s\n", value.c_str(), Eval::load(value) ? "cargado" : "NO encontrado");

@@ -386,4 +386,45 @@ int etiquetar(int argc, char** argv) {
     printf("HUMANAS partidas=%d posiciones=%d\n", partidas, posiciones);
     return 0;
 }
+// Convierte posiciones de texto (fen;puntaje_blancas;resultado_blancas) al formato binario con el
+// que se entrena la red neuronal. Cada registro ocupa 72 bytes:
+//   n, bando, puntaje (int16, desde el bando que mueve), resultado (0/1/2 desde el bando que mueve),
+//   3 de relleno, 32 casillas, 32 piezas
+int redbin(int argc, char** argv) {
+    if (argc < 4) { fprintf(stderr, "uso: redbin <salida.bin> <entrada.txt>...\n"); return 1; }
+    FILE* out = fopen(argv[2], "wb");
+    if (!out) return 1;
+    long n = 0, malas = 0;
+    Position pos;
+    for (int a = 3; a < argc; a++) {
+        std::ifstream in(argv[a]);
+        std::string line;
+        while (std::getline(in, line)) {
+            size_t p1 = line.find(';'), p2 = line.rfind(';');
+            if (p1 == std::string::npos || p2 == p1) { malas++; continue; }
+            if (!pos.set_fen(line.substr(0, p1))) { malas++; continue; }
+            int sw = atoi(line.substr(p1 + 1, p2 - p1 - 1).c_str());
+            double rw = atof(line.substr(p2 + 1).c_str());
+            unsigned char rec[72] = {0};
+            int k = 0;
+            for (int sq = 0; sq < 64 && k < 32; sq++)
+                if (pos.board[sq] != NO_PIECE) rec[8 + k] = (unsigned char)sq, rec[40 + k] = (unsigned char)pos.board[sq], k++;
+            int stm = pos.side;
+            int sc = std::max(-32000, std::min(32000, stm == WHITE ? sw : -sw));
+            int r = rw > 0.75 ? 2 : rw < 0.25 ? 0 : 1;
+            if (stm == BLACK) r = 2 - r;
+            rec[0] = (unsigned char)k;
+            rec[1] = (unsigned char)stm;
+            int16_t s16 = (int16_t)sc;
+            memcpy(rec + 2, &s16, 2);
+            rec[4] = (unsigned char)r;
+            fwrite(rec, 1, 72, out);
+            n++;
+        }
+    }
+    fclose(out);
+    printf("REDBIN posiciones=%ld descartadas=%ld\n", n, malas);
+    return 0;
+}
+
 }  // namespace Learn

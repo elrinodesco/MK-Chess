@@ -184,6 +184,12 @@ static int game_phase(const Position& pos) {
 }
 
 int evaluate(const Position& pos) {
+    if (NNUE::enabled) {
+        if (pos.acc_ready) return NNUE::evaluate(pos.acc(), pos.side);
+        NNUE::Acc a;
+        NNUE::refresh(pos.board, a);
+        return NNUE::evaluate(a, pos.side);
+    }
     ScoreAcc acc;
     eval_side(pos, WHITE, acc);
     eval_side(pos, BLACK, acc);
