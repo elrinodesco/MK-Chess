@@ -1,0 +1,72 @@
+// Registro de partidas de cada persona (en su navegador) y links para compartirlas.
+//   recientes: las últimas 10 partidas (las más viejas se borran solas)
+//   guardadas: hasta 5 partidas que la persona eligió guardar; la página nunca las borra
+const Partidas = (() => {
+  const CLAVE = "mkchess_partidas_v1", CLAVE_NOMBRE = "mkchess_nombre";
+  const MAX_RECIENTES = 10, MAX_GUARDADAS = 5;
+  const INICIAL = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+  function leer() {
+    try {
+      const d = JSON.parse(localStorage.getItem(CLAVE) || "{}");
+      return { recientes: d.recientes || [], guardadas: d.guardadas || [] };
+    } catch (e) { return { recientes: [], guardadas: [] }; }
+  }
+  function escribir(d) { try { localStorage.setItem(CLAVE, JSON.stringify(d)); return true; } catch (e) { return false; } }
+
+  // Crea o actualiza una partida en "recientes" (por id)
+  function registrar(p) {
+    const d = leer();
+    const i = d.recientes.findIndex((x) => x.id === p.id);
+    if (i >= 0) d.recientes[i] = { ...d.recientes[i], ...p };
+    else d.recientes.unshift(p);
+    d.recientes = d.recientes.slice(0, MAX_RECIENTES);
+    // si ya estaba guardada, la copia guardada también se actualiza (por ejemplo, con el análisis)
+    const g = d.guardadas.findIndex((x) => x.id === p.id);
+    if (g >= 0) d.guardadas[g] = { ...d.guardadas[g], ...p };
+    escribir(d);
+  }
+  function guardar(id) {
+    const d = leer();
+    if (d.guardadas.some((x) => x.id === id)) return "ya";
+    if (d.guardadas.length >= MAX_GUARDADAS) return "lleno";
+    const p = d.recientes.find((x) => x.id === id);
+    if (!p) return "no";
+    d.guardadas.push({ ...p, guardada: new Date().toISOString() });
+    return escribir(d) ? "ok" : "no";
+  }
+  function buscar(id) { const d = leer(); return d.guardadas.find((x) => x.id === id) || d.recientes.find((x) => x.id === id) || null; }
+  function guardarAnalisis(id, analisis) {
+    const d = leer();
+    for (const lista of [d.recientes, d.guardadas]) { const p = lista.find((x) => x.id === id); if (p) p.analisis = analisis; }
+    escribir(d);
+  }
+
+  function nombre() { try { return localStorage.getItem(CLAVE_NOMBRE) || ""; } catch (e) { return ""; } }
+  function ponerNombre(n) { try { localStorage.setItem(CLAVE_NOMBRE, n); } catch (e) {} }
+
+  // ---- links para compartir: la partida entera viaja dentro del link (no hace falta servidor)
+  function aBase64(txt) {
+    const b = new TextEncoder().encode(txt); let s = "";
+    b.forEach((x) => (s += String.fromCharCode(x)));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function deBase64(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+    const bin = atob(s); return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+  function codificar(p) {
+    const c = { n: p.nombre, c: p.color, m: p.jugadas.join(" "), r: p.resultado, t: p.motivo, v: p.version, d: p.fecha, s: p.tiempo };
+    if (p.fenInicial && p.fenInicial !== INICIAL) c.f = p.fenInicial;
+    return aBase64(JSON.stringify(c));
+  }
+  function decodificar(s) {
+    const c = JSON.parse(deBase64(s));
+    return { id: "compartida", nombre: c.n || "Jugador", color: c.c === "b" ? "b" : "w", jugadas: c.m ? c.m.split(" ") : [],
+      resultado: c.r || "*", motivo: c.t || "", version: c.v, fecha: c.d, tiempo: c.s, fenInicial: c.f || INICIAL, compartida: true };
+  }
+  function linkCompartir(p) { return new URL("revisar.html#g=" + codificar(p), location.href).href; }
+
+  return { leer, registrar, guardar, buscar, guardarAnalisis, nombre, ponerNombre, codificar, decodificar, linkCompartir,
+    MAX_RECIENTES, MAX_GUARDADAS, INICIAL };
+})();
