@@ -21,6 +21,7 @@ onmessage = async (e) => {
   if (m.tipo === "pesos") {
     // los pesos tienen que ser exactamente los del entrenamiento, si no las partidas no sirven
     if (!motor.cargarPesos(m.texto)) { postMessage({ tipo: "error", error: "no se pudieron cargar los pesos" }); return; }
+    if (m.red && !motor.cargarRed(m.red)) { postMessage({ tipo: "error", error: "no se pudo cargar la red neuronal" }); return; }
     version = m.version; nodos = m.nodos;
   } else if (m.tipo === "empezar") {
     if (!activo) { activo = true; bucle(); }

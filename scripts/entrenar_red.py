@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Entrena la red neuronal de MK Chess desde cero con las posiciones de las partidas del propio motor.
 
-  entrenar_red.py <salida red.nnue> <minutos> <datos.bin>...
+  entrenar_red.py <salida red.nnue> <minutos> [--desde red.nnue] [--lr 0.001] <datos.bin>...
+
+Con --desde, la red nueva arranca desde una red ya entrenada (la actual) y sigue aprendiendo.
 
 Los datos salen de `mkchess redbin` (registros de 72 bytes). Para cada posición la red aprende a
 predecir una mezcla de lo que dijo la búsqueda (puntaje) y de cómo terminó la partida (resultado).
@@ -92,8 +94,29 @@ def exportar(red, ruta):
         f.write(struct.pack("<i", int(round(float(red.p["b2"][0]) * QA * QB))))
 
 
+def importar(red, ruta):
+    """Carga una red guardada (enteros) como punto de partida."""
+    raw = open(ruta, "rb").read()
+    assert raw[:4] == b"MKNN" and struct.unpack("<II", raw[4:12]) == (1, H), "red con formato distinto"
+    o = 12
+    w1 = np.frombuffer(raw, "<i2", 768 * H, o).reshape(768, H); o += 768 * H * 2
+    b1 = np.frombuffer(raw, "<i2", H, o); o += H * 2
+    w2 = np.frombuffer(raw, "<i2", 2 * H, o); o += 4 * H
+    b2 = struct.unpack("<i", raw[o:o + 4])[0]
+    red.p["w1"] = (w1 / QA).astype(np.float32)
+    red.p["b1"] = (b1 / QA).astype(np.float32)
+    red.p["w2"] = (w2 / QB).astype(np.float32)
+    red.p["b2"] = np.array([b2 / (QA * QB)], np.float32)
+
+
 def main():
-    salida, minutos, archivos = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+    args = sys.argv[1:]
+    desde, lr0 = None, 1e-3
+    if "--desde" in args:
+        i = args.index("--desde"); desde = args[i + 1]; del args[i:i + 2]
+    if "--lr" in args:
+        i = args.index("--lr"); lr0 = float(args[i + 1]); del args[i:i + 2]
+    salida, minutos, archivos = args[0], float(args[1]), args[2:]
     rng = np.random.default_rng(1)
     d = np.concatenate([np.fromfile(a, dtype=REG) for a in archivos])
     rng.shuffle(d)
@@ -102,6 +125,9 @@ def main():
     print(f"posiciones: {len(d)} para entrenar, {nval} para medir", flush=True)
     vxs, vxn = rasgos(val); vy = objetivo(val)
     red = Red(rng)
+    if desde:
+        importar(red, desde)
+        print(f"arranca desde {desde}: error medición {red.error(vxs, vxn, vy):.5f}", flush=True)
     t0 = time.time(); fin = t0 + minutos * 60
     epoca = 0
     while time.time() < fin:
@@ -110,7 +136,7 @@ def main():
         total, nl = 0.0, 0
         for i in range(0, max(1, len(d) - LOTE + 1), LOTE):
             frac = min(1.0, (time.time() - t0) / (fin - t0))
-            lr = 1e-3 * (0.05 + 0.95 * 0.5 * (1 + np.cos(np.pi * frac)))  # baja de a poco
+            lr = lr0 * (0.05 + 0.95 * 0.5 * (1 + np.cos(np.pi * frac)))  # baja de a poco
             b = d[i:i + LOTE]
             xs, xn = rasgos(b)
             total += red.paso(xs, xn, objetivo(b), lr); nl += 1

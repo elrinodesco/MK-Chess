@@ -8,6 +8,10 @@ const listo = (async () => {
     const r = await fetch("weights.txt", { cache: "no-store" });
     if (r.ok) motor.cargarPesos(await r.text());
   } catch (e) {}
+  try {
+    const r = await fetch("red.nnue", { cache: "no-store" });
+    if (r.ok) motor.cargarRed(await r.arrayBuffer());
+  } catch (e) {}
 })();
 onmessage = async (ev) => {
   await listo;

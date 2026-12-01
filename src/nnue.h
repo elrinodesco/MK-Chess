@@ -20,10 +20,20 @@ struct alignas(64) Acc {
     int16_t v[2][H];
 };
 
+struct alignas(64) Net {
+    int16_t w1[IN][H];
+    int16_t b1[H];
+    int16_t w2[2][H];
+    int32_t b2;
+};
+
 extern bool enabled;
 
-bool load(const std::string& path);
+bool load(const std::string& path);                       // carga la red principal y la activa
 bool load_from_memory(const unsigned char* data, size_t size);
+bool load_file(const std::string& path, Net& net);        // carga una red aparte (para matches)
+void usar(const Net* n);                                  // red con la que se evalua (nullptr = la principal)
+const Net* principal();
 
 inline int feature(int persp, int piece, int sq) {
     int c = piece / 6, pt = piece % 6;

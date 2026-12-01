@@ -79,7 +79,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/";
-let conf = null, version = null, pesos = null, workers = [], activo = false;
+let conf = null, version = null, pesos = null, red = null, workers = [], activo = false;
 let pendientes = [], jugadas = 0, enviadas = 0, inicio = 0, jugadasInicio = 0, ultimoEnvio = Date.now(), wakeLock = null;
 
 const nucleos = Math.max(1, navigator.hardwareConcurrency || 2);
@@ -94,12 +94,17 @@ async function actualizarPesos() {
   for (let intento = 0; intento < 3; intento++) {
     const v1 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
     const w = await texto(RAW + "weights.txt");
+    // red neuronal del entrenamiento (si existe): las partidas se juegan con ella, igual que en GitHub
+    let rn = null;
+    // si no se pudo bajar (y no es que no exista), mejor no jugar: esas partidas no coincidirían al verificarlas
+    { const r = await fetch(RAW + "red.nnue?t=" + Date.now(), { cache: "no-store" });
+      if (r.ok) rn = await r.arrayBuffer(); else if (r.status !== 404) throw new Error("red"); }
     const v2 = (await json(RAW + "data/elo.json")).versiones.slice(-1)[0].version;
     if (v1 !== v2) continue;
     if (v1 !== version) {
       if (version !== null && pendientes.length) pendientes = [];  // partidas de la versión vieja: ya no sirven
-      version = v1; pesos = w;
-      workers.forEach((wk) => wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos }));
+      version = v1; pesos = w; red = rn;
+      workers.forEach((wk) => wk.postMessage({ tipo: "pesos", version, texto: pesos, red: red && red.slice(0), nodos: conf.nodos }));
     }
     return true;
   }
@@ -114,7 +119,7 @@ function crearWorkers(n) {
       if (m.tipo === "partida" && m.version === version) { pendientes.push(m.texto); jugadas++; mostrar(); }
       if (m.tipo === "error") $("estado").textContent = "Error: " + m.error;
     };
-    if (pesos) wk.postMessage({ tipo: "pesos", version, texto: pesos, nodos: conf.nodos });
+    if (pesos) wk.postMessage({ tipo: "pesos", version, texto: pesos, red: red && red.slice(0), nodos: conf.nodos });
     if (activo) wk.postMessage({ tipo: "empezar" });
     workers.push(wk);
   }

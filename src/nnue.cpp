@@ -10,38 +10,54 @@ namespace NNUE {
 
 bool enabled = false;
 
-alignas(64) static int16_t W1[IN][H];
-alignas(64) static int16_t B1[H];
-alignas(64) static int16_t W2[2][H];
-static int32_t B2;
+static Net red_principal;
+static const Net* cur = &red_principal;
+#define W1 (cur->w1)
+#define B1 (cur->b1)
+#define W2 (cur->w2)
+#define B2 (cur->b2)
+
+void usar(const Net* n) { cur = n ? n : &red_principal; }
+const Net* principal() { return &red_principal; }
 
 // Formato del archivo: "MKNN" + version(4) + H(4) + W1 + B1 + W2 + B2 (little endian)
-bool load_from_memory(const unsigned char* d, size_t n) {
-    size_t need = 12 + sizeof(W1) + sizeof(B1) + sizeof(W2) + sizeof(B2);
+bool leer_red(const unsigned char* d, size_t n, Net& net) {
+    size_t need = 12 + sizeof(net.w1) + sizeof(net.b1) + sizeof(net.w2) + sizeof(net.b2);
     if (n < need || std::memcmp(d, "MKNN", 4) != 0) return false;
     uint32_t ver, h;
     std::memcpy(&ver, d + 4, 4);
     std::memcpy(&h, d + 8, 4);
     if (ver != 1 || h != H) return false;
     const unsigned char* p = d + 12;
-    std::memcpy(W1, p, sizeof(W1)); p += sizeof(W1);
-    std::memcpy(B1, p, sizeof(B1)); p += sizeof(B1);
-    std::memcpy(W2, p, sizeof(W2)); p += sizeof(W2);
-    std::memcpy(&B2, p, sizeof(B2));
+    std::memcpy(net.w1, p, sizeof(net.w1)); p += sizeof(net.w1);
+    std::memcpy(net.b1, p, sizeof(net.b1)); p += sizeof(net.b1);
+    std::memcpy(net.w2, p, sizeof(net.w2)); p += sizeof(net.w2);
+    std::memcpy(&net.b2, p, sizeof(net.b2));
+    return true;
+}
+
+bool load_from_memory(const unsigned char* d, size_t n) {
+    if (!leer_red(d, n, red_principal)) return false;
     enabled = true;
     return true;
 }
 
-bool load(const std::string& path) {
+bool load_file(const std::string& path, Net& net) {
 #ifdef __wasi__
-    (void)path;
+    (void)path; (void)net;
     return false;
 #else
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
     std::vector<unsigned char> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    return load_from_memory(buf.data(), buf.size());
+    return leer_red(buf.data(), buf.size(), net);
 #endif
+}
+
+bool load(const std::string& path) {
+    if (!load_file(path, red_principal)) return false;
+    enabled = true;
+    return true;
 }
 
 void refresh(const int board[64], Acc& a) {

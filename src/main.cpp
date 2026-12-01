@@ -114,6 +114,9 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         std::string mode = argv[1];
         if (mode == "bench") { bench(); return 0; }
+        // si hay red neuronal junto al programa, todo (partidas, verificación, etiquetas) se juega con ella,
+        // igual que en el navegador
+        NNUE::load("red.nnue");
         if (mode == "selfplay") return Learn::selfplay(argc, argv);
         if (mode == "tune") return Learn::tune(argc, argv);
         if (mode == "match") return Learn::match(argc, argv);

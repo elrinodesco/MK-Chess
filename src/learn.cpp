@@ -203,8 +203,19 @@ static double score_from_elo(double e) { return 1.0 / (1.0 + std::pow(10.0, -e /
 
 int match(int argc, char** argv) {
     if (argc < 7) { fprintf(stderr, "uso: match <pesosA|-> <pesosB|-> <pares> <nodos> <semilla> [elo0 elo1]\n"); return 1; }
-    WeightSet a = load_weights(argv[2]);
-    WeightSet b = load_weights(argv[3]);
+    // si se pasan dos redes (.nnue), se enfrentan las redes; si no, dos juegos de pesos
+    auto es_red = [](const std::string& s) { return s.size() > 5 && s.substr(s.size() - 5) == ".nnue"; };
+    bool redes = es_red(argv[2]) && es_red(argv[3]);
+    static NNUE::Net red_a, red_b;
+    if (redes) {
+        if (!NNUE::load_file(argv[2], red_a) || !NNUE::load_file(argv[3], red_b)) { fprintf(stderr, "no pude leer las redes\n"); return 1; }
+        NNUE::enabled = true;
+    }
+    WeightSet a = load_weights(redes ? "-" : argv[2]);
+    WeightSet b = load_weights(redes ? "-" : argv[3]);
+    if (redes) a = b = current_weights();
+    const NNUE::Net* na = redes ? &red_a : nullptr;
+    const NNUE::Net* nb = redes ? &red_b : nullptr;
     int pairs = atoi(argv[4]);
     uint64_t nodes = strtoull(argv[5], nullptr, 10);
     uint64_t rng = strtoull(argv[6], nullptr, 10) * 0x9E3779B97F4A7C15ULL + 7;
@@ -220,8 +231,8 @@ int match(int argc, char** argv) {
     for (int p = 0; p < pairs; p++) {
         if (max_secs > 0 && seconds_since(t0) >= max_secs) break;
         std::vector<Move> opening = random_opening(rng, 8 + int(rng_next(rng) % 5));
-        int r1 = play_game(opening, nodes, &a, &b, nullptr);   // A con blancas
-        int r2 = -play_game(opening, nodes, &b, &a, nullptr);  // A con negras
+        int r1 = play_game(opening, nodes, &a, &b, nullptr, na, nb);   // A con blancas
+        int r2 = -play_game(opening, nodes, &b, &a, nullptr, nb, na);  // A con negras
         for (int r : {r1, r2}) {
             if (r > 0) W++;
             else if (r < 0) L++;

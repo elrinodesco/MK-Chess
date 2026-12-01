@@ -7,7 +7,7 @@ Para que el ELO publicado sea honesto, el match se divide en dos mitades indepen
   - mitad "medicion": mide cuanto mejor es; ese es el numero que se suma al ELO.
 Asi la medicion no queda inflada por haber elegido justo la version que tuvo suerte.
 
-uso: ronda.py <dir_selfplay> <dir_decision> <dir_medicion> <candidato.txt>
+uso: ronda.py <dir_selfplay> <dir_decision> <dir_medicion> <candidato.txt|candidato.nnue>
 """
 import glob, json, math, os, re, shutil, sys
 from datetime import datetime, timezone
@@ -72,9 +72,12 @@ def main():
         nueva = ultima["version"] + 1
         d["versiones"].append({"version": nueva, "fecha": ahora, "elo": round(ultima["elo"] + e_med, 1),
                                "delta": round(e_med, 1), "error": round(err_med, 1)})
-        shutil.copy(candidato, "weights.txt")
-        os.makedirs("data/versiones", exist_ok=True)
-        shutil.copy(candidato, f"data/versiones/v{nueva}.txt")
+        if candidato.endswith(".nnue"):
+            shutil.copy(candidato, "red.nnue")  # red neuronal nueva
+        else:
+            shutil.copy(candidato, "weights.txt")
+            os.makedirs("data/versiones", exist_ok=True)
+            shutil.copy(candidato, f"data/versiones/v{nueva}.txt")
     json.dump(d, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"selfplay: {sp}  voluntarios: {vol}  humanas: {hum}")
     print(f"decision: {e_dec:+.1f} ± {err_dec:.1f} ({n_dec} partidas)")

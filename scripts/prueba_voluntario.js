@@ -6,6 +6,11 @@ const fs = require("fs"), { execFileSync } = require("child_process");
   const dir = __dirname + "/..";
   const m = await cargarMotor(fs.readFileSync(dir + "/site/mkchess.wasm"));
   if (!m.cargarPesos(fs.readFileSync(dir + "/weights.txt", "utf8"))) throw new Error("no cargaron los pesos");
+  // con red neuronal, el navegador y el programa (que la lee de red.nnue en la carpeta actual) usan la misma
+  if (fs.existsSync(dir + "/red.nnue")) {
+    if (!m.cargarRed(fs.readFileSync(dir + "/red.nnue"))) throw new Error("no cargó la red");
+    process.chdir(dir);
+  }
   const nodos = JSON.parse(fs.readFileSync(dir + "/site/voluntarios.json", "utf8")).nodos;
   const wf = fs.readFileSync(dir + "/.github/workflows/entrenar.yml", "utf8").match(/NODOS:\s*(\d+)/)[1];
   if (+wf !== nodos) throw new Error(`site/voluntarios.json usa ${nodos} nodos y entrenar.yml ${wf}: tienen que ser iguales`);

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["site/**", "src/**", "weights.txt", "data/elo.json", "data/elo_externo.json"]
+    paths: ["site/**", "src/**", "weights.txt", "red.nnue", "data/elo.json", "data/elo_externo.json"]
 
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
           sudo apt-get install -y -qq wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
           make wasm
           cp weights.txt data/elo.json site/
+          cp red.nnue site/ 2>/dev/null || true   # red neuronal del motor
           cp data/elo_externo.json site/ 2>/dev/null || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
