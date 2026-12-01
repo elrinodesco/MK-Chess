@@ -69,6 +69,7 @@ static int pieza_destino(const Position& pos, Move m) { return pos.board[move_fr
 static Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
 static int pv_len[MAX_PLY + 1];
 static int static_eval[MAX_PLY + 2];
+static Move excluded[MAX_PLY + 2];      // jugada excluida en la busqueda de singularidad
 
 using Clock = std::chrono::steady_clock;
 static Clock::time_point start_time;
@@ -272,9 +273,13 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (stop) return 0;
     if (ply > seldepth) seldepth = ply;
 
+    Move excl = excluded[ply];
     bool hit;
     TTEntry* e = tt_probe(pos.key, hit);
+    if (excl != NO_MOVE) hit = false;  // con una jugada excluida, la tabla no sirve para esta busqueda
     Move tt_move = hit ? e->move : NO_MOVE;
+    // copia de la entrada: durante la busqueda la tabla se puede sobrescribir
+    int tt_depth = hit ? e->depth : -1, tt_flag = hit ? e->flag : 0, tt_score = hit ? from_tt(e->score, ply) : 0;
     if (hit && !pv_node && e->depth >= depth) {
         int s = from_tt(e->score, ply);
         if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha))
@@ -294,7 +299,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     bool improving = !in_check && ply >= 2 && static_eval[ply] > static_eval[ply - 2];
     killers[ply + 1][0] = killers[ply + 1][1] = NO_MOVE;
 
-    if (!pv_node && !in_check) {
+    if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
         if (depth <= 8 && eval - (80 - 20 * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
@@ -315,7 +320,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
-    if (depth >= 4 && tt_move == NO_MOVE) depth--;
+    if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
 
     MoveList list;
     pos.generate(list, false);
@@ -331,6 +336,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
+        if (m == excl) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
 
         if (!root && best > -MATE_BOUND && !in_check) {
@@ -344,13 +350,26 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             }
         }
 
+        // extension singular: si la jugada de la tabla es mucho mejor que todas las demas, se busca mas hondo
+        int ext = 0;
+        if (!root && m == tt_move && depth >= 8 && excl == NO_MOVE && tt_depth >= depth - 3 &&
+            tt_flag != TT_UPPER && std::abs(tt_score) < MATE_BOUND) {
+            int sbeta = tt_score - 2 * depth;
+            excluded[ply] = m;
+            int s = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false);
+            excluded[ply] = NO_MOVE;
+            if (stop) return 0;
+            if (s < sbeta) ext = 1;
+            else if (sbeta >= beta) return sbeta;  // varias jugadas superan beta: corte
+        }
+
         int pt = pieza_destino(pos, m);
         int stat = quiet ? quiet_stat(pos, m, ply) : 0;
         ply_pt[ply] = pt;
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
-        int new_depth = depth - 1;
+        int new_depth = depth - 1 + ext;
         int score;
 
         if (legal == 1) {
@@ -405,8 +424,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
     }
 
-    if (legal == 0) return in_check ? -MATE + ply : 0;
-    tt_store(pos.key, best_move, best, static_eval[ply] == -INF ? 0 : static_eval[ply], depth, flag, ply);
+    if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : 0;
+    if (excl == NO_MOVE) tt_store(pos.key, best_move, best, static_eval[ply] == -INF ? 0 : static_eval[ply], depth, flag, ply);
     return best;
 }
 
