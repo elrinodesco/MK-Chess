@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <vector>
 #include "eval.h"
 
@@ -60,6 +61,11 @@ static uint64_t node_limit;
 static int seldepth;
 static Move killers[MAX_PLY + 2][2];
 static int history_tbl[2][64][64];
+// historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
+static int16_t cont_hist[2][12 * 64][12 * 64];
+static Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
+static int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
+static int pieza_destino(const Position& pos, Move m) { return pos.board[move_from(m)] * 64 + move_to(m); }
 static Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
 static int pv_len[MAX_PLY + 1];
 static int static_eval[MAX_PLY + 2];
@@ -82,6 +88,8 @@ void init() {
 void clear() {
     std::fill(tt.begin(), tt.end(), TTEntry{});
     std::memset(history_tbl, 0, sizeof(history_tbl));
+    std::memset(cont_hist, 0, sizeof(cont_hist));
+    std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
     std::memset(killers, 0, sizeof(killers));
 }
 
@@ -128,7 +136,15 @@ static int see(const Position& pos, Move m) {
 }
 
 // ---------------------------------------------------------------- orden de jugadas
+static int quiet_stat(const Position& pos, Move m, int ply) {
+    int pt = pieza_destino(pos, m), s = history_tbl[pos.side][move_from(m)][move_to(m)];
+    if (ply >= 1 && ply_pt[ply - 1] >= 0) s += cont_hist[0][ply_pt[ply - 1]][pt];
+    if (ply >= 2 && ply_pt[ply - 2] >= 0) s += cont_hist[1][ply_pt[ply - 2]][pt];
+    return s;
+}
+
 static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply) {
+    Move counter = ply >= 1 && ply_pt[ply - 1] >= 0 ? countermove[ply_pt[ply - 1]] : NO_MOVE;
     for (int i = 0; i < list.size; i++) {
         Move m = list.moves[i];
         int s;
@@ -142,7 +158,8 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
         else if (m == killers[ply][0]) s = 90000000;
         else if (m == killers[ply][1]) s = 89000000;
-        else s = history_tbl[pos.side][move_from(m)][move_to(m)];
+        else if (m == counter) s = 88000000;
+        else s = quiet_stat(pos, m, ply);
         list.scores[i] = s;
     }
 }
@@ -160,6 +177,13 @@ static void update_history(int side, Move m, int bonus) {
     int& h = history_tbl[side][move_from(m)][move_to(m)];
     h += bonus - h * std::abs(bonus) / 16384;
 }
+static void update_cont(int ply, int pt, int bonus) {
+    for (int k = 0; k < 2; k++) {
+        if (ply - 1 - k < 0 || ply_pt[ply - 1 - k] < 0) continue;
+        int16_t& h = cont_hist[k][ply_pt[ply - 1 - k]][pt];
+        h = int16_t(h + bonus - h * std::abs(bonus) / 16384);
+    }
+}
 
 // ---------------------------------------------------------------- quiescence
 static int qsearch(Position& pos, int alpha, int beta, int ply) {
@@ -171,17 +195,30 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     if (ply >= MAX_PLY) return Eval::evaluate(pos);
 
     bool in_check = pos.in_check();
+    // tabla de transposicion tambien en la busqueda de capturas
+    bool hit;
+    TTEntry* e = tt_probe(pos.key, hit);
+    bool pv = beta - alpha > 1;
+    if (hit && !pv) {
+        int s = from_tt(e->score, ply);
+        if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha)) return s;
+    }
+    int alpha0 = alpha;
     int best = -INF;
     int stand = -INF;
     if (!in_check) {
-        stand = Eval::evaluate(pos);
-        if (stand >= beta) return stand;
+        stand = hit ? e->eval : Eval::evaluate(pos);
+        if (stand >= beta) {
+            if (!hit) tt_store(pos.key, NO_MOVE, stand, stand, 0, TT_LOWER, ply);
+            return stand;
+        }
         if (stand > alpha) alpha = stand;
         best = stand;
     }
+    Move best_move = NO_MOVE;
     MoveList list;
     pos.generate(list, !in_check);
-    score_moves(pos, list, NO_MOVE, ply);
+    score_moves(pos, list, hit ? e->move : NO_MOVE, ply);
     int legal = 0;
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
@@ -200,11 +237,14 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
             best = score;
             if (score > alpha) {
                 alpha = score;
+                best_move = m;
                 if (score >= beta) break;
             }
         }
     }
     if (in_check && legal == 0) return -MATE + ply;
+    int flag = best >= beta ? TT_LOWER : best > alpha0 ? TT_EXACT : TT_UPPER;
+    tt_store(pos.key, best_move, best, stand == -INF ? 0 : stand, 0, flag, ply);
     return best;
 }
 
@@ -261,6 +301,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         // jugada nula
         if (allow_null && depth >= 3 && eval >= beta && static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
             int R = 3 + depth / 4 + std::min((eval - beta) / 200, 3);
+            ply_pt[ply] = -1;
             pos.do_null();
             int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false);
             pos.undo_null();
@@ -285,6 +326,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     int flag = TT_UPPER;
     int legal = 0;
     Move quiets[256];
+    int quiets_pt[256];
     int nquiets = 0;
 
     for (int i = 0; i < list.size; i++) {
@@ -302,6 +344,9 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             }
         }
 
+        int pt = pieza_destino(pos, m);
+        int stat = quiet ? quiet_stat(pos, m, ply) : 0;
+        ply_pt[ply] = pt;
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
@@ -318,7 +363,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (!improving) r++;
                 if (m == killers[ply][0] || m == killers[ply][1]) r--;
                 if (gives_check) r--;
-                r -= history_tbl[pos.side ^ 1][move_from(m)][move_to(m)] / 6000;
+                r -= stat / 8000;
                 r = std::clamp(r, 0, new_depth - 1);
             }
             score = -search(pos, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
@@ -346,13 +391,18 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                         }
                         int bonus = std::min(depth * depth * 16, 8000);
                         update_history(pos.side, m, bonus);
-                        for (int q = 0; q < nquiets; q++) update_history(pos.side, quiets[q], -bonus);
+                        update_cont(ply, pt, bonus);
+                        for (int q = 0; q < nquiets; q++) {
+                            update_history(pos.side, quiets[q], -bonus);
+                            update_cont(ply, quiets_pt[q], -bonus);
+                        }
+                        if (ply >= 1 && ply_pt[ply - 1] >= 0) countermove[ply_pt[ply - 1]] = m;
                     }
                     break;
                 }
             }
         }
-        if (quiet && nquiets < 256) quiets[nquiets++] = m;
+        if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
     }
 
     if (legal == 0) return in_check ? -MATE + ply : 0;
