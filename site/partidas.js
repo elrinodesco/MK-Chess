@@ -85,13 +85,14 @@ const Partidas = (() => {
     return Uint8Array.from(b);
   }
   function compactar(p) {
-    const b = [1];
+    const b = [p.rival ? 2 : 1];
     const txt = (t) => { const u = new TextEncoder().encode(String(t == null ? "" : t)).slice(0, 255); b.push(u.length, ...u); };
     const sq = (t) => (t.charCodeAt(1) - 49) * 8 + (t.charCodeAt(0) - 97);
     txt(p.nombre); b.push(p.color === "b" ? 1 : 0); txt(p.resultado); txt(p.motivo); txt(p.version);
     const seg = Math.max(0, Math.floor((Date.parse(p.fecha) || 0) / 1000));
     b.push((seg >>> 24) & 255, (seg >>> 16) & 255, (seg >>> 8) & 255, seg & 255);
     txt(p.tiempo); txt(p.fenInicial && p.fenInicial !== INICIAL ? p.fenInicial : "");
+    if (p.rival) txt(p.rival);
     for (const j of p.jugadas) {
       const v = sq(j.slice(0, 2)) | (sq(j.slice(2, 4)) << 6) | ((PROMO.indexOf(j[4]) + 1) << 12);
       b.push(v >> 8, v & 255);
@@ -101,13 +102,15 @@ const Partidas = (() => {
   function descompactar(code) {
     const b = deB62(code);
     let i = 0;
-    if (b[i++] !== 1) throw new Error("formato desconocido");
+    const formato = b[i++];
+    if (formato !== 1 && formato !== 2) throw new Error("formato desconocido");
     const txt = () => { const n = b[i++]; const t = new TextDecoder().decode(b.slice(i, i + n)); i += n; return t; };
     const num = (t) => (/^\d+$/.test(t) ? Number(t) : t || undefined);
     const casilla = (x) => String.fromCharCode(97 + (x & 7)) + String.fromCharCode(49 + (x >> 3));
     const nombre = txt(), color = b[i++] ? "b" : "w", resultado = txt(), motivo = txt(), version = num(txt());
     const seg = ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; i += 4;
     const tiempo = num(txt()), fen = txt();
+    const rival = formato === 2 ? txt() : undefined;
     const jugadas = [];
     while (i + 1 < b.length) {
       const v = (b[i] << 8) | b[i + 1]; i += 2;
@@ -115,7 +118,7 @@ const Partidas = (() => {
       jugadas.push(casilla(v & 63) + casilla((v >> 6) & 63) + (pr ? PROMO[pr - 1] : ""));
     }
     return { id: "compartida", nombre: nombre || "Jugador", color, jugadas, resultado: resultado || "*", motivo, version,
-      fecha: seg ? new Date(seg * 1000).toISOString() : undefined, tiempo, fenInicial: fen || INICIAL, compartida: true };
+      fecha: seg ? new Date(seg * 1000).toISOString() : undefined, tiempo, fenInicial: fen || INICIAL, rival, compartida: true };
   }
   function linkCompartir(p) { return new URL("revisar.html?p=" + compactar(p), location.href).href; }
 
