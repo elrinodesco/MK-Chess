@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Revisión de partida</title>
 <style>
+  /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
+  * { touch-action: manipulation; }
+  button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
     --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --border: #2a313c;
     --light: #ebecd0; --dark: #739552; --last: rgba(255, 255, 51, .5);
@@ -71,6 +74,11 @@
   .nota { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
   h2 { margin: 0 0 10px; font-size: 16px; }
   #resultado { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+  #dlgPgn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; width: min(560px, calc(100vw - 32px)); }
+  #dlgPgn::backdrop { background: rgba(0, 0, 0, .6); }
+  #dlgPgn h3 { margin: 0 0 6px; }
+  #pgnTexto { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: 14px/1.4 ui-monospace, monospace; }
+  #dlgPgn .aviso { color: #f0b93a; min-height: 1.2em; margin: 6px 0; }
 </style>
 </head>
 <body>
@@ -105,10 +113,28 @@
       <button id="bCompartir" class="prim">Compartir partida</button>
       <button id="bGuardar">Guardar partida</button>
     </div>
+    <div class="fila">
+      <button id="bPgn">Descargar PGN</button>
+      <button id="bCopiarPgn">Copiar PGN</button>
+      <button id="bPng">Descargar imagen (PNG)</button>
+      <button id="bPegar">Pegar una partida (PGN)</button>
+    </div>
     <div id="aviso"></div>
     <p class="nota">La calidad de cada jugada la decide MK Chess analizando cada posición unos segundos: compara la evaluación de la mejor jugada con la de la jugada hecha. Es la opinión de este motor, no de Stockfish ni de chess.com.</p>
   </section>
 </main>
+<dialog id="dlgPgn">
+  <form method="dialog">
+    <h3>Pegar una partida</h3>
+    <p class="nota">Pegá el PGN (las jugadas, por ejemplo <code>1. e4 e5 2. Nf3 Nc6</code>), de chess.com, lichess o de donde sea, y MK Chess la revisa.</p>
+    <textarea id="pgnTexto" rows="9" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+    <div id="pgnAviso" class="aviso"></div>
+    <div class="fila">
+      <button type="button" id="pgnRevisar" class="prim">Revisar</button>
+      <button type="button" id="pgnCancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
 <script src="partidas.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -224,7 +250,7 @@ function barras() {
   if (analizado >= A.jugadas.length) for (const col of ["w", "b"]) acc[col] = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === col));
   const fila = (c) => {
     const yo = c === P.color;
-    const nom = yo ? esc(P.nombre) : `MK Chess <small>${P.version != null ? "v" + esc(P.version) : ""}</small>`;
+    const nom = yo ? esc(P.nombre) : P.rival ? esc(P.rival) : `MK Chess <small>${P.version != null ? "v" + esc(P.version) : ""}</small>`;
     return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nom}</div>` +
       (acc[c] != null ? `<div class="prec">Precisión ${acc[c].toFixed(1)}</div>` : "");
   };
@@ -267,7 +293,7 @@ function dibujar() {
   if (ply <= analizado && A.puntos[ply] != null) {
     const cp = blancas(ply); let frac = Math.abs(cp) > 31000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.pow(10, -cp / 400));
     frac = Math.min(0.97, Math.max(0.03, frac));
-    $("evalblanco").style.height = (girado ? 1 - frac : frac) * 100 + "%";
+    $("evalblanco").style.height = frac * 100 + "%";  // parte blanca = chances de las blancas (arriba si el tablero está girado)
     $("evalblanco").style.top = girado ? "0" : ""; $("evalblanco").style.bottom = girado ? "" : "0";
   }
   coach(); listaJugadas(); barras(); grafico();
@@ -306,7 +332,7 @@ function resumen() {
   const cuenta = (col) => { const c = {}; A.info.forEach((x, i) => { if (x && A.fens[i].split(" ")[1] === col) c[x.c] = (c[x.c] || 0) + 1; }); return c; };
   const cy = cuenta(yo), cr = cuenta(rival);
   const py = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === yo)), pr = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === rival));
-  let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>MK Chess</th></tr>`;
+  let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>${esc(P.rival || "MK Chess")}</th></tr>`;
   h += `<tr class="prec"><td>${py != null ? py.toFixed(1) : "–"}</td><td style="text-align:center;font-size:13px;color:var(--muted);font-weight:600">Precisión</td><td>${pr != null ? pr.toFixed(1) : "–"}</td></tr>`;
   for (const k of ORDEN) h += `<tr><td>${cy[k] || 0}</td><td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td><td>${cr[k] || 0}</td></tr>`;
   $("resumen").innerHTML = h;
@@ -363,7 +389,7 @@ $("bGuardar").onclick = () => {
 const MS_POR_POSICION = 600;
 function textoResultado() {
   const n = esc(P.nombre), gana = P.resultado === "1-0" ? "w" : P.resultado === "0-1" ? "b" : null;
-  const quien = P.resultado === "*" ? "Partida sin terminar" : gana === null ? "Tablas" : gana === P.color ? `Ganó ${n}` : "Ganó MK Chess";
+  const quien = P.resultado === "*" ? "Partida sin terminar" : gana === null ? "Tablas" : gana === P.color ? `Ganó ${n}` : `Ganó ${esc(P.rival || "MK Chess")}`;
   const fecha = P.fecha ? " · " + new Date(P.fecha).toLocaleDateString("es-AR") : "";
   return `<b>${quien}</b>${P.motivo ? " " + esc(P.motivo) : ""} · ${n} con ${P.color === "w" ? "blancas" : "negras"}${fecha}${P.compartida ? " · partida compartida" : ""}`;
 }
@@ -371,9 +397,11 @@ function textoResultado() {
 async function cargar() {
   const qs = new URLSearchParams(location.search), h = location.hash;
   try {
-    if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));
+    if (qs.get("p")) P = Partidas.descompactar(qs.get("p").replace(/[^0-9A-Za-z]/g, ""));
+    else if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));  // links viejos
     else if (qs.get("id")) P = Partidas.buscar(qs.get("id"));
   } catch (e) { P = null; }
+  if (!P && qs.has("pegar")) { $("coach").innerHTML = `<div class="txt"><b>Pegá una partida en PGN para revisarla.</b></div>`; return; }
   if (!P) { $("coach").innerHTML = `<div class="txt"><b>No encontré esa partida.</b><br>Puede que el link esté incompleto o que la partida ya no esté en este navegador.</div>`; return; }
   girado = P.color === "b";
   $("resultado").innerHTML = textoResultado();
@@ -423,6 +451,122 @@ function terminarAnalisis() {
   $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición.`;
   resumen(); ply = 0; dibujar();
 }
+
+// ---------- PGN e imagen
+const RES_PGN = { "1-0": "1-0", "0-1": "0-1", "1/2-1/2": "1/2-1/2" };
+function textoPgn() {
+  const humano = P.nombre || "Jugador", rival = P.rival || ("MK Chess" + (P.version != null ? " v" + P.version : ""));
+  const [bl, ne] = P.color === "b" ? [rival, humano] : [humano, rival];
+  const f = P.fecha ? new Date(P.fecha) : null;
+  const fecha = f && !isNaN(f) ? `${f.getFullYear()}.${String(f.getMonth() + 1).padStart(2, "0")}.${String(f.getDate()).padStart(2, "0")}` : "????.??.??";
+  const res = RES_PGN[P.resultado] || "*";
+  const q = (t) => String(t).replace(/[\\"]/g, "");
+  let h = `[Event "${P.rival ? "Partida" : "Partida contra MK Chess"}"]\n[Site "${q(location.origin + location.pathname)}"]\n[Date "${fecha}"]\n` +
+    `[White "${q(bl)}"]\n[Black "${q(ne)}"]\n[Result "${res}"]\n`;
+  if (A.fens[0].split(" ").slice(0, 4).join(" ") !== Partidas.INICIAL.split(" ").slice(0, 4).join(" ")) h += `[SetUp "1"]\n[FEN "${A.fens[0]}"]\n`;
+  if (P.motivo) h += `[Termination "${q(P.motivo)}"]\n`;
+  let n = +(A.fens[0].split(" ")[5] || 1), negras = A.fens[0].split(" ")[1] === "b", partes = [];
+  A.sans.forEach((san, i) => {
+    if (!negras) partes.push(`${n}.`); else if (i === 0) partes.push(`${n}...`);
+    partes.push(san);
+    if (negras) n++;
+    negras = !negras;
+  });
+  partes.push(res);
+  let linea = "", cuerpo = "";
+  for (const t of partes) { if ((linea + " " + t).length > 79) { cuerpo += linea + "\n"; linea = t; } else linea = linea ? linea + " " + t : t; }
+  return h + "\n" + cuerpo + linea + "\n";
+}
+function bajar(nombre, blob) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 4000);
+}
+const nombreArchivo = (ext) => `mkchess-${(P.nombre || "partida").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "partida"}-${(P.fecha || "").slice(0, 10) || "partida"}.${ext}`;
+$("bPgn").onclick = () => { if (A) bajar(nombreArchivo("pgn"), new Blob([textoPgn()], { type: "application/x-chess-pgn" })); };
+$("bCopiarPgn").onclick = async () => {
+  if (!A) return;
+  try { await navigator.clipboard.writeText(textoPgn()); $("aviso").textContent = "PGN copiado. Ya lo podés pegar donde quieras."; }
+  catch (e) { $("aviso").textContent = "No pude copiar; usá Descargar PGN."; }
+};
+// imagen del tablero tal como se ve ahora (posición, última jugada y orientación)
+async function imagenTablero() {
+  const L = 100, c = document.createElement("canvas"); c.width = c.height = 8 * L;
+  const g = c.getContext("2d"), { tablero } = parseFen(A.fens[ply]);
+  const css = getComputedStyle(document.documentElement);
+  const ult = ply > 0 ? [A.jugadas[ply - 1].slice(0, 2), A.jugadas[ply - 1].slice(2, 4)] : [];
+  const imgs = {};
+  await Promise.all([...new Set(Object.values(tablero))].map((p) => new Promise((ok) => {
+    const im = new Image(); im.onload = () => ok(); im.onerror = () => ok();
+    im.src = `piezas/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`; imgs[p] = im;
+  })));
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const sq = "abcdefgh"[f] + (r + 1), x = (girado ? 7 - f : f) * L, y = (girado ? r : 7 - r) * L;
+    g.fillStyle = (f + r) % 2 ? css.getPropertyValue("--light").trim() : css.getPropertyValue("--dark").trim();
+    g.fillRect(x, y, L, L);
+    if (ult.includes(sq)) { g.fillStyle = "rgba(255, 255, 51, .5)"; g.fillRect(x, y, L, L); }
+    const p = tablero[sq];
+    if (p && imgs[p] && imgs[p].complete && imgs[p].naturalWidth) g.drawImage(imgs[p], x, y, L, L);
+  }
+  return new Promise((ok) => c.toBlob(ok, "image/png"));
+}
+$("bPng").onclick = async () => {
+  if (!A) return;
+  const b = await imagenTablero();
+  if (b) bajar(nombreArchivo("png").replace(".png", `-jugada${ply}.png`), b);
+};
+
+// pegar un PGN: se pasa a jugadas con un motor aparte (para no molestar el análisis) y se abre su revisión
+function limpiarPgn(t) {
+  const tags = {};
+  t = t.replace(/\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]/g, (_, k, v) => { tags[k] = v; return " "; });
+  t = t.replace(/\{[^}]*\}/g, " ").replace(/;[^\n]*/g, " ");
+  let prev; do { prev = t; t = t.replace(/\([^()]*\)/g, " "); } while (t !== prev);  // variantes
+  const fichas = t.replace(/\$\d+/g, " ").replace(/\d+\.(\.\.)?/g, " ").split(/\s+/).filter(Boolean)
+    .filter((x) => !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
+  const res = (t.match(/(1-0|0-1|1\/2-1\/2)\s*$/) || [])[1] || tags.Result;
+  return { tags, fichas, res };
+}
+async function leerPgn(texto) {
+  const { tags, fichas, res } = limpiarPgn(texto);
+  const w = new Worker("worker.js"); let k = 0; const cola = {};
+  w.onmessage = (e) => { const cb = cola[e.data.id]; delete cola[e.data.id]; cb && cb(e.data.res); };
+  const m = (cmd, ...args) => new Promise((ok) => { const id = ++k; cola[id] = ok; w.postMessage({ id, cmd, args }); });
+  try {
+    const fen = tags.FEN || Partidas.INICIAL;
+    if (!(await m("ponerFen", fen))) throw new Error("la posición inicial (FEN) del PGN no es válida");
+    const norm = (s) => s.replace(/[+#!?]/g, "").replace(/0/g, "O").replace(/=/g, "").replace(/^([NBRQK])x?/, "$1");
+    const jugadas = [];
+    for (const f of fichas) {
+      const legales = await m("legales");
+      let uci = legales.includes(f.toLowerCase()) ? f.toLowerCase() : null;
+      if (!uci) {
+        const buscado = norm(f);
+        for (const u of legales) if (norm(await m("san", u)) === buscado) { uci = u; break; }
+        if (!uci) for (const u of legales) if (norm(await m("san", u)).replace("x", "") === buscado.replace("x", "")) { uci = u; break; }
+      }
+      if (!uci) throw new Error(`no entiendo la jugada "${f}" (jugada ${Math.floor(jugadas.length / 2) + 1})`);
+      await m("jugar", uci); jugadas.push(uci);
+    }
+    if (!jugadas.length) throw new Error("no encontré jugadas en el texto");
+    const blancas = tags.White || "Blancas", negras = tags.Black || "Negras";
+    const d = (tags.Date || "").match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
+    return { nombre: blancas, rival: negras, color: "w", jugadas, resultado: RES_PGN[res] || "*", motivo: "",
+      fecha: d ? new Date(+d[1], +d[2] - 1, +d[3], 12).toISOString() : undefined, fenInicial: fen };
+  } finally { w.terminate(); }
+}
+$("bPegar").onclick = () => { $("pgnAviso").textContent = ""; $("dlgPgn").showModal(); $("pgnTexto").focus(); };
+$("pgnCancelar").onclick = () => $("dlgPgn").close();
+$("pgnRevisar").onclick = async () => {
+  const btn = $("pgnRevisar"); btn.disabled = true; $("pgnAviso").textContent = "Leyendo la partida…";
+  try {
+    const p = await leerPgn($("pgnTexto").value);
+    location.href = Partidas.linkCompartir(p);
+  } catch (e) { $("pgnAviso").textContent = "No pude leer la partida: " + e.message + "."; }
+  btn.disabled = false;
+};
+
+if (new URLSearchParams(location.search).has("pegar")) { $("bPegar").click(); }
 cargar().catch((e) => { $("estado").textContent = "El motor tuvo un error: " + e.message + ". Probá recargar la página."; });
 </script>
 </body>

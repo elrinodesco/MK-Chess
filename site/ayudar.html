@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ayudar a MK Chess</title>
 <style>
+  /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
+  * { touch-action: manipulation; }
+  button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root { --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --good: #4cc38a; --bad: #e5675d; --border: #2a313c; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -46,6 +49,14 @@
       <div class="stat"><div class="v" id="ritmo">–</div><div class="k">Partidas por minuto</div></div>
       <div class="stat"><div class="v" id="todos">–</div><div class="k">Partidas de todos los voluntarios (últimas 24 h)</div></div>
     </div>
+    <h3>Ayudando ahora mismo</h3>
+    <div class="stats">
+      <div class="stat"><div class="v" id="personas">–</div><div class="k">Personas ayudando</div></div>
+      <div class="stat"><div class="v" id="nucVol">–</div><div class="k">Núcleos de esas personas</div></div>
+      <div class="stat"><div class="v" id="maqGh">–</div><div class="k">Máquinas de GitHub entrenando</div></div>
+      <div class="stat"><div class="v" id="nucTotal">–</div><div class="k">Núcleos en total</div></div>
+    </div>
+    <p class="nota" id="notaAhora">Cuenta a cada navegador que tiene esta página ayudando y avisó en los últimos 2 minutos y medio. Las máquinas de GitHub (4 núcleos cada una) son las que están entrenando, probando cambios o jugando partidas para la red neuronal en este momento.</p>
   </section>
   <section class="panel">
     <h2>Cómo funciona</h2>
@@ -125,8 +136,53 @@ async function enviar(forzar) {
   mostrar();
 }
 
+// ---------- cuánta gente y cuántos núcleos están ayudando ahora (números reales, públicos)
+const ID_AYUDA = (() => {
+  try {
+    let c = localStorage.getItem("mkchess_ayuda_id");
+    if (!c) { const a = new Uint8Array(12); crypto.getRandomValues(a); c = Array.from(a, (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""); localStorage.setItem("mkchess_ayuda_id", c); }
+    return c;
+  } catch (e) { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""); }
+})();
+function latido() {
+  if (!conf || !conf.servidor) return;
+  const cuerpo = JSON.stringify({ id: ID_AYUDA, nucleos: +$("nucleos").value, activo });
+  fetch(conf.servidor + "/latido", { method: "POST", headers: { "Content-Type": "application/json" }, body: cuerpo, keepalive: true })
+    .then(() => setTimeout(estadoGlobal, 500)).catch(() => {});
+}
+addEventListener("pagehide", () => {
+  if (activo && conf && conf.servidor) navigator.sendBeacon(conf.servidor + "/latido", JSON.stringify({ id: ID_AYUDA, nucleos: +$("nucleos").value, activo: false }));
+});
+let ghMaquinas = null, ghVisto = 0;
+async function maquinasGithub() {
+  // la API pública de GitHub permite 60 consultas por hora sin cuenta: se consulta cada 5 minutos
+  if (Date.now() - ghVisto < 5 * 60000 && ghMaquinas !== null) return ghMaquinas;
+  try {
+    const API = "https://api.github.com/repos/elrinodesco/MK-Chess/actions/runs";
+    const corridas = (await (await fetch(API + "?status=in_progress&per_page=20")).json()).workflow_runs || [];
+    let n = 0;
+    for (const c of corridas) {
+      const jobs = (await (await fetch(`${API}/${c.id}/jobs?per_page=100`)).json()).jobs || [];
+      n += jobs.filter((j) => j.status === "in_progress").length;
+    }
+    ghMaquinas = n; ghVisto = Date.now();
+  } catch (e) {}
+  return ghMaquinas;
+}
 async function estadoGlobal() {
-  try { const d = await json(conf.servidor + "/estado"); $("todos").textContent = Number(d.partidas_24h).toLocaleString("es-AR"); } catch (e) {}
+  let vol = null;
+  try {
+    const d = await json(conf.servidor + "/estado");
+    $("todos").textContent = Number(d.partidas_24h).toLocaleString("es-AR");
+    if (d.personas_ahora != null) {
+      vol = Number(d.nucleos_ahora);
+      $("personas").textContent = Number(d.personas_ahora).toLocaleString("es-AR");
+      $("nucVol").textContent = vol.toLocaleString("es-AR");
+    }
+  } catch (e) {}
+  const gh = await maquinasGithub();
+  if (gh !== null) $("maqGh").textContent = gh.toLocaleString("es-AR");
+  if (vol !== null || gh !== null) $("nucTotal").textContent = ((vol || 0) + (gh || 0) * 4).toLocaleString("es-AR");
 }
 
 async function pedirPantalla() { try { if (activo && "wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
@@ -135,6 +191,7 @@ window.addEventListener("pagehide", () => enviar(true));
 
 $("boton").onclick = () => {
   activo = !activo;
+  latido();
   if (activo) {
     inicio = Date.now(); jugadasInicio = jugadas;
     crearWorkers(+$("nucleos").value);
@@ -149,7 +206,7 @@ $("boton").onclick = () => {
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   }
 };
-$("nucleos").onchange = () => { if (activo) crearWorkers(+$("nucleos").value); };
+$("nucleos").onchange = () => { if (activo) { crearWorkers(+$("nucleos").value); latido(); } };
 
 (async () => {
   try {
@@ -160,6 +217,7 @@ $("nucleos").onchange = () => { if (activo) crearWorkers(+$("nucleos").value); }
     $("boton").disabled = false;
     $("estado").textContent = `Listo. Motor v${version}. Tocá "Empezar a ayudar".`;
     estadoGlobal(); setInterval(estadoGlobal, 60000);
+    setInterval(() => { if (activo) latido(); }, 60000);
     setInterval(() => enviar(false), 15000);
     setInterval(() => actualizarPesos().catch(() => {}), 5 * 60000);
   } catch (e) { $("estado").textContent = "No pude cargar el motor. Probá recargar la página."; }

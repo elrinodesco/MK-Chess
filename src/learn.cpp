@@ -321,4 +321,69 @@ int verificar(int argc, char** argv) {
     return 0;
 }
 
+
+//   mkchess aperturas <cantidad> <semilla>   posiciones de apertura variadas y parejas (para el banco de pruebas)
+int aperturas(int argc, char** argv) {
+    if (argc < 4) { fprintf(stderr, "uso: aperturas <cantidad> <semilla>\n"); return 1; }
+    int n = atoi(argv[2]);
+    uint64_t rng = strtoull(argv[3], nullptr, 10) * 0x9E3779B97F4A7C15ULL + 1;
+    Search::set_hash(4);
+    for (int i = 0; i < n; i++) {
+        std::vector<Move> op = random_opening(rng, 6 + int(rng_next(rng) % 5));
+        Position pos;
+        for (Move m : op) pos.do_move(m);
+        printf("%s\n", pos.fen().c_str());
+    }
+    return 0;
+}
+
+//   mkchess etiquetar <pesos|-> <nodos> <entrada> <salida>
+// Partidas jugadas por personas en la pagina: "#H <fen inicial>" y en la linea siguiente las jugadas (uci).
+// No se confia en nada de lo que llega: se reproducen las jugadas (las ilegales cortan la partida) y cada
+// posicion elegida se evalua con una busqueda propia. El objetivo de aprendizaje sale de esa evaluacion,
+// no del resultado de la partida.
+int etiquetar(int argc, char** argv) {
+    if (argc < 6) { fprintf(stderr, "uso: etiquetar <pesos|-> <nodos> <entrada> <salida>\n"); return 1; }
+    load_weights(argv[2]);
+    Search::set_hash(4);
+    uint64_t nodes = strtoull(argv[3], nullptr, 10);
+    std::ifstream in(argv[4]);
+    std::ofstream out(argv[5]);
+    const double K0 = std::log(10.0) / 400.0;
+    std::string fen, line;
+    int partidas = 0, posiciones = 0;
+    uint64_t rng = 0x9E3779B97F4A7C15ULL;
+    while (std::getline(in, line)) {
+        if (line.rfind("#H ", 0) == 0) { fen = line.substr(3); continue; }
+        if (fen.empty()) continue;
+        Position pos;
+        if (!pos.set_fen(fen)) { fen.clear(); continue; }
+        fen.clear();
+        std::istringstream ss(line);
+        std::string uci;
+        int ply = 0, usadas = 0;
+        while (ss >> uci && ply < 600) {
+            Move m = pos.parse_uci(uci);
+            if (m == NO_MOVE) break;
+            pos.do_move(m);
+            ply++;
+            if (ply < 8 || pos.in_check() || rng_next(rng) % 3) continue;  // ~1 de cada 3 posiciones
+            MoveList list;
+            pos.legal_moves(list);
+            if (list.size == 0) break;
+            Search::clear();
+            SearchLimits lim;
+            lim.nodes = nodes;
+            Position copia = pos;
+            SearchResult r = Search::think(copia, lim, false);
+            if (std::abs(r.score) >= MATE_BOUND || is_capture(r.best) || is_promo(r.best)) continue;
+            int sw = pos.side == WHITE ? r.score : -r.score;
+            out << pos.fen() << ';' << sw << ';' << 1.0 / (1.0 + std::exp(-K0 * sw)) << '\n';
+            usadas++;
+        }
+        if (usadas) { partidas++; posiciones += usadas; }
+    }
+    printf("HUMANAS partidas=%d posiciones=%d\n", partidas, posiciones);
+    return 0;
+}
 }  // namespace Learn

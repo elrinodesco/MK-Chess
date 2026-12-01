@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MK Chess</title>
 <style>
+  /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
+  * { touch-action: manipulation; }
+  button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
     --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff;
     --light: #ebecd0; --dark: #739552; --sel: #f5f682; --last: rgba(255, 255, 51, .5); --dot: rgba(0,0,0,.28);
@@ -129,7 +132,8 @@
 <header>
   <h1>MK Chess</h1>
   <span>Motor de ajedrez propio que aprende jugando contra sí mismo</span>
-  <a href="ayudar.html" style="margin-left:auto;color:var(--accent);font-size:14px;font-weight:600">Ayudar a entrenar</a>
+  <a href="revisar.html?pegar" style="margin-left:auto;color:var(--accent);font-size:14px;font-weight:600">Revisar una partida (PGN)</a>
+  <a href="ayudar.html" style="color:var(--accent);font-size:14px;font-weight:600">Ayudar a entrenar</a>
 </header>
 <main>
   <section class="panel">
@@ -353,11 +357,13 @@ function barraEval(puntosBlancas) {
   if (Math.abs(puntosBlancas) > 31000) frac = puntosBlancas > 0 ? 1 : 0;
   else frac = 1 / (1 + Math.pow(10, -puntosBlancas / 400));
   frac = Math.min(0.97, Math.max(0.03, frac));
-  $("evalblanco").style.height = (girado ? 1 - frac : frac) * 100 + "%";
+  $("evalblanco").style.height = frac * 100 + "%";  // parte blanca = chances de las blancas (arriba si el tablero está girado)
   $("evalblanco").style.top = girado ? "0" : ""; $("evalblanco").style.bottom = girado ? "" : "0";
-  const t = Math.abs(puntosBlancas) > 31000 ? "M" + Math.ceil((32000 - Math.abs(puntosBlancas)) / 2) : (Math.abs(puntosBlancas) / 100).toFixed(1);
+  const mate = Math.abs(puntosBlancas) > 31000, terminada = Math.abs(puntosBlancas) >= 32000;
+  const t = terminada ? (puntosBlancas > 0 ? "1-0" : "0-1") : mate ? "M" + Math.ceil((32000 - Math.abs(puntosBlancas)) / 2) : (Math.abs(puntosBlancas) / 100).toFixed(1);
   $("evaltxt").textContent = t;
-  $("evaltxt").style.color = (puntosBlancas >= 0) !== girado ? "#333" : "#eee";
+  // el número va del lado del que va ganando: oscuro sobre la parte blanca, claro sobre la negra
+  $("evaltxt").style.color = puntosBlancas >= 0 ? "#333" : "#eee";
   $("evaltxt").style.top = (puntosBlancas >= 0) !== girado ? "" : "2px"; $("evaltxt").style.bottom = (puntosBlancas >= 0) !== girado ? "2px" : "";
 }
 
@@ -418,9 +424,23 @@ function registrarPartida(resultado, motivo) {
   Partidas.registrar(datosPartida(resultado, motivo));
   listarPartidas();
 }
+// Las jugadas de las partidas contra personas también sirven para aprender: se mandan solo las jugadas
+// (nada personal). El entrenamiento vuelve a evaluar cada posición con su propia búsqueda.
+const partidasEnviadas = new Set();
+async function enviarParaAprender() {
+  if (!partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
+  partidasEnviadas.add(partidaId);
+  try {
+    const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
+    if (!c.servidor) return;
+    fetch(c.servidor + "/humana", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fen: fenInicial, jugadas: historial.slice(0, 600).join(" ") }), keepalive: true }).catch(() => {});
+  } catch (e) {}
+}
 function terminar(resultado, motivo) {
   if (!historial.length) return;
   registrarPartida(resultado, motivo);
+  enviarParaAprender();
   if (finMostrado) return;
   finMostrado = true;
   const n = Partidas.nombre() || "Vos";
@@ -553,6 +573,7 @@ function formatoPuntos(p) {
 
 // Empieza una partida nueva. Si el motor estaba pensando, lo corta (así los botones nunca se traban).
 async function empezarPartida(f, color, ms) {
+  enviarParaAprender();  // la partida anterior, aunque haya quedado sin terminar
   const gen = ++partida;
   if (pensando) cortarMotor();
   const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;

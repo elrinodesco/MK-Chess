@@ -3,9 +3,13 @@
 // Se pega tal cual en el editor de Cloudflare. Necesita una base D1 conectada con el nombre DB.
 //   POST /lote          un navegador voluntario manda partidas jugadas
 //   GET  /lotes?desde=N el entrenamiento descarga los lotes nuevos (texto)
-//   GET  /estado        cuántas partidas llegaron en las últimas 24 horas
+//   GET  /estado        partidas de las últimas 24 horas, y cuántas personas y núcleos están ayudando ahora
+//   POST /latido        la página de ayudar avisa cada minuto que sigue ayudando y con cuántos núcleos
 //   POST /guardada      copia en la nube de una partida guardada por una persona (máximo 5, no se borran)
 //   GET  /guardadas?clave=...  las partidas guardadas de esa persona (para recuperarlas en otro navegador)
+//   POST /humana        una partida jugada por una persona contra el motor (solo jugadas, para aprender)
+//   GET  /humanas?desde=N  el entrenamiento baja esas partidas (texto)
+// (sin comillas invertidas a propósito: al copiar y pegar a veces se pierden y el código deja de andar)
 // Nada de esto se usa sin verificar: el entrenamiento vuelve a jugar partidas al azar de cada lote
 // y descarta el lote si alguna no coincide.
 
@@ -30,6 +34,11 @@ async function preparar(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS guardadas (clave TEXT NOT NULL, id TEXT NOT NULL, fecha INTEGER NOT NULL, " +
     "partida TEXT NOT NULL, PRIMARY KEY (clave, id))").run();
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS activos (id TEXT PRIMARY KEY, nucleos INTEGER NOT NULL, visto INTEGER NOT NULL)").run();
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS humanas (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha INTEGER NOT NULL, " +
+    "fen TEXT NOT NULL, jugadas TEXT NOT NULL)").run();
 }
 const MAX_GUARDADAS = 5;
 const claveOk = (c) => typeof c === "string" && /^[a-z0-9]{16,40}$/.test(c);
@@ -65,7 +74,7 @@ export default {
       const { results } = await env.DB.prepare(
         "SELECT id, version, datos FROM lotes WHERE id > ? ORDER BY id LIMIT 100").bind(desde).all();
       let out = "";
-      for (const r of results) out += `#LOTE ${r.id} ${r.version}\n${r.datos.endsWith("\n") ? r.datos : r.datos + "\n"}`;
+      for (const r of results) out += "#LOTE " + r.id + " " + r.version + "\n" + (r.datos.endsWith("\n") ? r.datos : r.datos + "\n");
       return resp(out, 200, "text/plain");
     }
 
@@ -94,10 +103,53 @@ export default {
       return resp({ guardadas: results });
     }
 
+    if (req.method === "POST" && url.pathname === "/humana") {
+      const texto = await req.text();
+      if (texto.length > 8000) return resp({ error: "partida demasiado grande" }, 413);
+      let d;
+      try { d = JSON.parse(texto); } catch { return resp({ error: "JSON inválido" }, 400); }
+      const fen = String(d.fen || ""), jugadas = String(d.jugadas || "");
+      if (!/^[1-8pnbrqkPNBRQK\/]+ [wb] [KQkq-]+ [a-h1-8-]+ \d+ \d+$/.test(fen) ||
+          !/^([a-h][1-8][a-h][1-8][qrbn]?)( [a-h][1-8][a-h][1-8][qrbn]?){9,599}$/.test(jugadas))
+        return resp({ error: "partida inválida" }, 400);
+      await env.DB.prepare("INSERT INTO humanas (fecha, fen, jugadas) VALUES (?, ?, ?)").bind(Date.now(), fen, jugadas).run();
+      if (Math.random() < 0.05)
+        await env.DB.prepare("DELETE FROM humanas WHERE fecha < ?").bind(Date.now() - DIAS_GUARDADO * 86400000).run();
+      return resp({ ok: true });
+    }
+
+    if (req.method === "GET" && url.pathname === "/humanas") {
+      const desde = Math.max(0, parseInt(url.searchParams.get("desde") || "0", 10) || 0);
+      const { results } = await env.DB.prepare("SELECT id, fen, jugadas FROM humanas WHERE id > ? ORDER BY id LIMIT 300").bind(desde).all();
+      let out = "";
+      for (const r of results) out += "#ID " + r.id + "\n#H " + r.fen + "\n" + r.jugadas + "\n";
+      return resp(out, 200, "text/plain");
+    }
+
+    if (req.method === "POST" && url.pathname === "/latido") {
+      let d;
+      try { d = JSON.parse(await req.text()); } catch { return resp({ error: "JSON inválido" }, 400); }
+      const id = String(d.id || ""), nucleos = Number(d.nucleos);
+      if (!/^[a-z0-9]{12,40}$/.test(id) || !Number.isInteger(nucleos) || nucleos < 1 || nucleos > 256)
+        return resp({ error: "datos inválidos" }, 400);
+      if (d.activo) {
+        await env.DB.prepare("INSERT INTO activos (id, nucleos, visto) VALUES (?, ?, ?) " +
+          "ON CONFLICT(id) DO UPDATE SET nucleos = excluded.nucleos, visto = excluded.visto").bind(id, nucleos, Date.now()).run();
+      } else {
+        await env.DB.prepare("DELETE FROM activos WHERE id = ?").bind(id).run();
+      }
+      if (Math.random() < 0.05)
+        await env.DB.prepare("DELETE FROM activos WHERE visto < ?").bind(Date.now() - 3600000).run();
+      return resp({ ok: true });
+    }
+
     if (req.method === "GET" && url.pathname === "/estado") {
       const r = await env.DB.prepare("SELECT COALESCE(SUM(partidas), 0) AS p, COUNT(*) AS n FROM lotes WHERE fecha > ?")
         .bind(Date.now() - 86400000).first();
-      return resp({ partidas_24h: r.p, lotes_24h: r.n });
+      // cuenta como ayudando ahora quien avisó en los últimos 2 minutos y medio
+      const a = await env.DB.prepare("SELECT COUNT(*) AS personas, COALESCE(SUM(nucleos), 0) AS nucleos FROM activos WHERE visto > ?")
+        .bind(Date.now() - 150000).first();
+      return resp({ partidas_24h: r.p, lotes_24h: r.n, personas_ahora: a.personas, nucleos_ahora: a.nucleos });
     }
 
     return resp({ ok: true, servicio: "MK Chess voluntarios" });
