@@ -1,0 +1,5 @@
+mkchess
+mkchess-*
+*.o
+data/*.bin
+__pycache__/
