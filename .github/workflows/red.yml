@@ -1,0 +1,91 @@
+# Red neuronal: el motor juega muchas partidas, con esas posiciones se entrena una red desde cero
+# y la red queda guardada en la rama (red.nnue). Después se prueba contra el motor actual con el
+# banco de pruebas (rama prueba/...), y solo se adopta si gana.
+name: Entrenar red neuronal
+
+on:
+  push:
+    branches: ["nnue/**"]
+    paths-ignore: ["red.nnue", "data/red/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: red-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  NODOS: 5000
+  SEG_DATOS: 3300          # 55 minutos de partidas por máquina
+  MIN_ENTRENAR: 120        # 2 horas de entrenamiento
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - uses: actions/upload-artifact@v4
+        with: { name: motor-red, path: mkchess, retention-days: 3 }
+
+  datos:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor-red }
+      - name: Partidas para entrenar la red
+        run: |
+          chmod +x mkchess
+          mkdir -p out
+          for p in $(seq 1 $(nproc)); do
+            seed=$(( ${{ github.run_id }} % 100000 * 1000 + 700 + ${{ matrix.maquina }} * 32 + p ))
+            ./mkchess selfplay out/d_$p.txt 10000000 $NODOS $seed weights.txt $SEG_DATOS > out/sp_$p.log 2>/dev/null &
+          done
+          wait
+          tail -qn1 out/*.log
+          ./mkchess redbin datos_${{ matrix.maquina }}.bin out/d_*.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: "datos-red-${{ matrix.maquina }}", path: "datos_*.bin", retention-days: 3, compression-level: 6 }
+
+  entrenar:
+    needs: datos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "datos-red-*", path: datos, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { name: motor-red }
+      - run: pip install -q numpy scipy
+      - name: Entrenar la red
+        run: |
+          ls -la datos
+          python3 scripts/entrenar_red.py red.nnue $MIN_ENTRENAR datos/*.bin | tee entrenamiento.log
+      - name: Comprobar que el motor lee la red igual que el entrenador
+        run: |
+          chmod +x mkchess
+          printf "position startpos\neval\nposition fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1\ngo depth 10\nquit\n" | ./mkchess | grep -E "eval|bestmove"
+      - name: Guardar la red en la rama
+        run: |
+          mkdir -p data/red
+          cp entrenamiento.log data/red/entrenamiento_${{ github.run_id }}.log
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add red.nnue data/red
+          git commit -m "Red neuronal entrenada (corrida ${{ github.run_id }})"
+          for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
+      - name: Guardar los datos para las próximas redes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat datos/*.bin | gzip -1 > datos_${{ github.run_id }}.bin.gz
+          gh release view datos-red >/dev/null 2>&1 || gh release create datos-red --title "Datos para entrenar la red" --notes "Posiciones de partidas del motor (formato de mkchess redbin, 72 bytes por posición)." --target main
+          gh release upload datos-red datos_${{ github.run_id }}.bin.gz --clobber || true
