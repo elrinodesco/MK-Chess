@@ -156,7 +156,12 @@
         <button type="button" id="tabGua">Guardadas (0/5)</button>
       </div>
       <div id="listaPartidas"></div>
-      <p class="nota" id="notaPartidas">Se guardan en este navegador. Las últimas 10 se van reemplazando; las guardadas (hasta 5) no se borran nunca desde la página.</p>
+      <p class="nota" id="notaPartidas">Las últimas 10 se van reemplazando solas. Las guardadas (hasta 5) no se borran nunca.</p>
+      <div class="nota" id="nubeInfo"></div>
+      <div class="fila" id="recuperar" hidden>
+        <input type="text" id="codigoNube" placeholder="xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,monospace">
+        <button type="button" id="usarCodigo">Recuperar</button>
+      </div>
     </section>
     <section class="panel">
       <h2>Ahora mismo</h2>
@@ -659,7 +664,21 @@ $("finOtra").onclick = async () => {
 };
 const AVISO_GUARDAR = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
   lleno: "Ya tenés 5 partidas guardadas y no se pueden borrar, así que no entra otra.", no: "No se pudo guardar (el navegador no deja guardar datos)." };
-function guardarPartida(id, aviso) { const r = Partidas.guardar(id); aviso(AVISO_GUARDAR[r]); listarPartidas(); return r; }
+function guardarPartida(id, aviso) { const r = Partidas.guardar(id); aviso(AVISO_GUARDAR[r]); listarPartidas(); if (r === "ok") nube(); return r; }
+// copia en la nube de las guardadas: se puede recuperar en otro navegador con el código
+async function nube() {
+  const r = await Partidas.sincronizar();
+  const cod = Partidas.codigo();
+  if (!r.nube) { $("nubeInfo").innerHTML = "Las guardadas están en este navegador. La copia en la nube se activa cuando esté conectado el servidor."; return; }
+  listarPartidas();
+  $("nubeInfo").innerHTML = `Copia en la nube: ${r.enNube} de ${r.total} guardadas.${r.bajadas ? ` Se recuperaron ${r.bajadas}.` : ""} ` +
+    `Tu código para recuperarlas en otro navegador: <b style="font-family:ui-monospace,monospace;color:var(--text)">${esc(cod)}</b> · <a href="#" id="otroCodigo" style="color:var(--accent)">usar otro código</a>`;
+  $("otroCodigo").onclick = (e) => { e.preventDefault(); $("recuperar").hidden = false; $("codigoNube").focus(); };
+}
+$("usarCodigo").onclick = async () => {
+  if (!Partidas.ponerCodigo($("codigoNube").value)) { $("nubeInfo").textContent = "Ese código no es válido: son 12 letras y números."; return; }
+  $("recuperar").hidden = true; $("nubeInfo").textContent = "Buscando tus partidas…"; await nube();
+};
 async function compartir(p, aviso) {
   const url = Partidas.linkCompartir(p);
   try {
@@ -701,7 +720,7 @@ $("listaPartidas").addEventListener("click", (e) => {
   if (b.dataset.a === "gua") guardarPartida(id, aviso);
   if (b.dataset.a === "com") compartir(p, aviso);
 });
-listarPartidas();
+listarPartidas(); nube();
 
 // ---------------- ELO
 function graficar(vers) {

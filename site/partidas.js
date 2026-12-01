@@ -2,7 +2,7 @@
 //   recientes: las últimas 10 partidas (las más viejas se borran solas)
 //   guardadas: hasta 5 partidas que la persona eligió guardar; la página nunca las borra
 const Partidas = (() => {
-  const CLAVE = "mkchess_partidas_v1", CLAVE_NOMBRE = "mkchess_nombre";
+  const CLAVE = "mkchess_partidas_v1", CLAVE_NOMBRE = "mkchess_nombre", CLAVE_NUBE = "mkchess_clave";
   const MAX_RECIENTES = 10, MAX_GUARDADAS = 5;
   const INICIAL = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -67,6 +67,56 @@ const Partidas = (() => {
   }
   function linkCompartir(p) { return new URL("revisar.html#g=" + codificar(p), location.href).href; }
 
+  // ---- copia en la nube de las guardadas (receptor de Cloudflare, ver cloudflare/worker.js)
+  // Cada navegador tiene un código propio; con ese código se recuperan las guardadas en otro lado.
+  let servidor = null;
+  const listoServidor = fetch("voluntarios.json?t=" + Date.now(), { cache: "no-store" })
+    .then((r) => r.json()).then((c) => { servidor = c.servidor || null; }).catch(() => {});
+  function clave() {
+    try {
+      let c = localStorage.getItem(CLAVE_NUBE);
+      if (!c) {
+        const a = new Uint8Array(12); crypto.getRandomValues(a);
+        c = Array.from(a, (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("") + "mk00";
+        localStorage.setItem(CLAVE_NUBE, c);
+      }
+      return c;
+    } catch (e) { return null; }
+  }
+  function codigo() { const c = clave(); return c ? c.slice(0, 12).match(/.{4}/g).join("-") : null; }
+  function ponerCodigo(txt) {
+    const c = String(txt).toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (c.length !== 12) return false;
+    try { localStorage.setItem(CLAVE_NUBE, c + "mk00"); return true; } catch (e) { return false; }
+  }
+  // sube a la nube las guardadas que falten y baja las que estén allá pero no acá
+  async function sincronizar() {
+    await listoServidor;
+    if (!servidor) return { nube: false };
+    const c = clave(); if (!c) return { nube: false };
+    const d = leer();
+    for (const p of d.guardadas) {
+      if (p.enNube) continue;
+      try {
+        const r = await fetch(servidor + "/guardada", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clave: c, id: p.id, partida: codificar(p) }) });
+        if (r.ok) p.enNube = true;
+      } catch (e) {}
+    }
+    let bajadas = 0;
+    try {
+      const r = await (await fetch(servidor + "/guardadas?clave=" + c, { cache: "no-store" })).json();
+      for (const g of r.guardadas || []) {
+        if (d.guardadas.some((x) => x.id === g.id)) continue;
+        const p = decodificar(g.partida);
+        d.guardadas.push({ ...p, id: g.id, compartida: false, enNube: true, guardada: new Date(g.fecha).toISOString() }); bajadas++;
+      }
+    } catch (e) {}
+    d.guardadas = d.guardadas.slice(0, MAX_GUARDADAS);
+    escribir(d);
+    return { nube: true, enNube: d.guardadas.filter((x) => x.enNube).length, total: d.guardadas.length, bajadas };
+  }
+
   return { leer, registrar, guardar, buscar, guardarAnalisis, nombre, ponerNombre, codificar, decodificar, linkCompartir,
-    MAX_RECIENTES, MAX_GUARDADAS, INICIAL };
+    sincronizar, codigo, ponerCodigo, MAX_RECIENTES, MAX_GUARDADAS, INICIAL };
 })();

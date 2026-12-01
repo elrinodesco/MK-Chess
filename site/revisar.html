@@ -353,7 +353,7 @@ $("bCompartir").onclick = async () => {
   try { await navigator.clipboard.writeText(url); $("aviso").textContent = "Link copiado: pegalo donde quieras."; } catch (e) { prompt("Copiá este link:", url); }
 };
 $("bGuardar").onclick = () => {
-  const r = Partidas.guardar(P.id);
+  const r = Partidas.guardar(P.id); if (r === "ok") Partidas.sincronizar();
   $("aviso").textContent = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
     lleno: "Ya tenés 5 partidas guardadas y no se pueden borrar, así que no entra otra.", no: "No se pudo guardar." }[r];
   if (r === "ok" || r === "ya") $("bGuardar").disabled = true;
