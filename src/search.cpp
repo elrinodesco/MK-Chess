@@ -1,0 +1,442 @@
+// MK Chess - busqueda alfa-beta (PVS) con profundizacion iterativa
+#include "search.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include "eval.h"
+
+namespace Search {
+
+std::atomic<bool> stop{false};
+
+// ---------------------------------------------------------------- tabla de transposicion
+enum { TT_NONE = 0, TT_EXACT, TT_LOWER, TT_UPPER };
+struct TTEntry {
+    U64 key = 0;
+    Move move = NO_MOVE;
+    int16_t score = 0;
+    int16_t eval = 0;
+    uint8_t depth = 0;
+    uint8_t flag = TT_NONE;
+};
+static std::vector<TTEntry> tt;
+static U64 tt_mask = 0;
+
+void set_hash(int mb) {
+    size_t n = 1;
+    while (n * 2 * sizeof(TTEntry) <= size_t(mb) * 1024 * 1024) n *= 2;
+    tt.assign(n, TTEntry{});
+    tt_mask = n - 1;
+}
+
+static int to_tt(int s, int ply) { return s >= MATE_BOUND ? s + ply : s <= -MATE_BOUND ? s - ply : s; }
+static int from_tt(int s, int ply) { return s >= MATE_BOUND ? s - ply : s <= -MATE_BOUND ? s + ply : s; }
+
+static TTEntry* tt_probe(U64 key, bool& hit) {
+    TTEntry* e = &tt[key & tt_mask];
+    hit = e->key == key && e->flag != TT_NONE;
+    return e;
+}
+
+static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, int ply) {
+    TTEntry* e = &tt[key & tt_mask];
+    if (e->key != key || depth >= e->depth - 2 || flag == TT_EXACT) {
+        if (m != NO_MOVE || e->key != key) e->move = m;
+        e->key = key;
+        e->score = int16_t(to_tt(score, ply));
+        e->eval = int16_t(eval);
+        e->depth = uint8_t(std::max(depth, 0));
+        e->flag = uint8_t(flag);
+    }
+}
+
+// ---------------------------------------------------------------- estado de busqueda
+static int LMR[64][64];
+static uint64_t nodes;
+static uint64_t node_limit;
+static int seldepth;
+static Move killers[MAX_PLY + 2][2];
+static int history_tbl[2][64][64];
+static Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
+static int pv_len[MAX_PLY + 1];
+static int static_eval[MAX_PLY + 2];
+
+using Clock = std::chrono::steady_clock;
+static Clock::time_point start_time;
+static int64_t soft_ms, hard_ms;
+
+static int64_t elapsed() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_time).count();
+}
+
+void init() {
+    for (int d = 0; d < 64; d++)
+        for (int m = 0; m < 64; m++)
+            LMR[d][m] = (d && m) ? int(0.75 + std::log(double(d)) * std::log(double(m)) / 2.25) : 0;
+    set_hash(64);
+}
+
+void clear() {
+    std::fill(tt.begin(), tt.end(), TTEntry{});
+    std::memset(history_tbl, 0, sizeof(history_tbl));
+    std::memset(killers, 0, sizeof(killers));
+}
+
+static void check_time() {
+    if ((nodes & 2047) == 0) {
+        if (hard_ms > 0 && elapsed() >= hard_ms) stop = true;
+    }
+    if (node_limit && nodes >= node_limit) stop = true;
+}
+
+// ---------------------------------------------------------------- intercambio estatico (SEE)
+static const int SEE_VAL[6] = {100, 320, 330, 500, 950, 20000};
+
+static int see(const Position& pos, Move m) {
+    int from = move_from(m), to = move_to(m), flag = move_flag(m);
+    if (flag == KING_CASTLE || flag == QUEEN_CASTLE) return 0;
+    int gain[32], d = 0;
+    U64 occ = pos.all();
+    gain[0] = flag == EP_CAPTURE ? SEE_VAL[PAWN] : (pos.board[to] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[to])]);
+    if (flag == EP_CAPTURE) occ ^= bit(to ^ 8);
+    int apt = ptype(pos.board[from]);
+    U64 from_set = bit(from);
+    int stm = pos.side;
+    U64 diag = pos.pieces[2] | pos.pieces[8] | pos.pieces[4] | pos.pieces[10];
+    U64 orth = pos.pieces[3] | pos.pieces[9] | pos.pieces[4] | pos.pieces[10];
+    U64 attackers = pos.attackers_to(to, occ);
+    do {
+        d++;
+        gain[d] = SEE_VAL[apt] - gain[d - 1];
+        if (std::max(-gain[d - 1], gain[d]) < 0) break;
+        attackers ^= from_set;
+        occ ^= from_set;
+        attackers |= (bishop_attacks(to, occ) & diag) | (rook_attacks(to, occ) & orth);
+        attackers &= occ;
+        stm ^= 1;
+        from_set = 0;
+        for (int pt = PAWN; pt <= KING; pt++) {
+            U64 b = attackers & pos.bb(stm, pt);
+            if (b) { from_set = b & (0 - b); apt = pt; break; }
+        }
+    } while (from_set && d < 31);
+    while (--d) gain[d - 1] = -std::max(-gain[d - 1], gain[d]);
+    return gain[0];
+}
+
+// ---------------------------------------------------------------- orden de jugadas
+static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply) {
+    for (int i = 0; i < list.size; i++) {
+        Move m = list.moves[i];
+        int s;
+        if (m == tt_move) s = 1 << 30;
+        else if (is_capture(m)) {
+            int victim = move_flag(m) == EP_CAPTURE ? PAWN : ptype(pos.board[move_to(m)]);
+            int attacker = ptype(pos.board[move_from(m)]);
+            int mvv = SEE_VAL[victim] * 10 - attacker;
+            s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
+            if (is_promo(m)) s += 50000;
+        } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
+        else if (m == killers[ply][0]) s = 90000000;
+        else if (m == killers[ply][1]) s = 89000000;
+        else s = history_tbl[pos.side][move_from(m)][move_to(m)];
+        list.scores[i] = s;
+    }
+}
+
+static Move pick(MoveList& list, int i) {
+    int best = i;
+    for (int j = i + 1; j < list.size; j++)
+        if (list.scores[j] > list.scores[best]) best = j;
+    std::swap(list.moves[i], list.moves[best]);
+    std::swap(list.scores[i], list.scores[best]);
+    return list.moves[i];
+}
+
+static void update_history(int side, Move m, int bonus) {
+    int& h = history_tbl[side][move_from(m)][move_to(m)];
+    h += bonus - h * std::abs(bonus) / 16384;
+}
+
+// ---------------------------------------------------------------- quiescence
+static int qsearch(Position& pos, int alpha, int beta, int ply) {
+    nodes++;
+    check_time();
+    if (stop) return 0;
+    if (ply > seldepth) seldepth = ply;
+    if (pos.insufficient_material()) return 0;
+    if (ply >= MAX_PLY) return Eval::evaluate(pos);
+
+    bool in_check = pos.in_check();
+    int best = -INF;
+    int stand = -INF;
+    if (!in_check) {
+        stand = Eval::evaluate(pos);
+        if (stand >= beta) return stand;
+        if (stand > alpha) alpha = stand;
+        best = stand;
+    }
+    MoveList list;
+    pos.generate(list, !in_check);
+    score_moves(pos, list, NO_MOVE, ply);
+    int legal = 0;
+    for (int i = 0; i < list.size; i++) {
+        Move m = pick(list, i);
+        if (!in_check) {
+            if (list.scores[i] < 0) continue;  // capturas perdedoras
+            int gain = move_flag(m) == EP_CAPTURE ? 100 : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[move_to(m)])]);
+            if (is_promo(m)) gain += 800;
+            if (stand + gain + 200 <= alpha) continue;  // poda delta
+        }
+        if (!pos.do_legal(m)) continue;
+        legal++;
+        int score = -qsearch(pos, -beta, -alpha, ply + 1);
+        pos.undo_move();
+        if (stop) return 0;
+        if (score > best) {
+            best = score;
+            if (score > alpha) {
+                alpha = score;
+                if (score >= beta) break;
+            }
+        }
+    }
+    if (in_check && legal == 0) return -MATE + ply;
+    return best;
+}
+
+// ---------------------------------------------------------------- busqueda principal
+static int search(Position& pos, int alpha, int beta, int depth, int ply, bool allow_null) {
+    bool pv_node = beta - alpha > 1;
+    bool root = ply == 0;
+    pv_len[ply] = ply;
+
+    if (!root) {
+        if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(ply)) return 0;
+        // poda por distancia al mate
+        alpha = std::max(alpha, -MATE + ply);
+        beta = std::min(beta, MATE - ply - 1);
+        if (alpha >= beta) return alpha;
+    }
+    if (ply >= MAX_PLY - 1) return Eval::evaluate(pos);
+
+    bool in_check = pos.in_check();
+    if (in_check) depth++;
+    if (depth <= 0) return qsearch(pos, alpha, beta, ply);
+
+    nodes++;
+    check_time();
+    if (stop) return 0;
+    if (ply > seldepth) seldepth = ply;
+
+    bool hit;
+    TTEntry* e = tt_probe(pos.key, hit);
+    Move tt_move = hit ? e->move : NO_MOVE;
+    if (hit && !pv_node && e->depth >= depth) {
+        int s = from_tt(e->score, ply);
+        if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha))
+            return s;
+    }
+
+    int eval;
+    if (in_check) eval = static_eval[ply] = -INF;
+    else {
+        eval = static_eval[ply] = hit ? e->eval : Eval::evaluate(pos);
+        if (hit) {
+            int s = from_tt(e->score, ply);
+            if ((e->flag == TT_LOWER && s > eval) || (e->flag == TT_UPPER && s < eval) || e->flag == TT_EXACT)
+                eval = s;
+        }
+    }
+    bool improving = !in_check && ply >= 2 && static_eval[ply] > static_eval[ply - 2];
+    killers[ply + 1][0] = killers[ply + 1][1] = NO_MOVE;
+
+    if (!pv_node && !in_check) {
+        // poda de futilidad inversa
+        if (depth <= 8 && eval - (80 - 20 * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
+            return eval;
+        // jugada nula
+        if (allow_null && depth >= 3 && eval >= beta && static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
+            int R = 3 + depth / 4 + std::min((eval - beta) / 200, 3);
+            pos.do_null();
+            int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false);
+            pos.undo_null();
+            if (stop) return 0;
+            if (s >= beta) return s >= MATE_BOUND ? beta : s;
+        }
+        // razoring
+        if (depth <= 2 && eval + 300 * depth < alpha) {
+            int s = qsearch(pos, alpha, beta, ply);
+            if (s < alpha) return s;
+        }
+    }
+    // reduccion iterativa interna: sin jugada de la tabla, buscar menos
+    if (depth >= 4 && tt_move == NO_MOVE) depth--;
+
+    MoveList list;
+    pos.generate(list, false);
+    score_moves(pos, list, tt_move, ply);
+
+    int best = -INF;
+    Move best_move = NO_MOVE;
+    int flag = TT_UPPER;
+    int legal = 0;
+    Move quiets[256];
+    int nquiets = 0;
+
+    for (int i = 0; i < list.size; i++) {
+        Move m = pick(list, i);
+        bool quiet = !is_capture(m) && !is_promo(m);
+
+        if (!root && best > -MATE_BOUND && !in_check) {
+            if (quiet) {
+                // poda por cantidad de jugadas tardias
+                if (!pv_node && depth <= 8 && nquiets > 3 + depth * depth / (2 - improving)) continue;
+                // poda de futilidad
+                if (!pv_node && depth <= 6 && eval + 100 + 100 * depth <= alpha) continue;
+            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -100 * depth) {
+                continue;
+            }
+        }
+
+        if (!pos.do_legal(m)) continue;
+        legal++;
+        bool gives_check = pos.in_check();
+        int new_depth = depth - 1;
+        int score;
+
+        if (legal == 1) {
+            score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
+        } else {
+            int r = 0;
+            if (depth >= 3 && quiet) {
+                r = LMR[std::min(depth, 63)][std::min(legal, 63)];
+                if (!pv_node) r++;
+                if (!improving) r++;
+                if (m == killers[ply][0] || m == killers[ply][1]) r--;
+                if (gives_check) r--;
+                r -= history_tbl[pos.side ^ 1][move_from(m)][move_to(m)] / 6000;
+                r = std::clamp(r, 0, new_depth - 1);
+            }
+            score = -search(pos, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
+            if (score > alpha && r > 0) score = -search(pos, -alpha - 1, -alpha, new_depth, ply + 1, true);
+            if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
+        }
+        pos.undo_move();
+        if (stop) return 0;
+
+        if (score > best) {
+            best = score;
+            if (score > alpha) {
+                alpha = score;
+                best_move = m;
+                flag = TT_EXACT;
+                pv_table[ply][ply] = m;
+                for (int j = ply + 1; j < pv_len[ply + 1]; j++) pv_table[ply][j] = pv_table[ply + 1][j];
+                pv_len[ply] = std::max(pv_len[ply + 1], ply + 1);
+                if (score >= beta) {
+                    flag = TT_LOWER;
+                    if (quiet) {
+                        if (killers[ply][0] != m) {
+                            killers[ply][1] = killers[ply][0];
+                            killers[ply][0] = m;
+                        }
+                        int bonus = std::min(depth * depth * 16, 8000);
+                        update_history(pos.side, m, bonus);
+                        for (int q = 0; q < nquiets; q++) update_history(pos.side, quiets[q], -bonus);
+                    }
+                    break;
+                }
+            }
+        }
+        if (quiet && nquiets < 256) quiets[nquiets++] = m;
+    }
+
+    if (legal == 0) return in_check ? -MATE + ply : 0;
+    tt_store(pos.key, best_move, best, static_eval[ply] == -INF ? 0 : static_eval[ply], depth, flag, ply);
+    return best;
+}
+
+// ---------------------------------------------------------------- raiz
+static void print_info(int depth, int score) {
+    int64_t t = elapsed();
+    printf("info depth %d seldepth %d score ", depth, seldepth);
+    if (score >= MATE_BOUND) printf("mate %d", (MATE - score + 1) / 2);
+    else if (score <= -MATE_BOUND) printf("mate %d", -(MATE + score) / 2);
+    else printf("cp %d", score);
+    printf(" nodes %llu nps %llu time %lld pv", (unsigned long long)nodes,
+           (unsigned long long)(t > 0 ? nodes * 1000 / t : nodes), (long long)t);
+    for (int i = 0; i < pv_len[0]; i++) printf(" %s", move_to_uci(pv_table[0][i]).c_str());
+    printf("\n");
+    fflush(stdout);
+}
+
+SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
+    start_time = Clock::now();
+    stop = false;
+    nodes = 0;
+    node_limit = lim.nodes;
+    soft_ms = hard_ms = 0;
+    int64_t mytime = pos.side == WHITE ? lim.wtime : lim.btime;
+    int64_t myinc = pos.side == WHITE ? lim.winc : lim.binc;
+    if (lim.movetime > 0) {
+        soft_ms = hard_ms = std::max<int64_t>(1, lim.movetime - 20);
+    } else if (mytime > 0 && !lim.infinite) {
+        int mtg = lim.movestogo > 0 ? std::min(lim.movestogo, 40) : 25;
+        int64_t base = mytime / mtg + myinc * 3 / 4;
+        int64_t cap = std::max<int64_t>(1, mytime - 50);
+        soft_ms = std::min(base, cap);
+        hard_ms = std::min(std::max<int64_t>(soft_ms, base * 4), std::max<int64_t>(1, mytime / 3));
+        hard_ms = std::max(hard_ms, soft_ms);
+    }
+    for (auto& row : history_tbl)
+        for (auto& r2 : row)
+            for (auto& h : r2) h /= 4;
+
+    SearchResult res;
+    MoveList legal;
+    pos.legal_moves(legal);
+    if (legal.size == 0) return res;
+    res.best = legal.moves[0];
+
+    int score = 0;
+    for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+        seldepth = 0;
+        int alpha = -INF, beta = INF, delta = 25;
+        if (depth >= 5) {
+            alpha = std::max(score - delta, -INF);
+            beta = std::min(score + delta, INF);
+        }
+        int s;
+        while (true) {
+            s = search(pos, alpha, beta, depth, 0, false);
+            if (stop) break;
+            if (s <= alpha) {
+                beta = (alpha + beta) / 2;
+                alpha = std::max(s - delta, -INF);
+            } else if (s >= beta) {
+                beta = std::min(s + delta, INF);
+            } else break;
+            delta += delta;
+        }
+        if (pv_len[0] > 0 && pv_table[0][0] != NO_MOVE) {
+            res.best = pv_table[0][0];
+            res.ponder = pv_len[0] > 1 ? pv_table[0][1] : NO_MOVE;
+        }
+        if (stop) break;
+        score = s;
+        res.score = s;
+        res.depth = depth;
+        if (verbose) print_info(depth, s);
+        if (soft_ms > 0 && elapsed() >= soft_ms * 6 / 10) break;
+        if (legal.size == 1 && soft_ms > 0 && depth >= 4) break;
+        if (std::abs(s) >= MATE_BOUND && !lim.infinite && depth > 2 * (MATE - std::abs(s)) + 4) break;
+    }
+    res.nodes = nodes;
+    return res;
+}
+
+}  // namespace Search
