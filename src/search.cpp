@@ -376,6 +376,7 @@ static void print_info(int depth, int score) {
 
 SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     start_time = Clock::now();
+    pos.nn_sync();
     stop = false;
     nodes = 0;
     node_limit = lim.nodes;

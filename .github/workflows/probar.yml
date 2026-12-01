@@ -27,6 +27,7 @@ jobs:
           for d in base prueba; do
             make -C $d CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
             mkdir -p motores/$d && cp $d/mkchess $d/weights.txt motores/$d/
+            [ -f $d/red.nnue ] && cp $d/red.nnue motores/$d/ || true   # si hay red neuronal, se usa
           done
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
           cp prueba/scripts/sprt.py motores/
