@@ -418,9 +418,23 @@ function registrarPartida(resultado, motivo) {
   Partidas.registrar(datosPartida(resultado, motivo));
   listarPartidas();
 }
+// Las jugadas de las partidas contra personas también sirven para aprender: se mandan solo las jugadas
+// (nada personal). El entrenamiento vuelve a evaluar cada posición con su propia búsqueda.
+const partidasEnviadas = new Set();
+async function enviarParaAprender() {
+  if (!partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
+  partidasEnviadas.add(partidaId);
+  try {
+    const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
+    if (!c.servidor) return;
+    fetch(c.servidor + "/humana", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fen: fenInicial, jugadas: historial.slice(0, 600).join(" ") }), keepalive: true }).catch(() => {});
+  } catch (e) {}
+}
 function terminar(resultado, motivo) {
   if (!historial.length) return;
   registrarPartida(resultado, motivo);
+  enviarParaAprender();
   if (finMostrado) return;
   finMostrado = true;
   const n = Partidas.nombre() || "Vos";
@@ -553,6 +567,7 @@ function formatoPuntos(p) {
 
 // Empieza una partida nueva. Si el motor estaba pensando, lo corta (así los botones nunca se traban).
 async function empezarPartida(f, color, ms) {
+  enviarParaAprender();  // la partida anterior, aunque haya quedado sin terminar
   const gen = ++partida;
   if (pensando) cortarMotor();
   const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;
