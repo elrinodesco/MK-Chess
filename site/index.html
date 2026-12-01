@@ -111,7 +111,16 @@
       </div>
     </section>
     <section class="panel">
-      <h2>ELO del motor (medido en vivo)</h2>
+      <h2>ELO estimado contra Stockfish</h2>
+      <div class="stats" style="grid-template-columns: 1fr 1fr">
+        <div class="stat"><div class="v" id="xElo">–</div><div class="k">ELO estimado (escala CCRL)</div></div>
+        <div class="stat"><div class="v" id="xPart">–</div><div class="k">Partidas de la última medición</div></div>
+      </div>
+      <table><thead><tr><th>Rival (Stockfish limitado)</th><th>Ganó</th><th>Tablas</th><th>Perdió</th></tr></thead><tbody id="xRivales"></tbody></table>
+      <p class="nota" id="xNota">Se mide cada 6 horas jugando a 60 s + 0,6 s. Todavía no hay mediciones.</p>
+    </section>
+    <section class="panel">
+      <h2>ELO interno (mejora contra sí mismo)</h2>
       <div class="stats">
         <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno actual</div></div>
         <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
@@ -130,6 +139,7 @@
 <script>
 const PIEZAS = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
+const REPO_RAW_EXT = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo_externo.json";
 const worker = new Worker("worker.js");
 let pedidos = 0; const esperando = {};
 worker.onmessage = (e) => { esperando[e.data.id](e.data.res); delete esperando[e.data.id]; };
@@ -238,7 +248,21 @@ function graficar(vers) {
   svg.innerHTML = s;
 }
 
+async function cargarEloExterno() {
+  let d = null;
+  for (const url of [REPO_RAW_EXT + "?t=" + Date.now(), "elo_externo.json?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { d = await r.json(); break; } } catch (e) {}
+  }
+  if (!d || !d.externo || !d.externo.length) return;
+  const m = d.externo[d.externo.length - 1];
+  $("xElo").textContent = `${m.elo} ± ${m.error}`;
+  $("xPart").textContent = m.partidas.toLocaleString("es-AR");
+  $("xRivales").innerHTML = Object.entries(m.rivales).map(([r, v]) => `<tr><td>${r}</td><td>${v.ganadas}</td><td>${v.tablas}</td><td>${v.perdidas}</td></tr>`).join("");
+  $("xNota").textContent = d.nota + ` Medición del ${new Date(m.fecha).toLocaleString("es-AR")}` + (m.version != null ? ` con la versión v${m.version}.` : ".") + " El ± es el margen de error con 95% de confianza.";
+}
+
 async function cargarElo() {
+  cargarEloExterno();
   let d = null;
   for (const url of [REPO_RAW + "?t=" + Date.now(), "elo.json?t=" + Date.now()]) {
     try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { d = await r.json(); break; } } catch (e) {}
