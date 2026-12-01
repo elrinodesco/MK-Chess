@@ -1,0 +1,61 @@
+# Banco de pruebas: cada rama "prueba/..." se enfrenta contra main en muchas máquinas a la vez.
+# Un cambio en el motor solo se acepta si gana con confianza estadística (SPRT, ver scripts/sprt.py).
+name: Probar cambio
+
+on:
+  push:
+    branches: ["prueba/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: probar-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MINUTOS: 25
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: prueba }
+      - uses: actions/checkout@v4
+        with: { ref: main, path: base }
+      - name: Compilar los dos motores
+        run: |
+          for d in base prueba; do
+            make -C $d CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+            mkdir -p motores/$d && cp $d/mkchess $d/weights.txt motores/$d/
+          done
+          ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
+          cp prueba/scripts/sprt.py motores/
+      - uses: actions/upload-artifact@v4
+        with: { name: motores, path: motores, retention-days: 3 }
+
+  jugar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: motores, path: motores }
+      - run: pip install -q chess
+      - name: Partidas prueba contra base
+        run: |
+          chmod +x motores/*/mkchess
+          python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt $MINUTOS res_${{ matrix.maquina }}.json $(nproc)
+      - uses: actions/upload-artifact@v4
+        with: { name: "res-${{ matrix.maquina }}", path: "res_*.json", retention-days: 3 }
+
+  resultado:
+    needs: jugar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "res-*", path: res }
+      - uses: actions/download-artifact@v4
+        with: { name: motores, path: motores }
+      - run: python3 motores/sprt.py sumar res

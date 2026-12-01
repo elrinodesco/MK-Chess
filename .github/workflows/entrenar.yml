@@ -76,6 +76,19 @@ jobs:
           ./mkchess verificar weights.txt $NODOS $VERSION vol/lotes.txt datos/voluntarios/lote.txt 2 | tee vol/voluntarios.log
           grep -o '^#LOTE [0-9]*' vol/lotes.txt | tail -1 | awk '{print $2}' > vol/ultimo.txt
           [ -s vol/ultimo.txt ] || echo "$DESDE" > vol/ultimo.txt
+      - name: Sumar las partidas que juegan las personas en la página
+        run: |
+          mkdir -p vol datos/humanas
+          URL=$(python3 -c "import json;print(json.load(open('site/voluntarios.json')).get('servidor',''))")
+          DESDE=$(python3 -c "import json;print(json.load(open('data/voluntarios.json')).get('ultima_humana',0))" 2>/dev/null || echo 0)
+          echo "$DESDE" > vol/ultima_humana.txt
+          if [ -z "$URL" ] || ! curl -sf --max-time 120 "$URL/humanas?desde=$DESDE" -o vol/humanas.txt; then
+            echo "Sin partidas de personas esta vez."; exit 0
+          fi
+          # cada posicion se vuelve a evaluar con la busqueda del motor: no se usa el resultado de la partida
+          ./mkchess etiquetar weights.txt $NODOS vol/humanas.txt datos/humanas/humanas.txt | tee vol/humanas.log
+          U=$(grep -o '^#ID [0-9]*' vol/humanas.txt | tail -1 | awk '{print $2}')
+          [ -n "$U" ] && echo "$U" > vol/ultima_humana.txt || true
       - name: Ajustar pesos con las partidas nuevas
         run: |
           chmod +x mkchess
@@ -88,6 +101,8 @@ jobs:
           path: |
             vol/voluntarios.log
             vol/ultimo.txt
+            vol/humanas.log
+            vol/ultima_humana.txt
           retention-days: 1
           if-no-files-found: ignore
 
@@ -134,9 +149,16 @@ jobs:
           mv m/match-1 m/match-2 dec/ ; mv m/match-3 m/match-4 med/
           python3 scripts/ronda.py sp dec med candidato.txt
           # recordar hasta qué lote de voluntarios ya se usó
-          if [ -s sp/selfplay-voluntarios/ultimo.txt ]; then
-            echo "{\"ultimo_lote\": $(cat sp/selfplay-voluntarios/ultimo.txt)}" > data/voluntarios.json
-          fi
+          python3 - <<'PY'
+          import json, os
+          d = {}
+          try: d = json.load(open("data/voluntarios.json"))
+          except Exception: pass
+          for clave, f in (("ultimo_lote", "sp/selfplay-voluntarios/ultimo.txt"), ("ultima_humana", "sp/selfplay-voluntarios/ultima_humana.txt")):
+              if os.path.exists(f) and open(f).read().strip():
+                  d[clave] = int(open(f).read().strip())
+          json.dump(d, open("data/voluntarios.json", "w"))
+          PY
       - name: Guardar en el repositorio
         run: |
           git config user.name "mk-chess-bot"
