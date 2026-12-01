@@ -48,6 +48,7 @@ async function cargarMotor(bytes) {
     fen: () => leer(e.get_fen()),
     jugar: (uci) => { escribir(uci); return e.play_move() === 1; },
     deshacer: () => e.undo(),
+    san: (uci) => { escribir(uci); return leer(e.san()); },
     legales: () => leer(e.legal_moves()).trim().split(" ").filter(Boolean),
     estado: () => e.status(),
     enJaque: () => e.in_check() === 1,

@@ -71,6 +71,7 @@ public:
     void generate(MoveList& list, bool captures_only) const;
     void legal_moves(MoveList& list);
     Move parse_uci(const std::string& s);
+    std::string san(Move m);  // notacion algebraica (ej. Nxe5+)
     bool is_repetition(int ply) const;
     bool insufficient_material() const;
     bool non_pawn_material(int c) const {

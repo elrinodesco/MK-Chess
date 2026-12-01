@@ -47,6 +47,12 @@ EXPORT("play_move") int play_move() {
     return 1;
 }
 
+// Jugada UCI en io_buf -> notacion algebraica (sin jugarla)
+EXPORT("san") const char* san() {
+    Move m = pos.parse_uci(io_buf);
+    return ret(m == NO_MOVE ? std::string("?") : pos.san(m));
+}
+
 EXPORT("undo") void undo() {
     if (!pos.history.empty()) pos.undo_move();
 }
