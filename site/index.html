@@ -357,11 +357,13 @@ function barraEval(puntosBlancas) {
   if (Math.abs(puntosBlancas) > 31000) frac = puntosBlancas > 0 ? 1 : 0;
   else frac = 1 / (1 + Math.pow(10, -puntosBlancas / 400));
   frac = Math.min(0.97, Math.max(0.03, frac));
-  $("evalblanco").style.height = (girado ? 1 - frac : frac) * 100 + "%";
+  $("evalblanco").style.height = frac * 100 + "%";  // parte blanca = chances de las blancas (arriba si el tablero está girado)
   $("evalblanco").style.top = girado ? "0" : ""; $("evalblanco").style.bottom = girado ? "" : "0";
-  const t = Math.abs(puntosBlancas) > 31000 ? "M" + Math.ceil((32000 - Math.abs(puntosBlancas)) / 2) : (Math.abs(puntosBlancas) / 100).toFixed(1);
+  const mate = Math.abs(puntosBlancas) > 31000, terminada = Math.abs(puntosBlancas) >= 32000;
+  const t = terminada ? (puntosBlancas > 0 ? "1-0" : "0-1") : mate ? "M" + Math.ceil((32000 - Math.abs(puntosBlancas)) / 2) : (Math.abs(puntosBlancas) / 100).toFixed(1);
   $("evaltxt").textContent = t;
-  $("evaltxt").style.color = (puntosBlancas >= 0) !== girado ? "#333" : "#eee";
+  // el número va del lado del que va ganando: oscuro sobre la parte blanca, claro sobre la negra
+  $("evaltxt").style.color = puntosBlancas >= 0 ? "#333" : "#eee";
   $("evaltxt").style.top = (puntosBlancas >= 0) !== girado ? "" : "2px"; $("evaltxt").style.bottom = (puntosBlancas >= 0) !== girado ? "2px" : "";
 }
 
