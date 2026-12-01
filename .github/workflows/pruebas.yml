@@ -1,0 +1,15 @@
+# Verifica que el generador de jugadas siga siendo correcto (perft) en cada cambio
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  perft:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make
+      - run: ./scripts/perft.sh

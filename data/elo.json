@@ -1,0 +1,8 @@
+{
+  "nota": "ELO interno: se mide jugando cada versión nueva contra la anterior, partiendo de la versión 0 = 1000. No es comparable con el ELO FIDE ni con listas de otros motores.",
+  "ultima_actualizacion": "2026-12-01T01:00:00Z",
+  "partidas_selfplay_total": 0,
+  "posiciones_total": 0,
+  "versiones": [{"version": 0, "fecha": "2026-12-01T01:00:00Z", "elo": 1000}],
+  "rondas": []
+}

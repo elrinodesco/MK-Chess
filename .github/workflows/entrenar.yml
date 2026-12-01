@@ -1,0 +1,125 @@
+# Bucle de autoaprendizaje: cada ronda juega partidas contra si mismo, ajusta los pesos
+# y solo adopta la version nueva si le gana a la actual. Al terminar, arranca la siguiente ronda.
+name: Entrenar
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"   # respaldo por si la cadena se corta
+
+concurrency:
+  group: entrenar
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  NODOS: 5000              # nodos por jugada en las partidas de entrenamiento
+  SEG_SELFPLAY: 1800       # 30 minutos de partidas por ronda
+  SEG_MATCH: 720           # 12 minutos de match por ronda
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - uses: actions/upload-artifact@v4
+        with: { name: motor, path: mkchess, retention-days: 1 }
+
+  selfplay:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor }
+      - name: Partidas contra si mismo
+        run: |
+          chmod +x mkchess
+          mkdir -p out
+          for p in $(seq 1 $(nproc)); do
+            seed=$(( ${{ github.run_id }} % 100000 * 1000 + ${{ matrix.maquina }} * 32 + p ))
+            ./mkchess selfplay out/datos_${{ matrix.maquina }}_$p.txt 10000000 $NODOS $seed weights.txt $SEG_SELFPLAY > out/sp_$p.log 2>/dev/null &
+          done
+          wait
+          cat out/*.log
+      - uses: actions/upload-artifact@v4
+        with: { name: "selfplay-${{ matrix.maquina }}", path: out, retention-days: 1 }
+
+  ajustar:
+    needs: selfplay
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "selfplay-*", path: datos }
+      - uses: actions/download-artifact@v4
+        with: { name: motor }
+      - name: Ajustar pesos con las partidas nuevas
+        run: |
+          chmod +x mkchess
+          ./mkchess tune candidato.txt weights.txt 2000 datos/*/*.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: candidato, path: candidato.txt, retention-days: 1 }
+
+  match:
+    needs: ajustar
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        maquina: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor }
+      - uses: actions/download-artifact@v4
+        with: { name: candidato }
+      - name: Candidato contra version actual
+        run: |
+          chmod +x mkchess
+          mkdir -p res
+          for p in $(seq 1 $(nproc)); do
+            seed=$(( ${{ github.run_id }} % 100000 * 1000 + 500 + ${{ matrix.maquina }} * 32 + p ))
+            ./mkchess match candidato.txt weights.txt 10000000 $NODOS $seed 0 0 $SEG_MATCH > res/m_$p.log 2>/dev/null &
+          done
+          wait
+          cat res/*.log
+      - uses: actions/upload-artifact@v4
+        with: { name: "match-${{ matrix.maquina }}", path: res, retention-days: 1 }
+
+  publicar:
+    needs: [selfplay, match]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "selfplay-*", path: sp }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "match-*", path: m }
+      - uses: actions/download-artifact@v4
+        with: { name: candidato }
+      - name: Decidir y registrar ELO
+        run: |
+          # maquinas 1-2 deciden, 3-4 miden (asi la medicion no queda inflada)
+          mkdir -p dec med
+          mv m/match-1 m/match-2 dec/ ; mv m/match-3 m/match-4 med/
+          python3 scripts/ronda.py sp dec med candidato.txt
+      - name: Guardar en el repositorio
+        run: |
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data weights.txt
+          git commit -m "Ronda de entrenamiento $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
+      - name: Actualizar la pagina y seguir entrenando
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run pagina.yml --ref main || true
+          gh workflow run entrenar.yml --ref main

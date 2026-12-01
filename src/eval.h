@@ -35,6 +35,7 @@ extern int W[NUM_PARAMS][2];
 
 void init_defaults();
 bool load(const std::string& path);
+bool load_from_string(const std::string& text);
 bool save(const std::string& path);
 
 int evaluate(const Position& pos);  // desde el punto de vista del bando que mueve

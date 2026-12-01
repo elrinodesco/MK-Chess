@@ -9,6 +9,12 @@
 #include "eval.h"
 #include "search.h"
 
+namespace Learn {
+int selfplay(int argc, char** argv);
+int tune(int argc, char** argv);
+int match(int argc, char** argv);
+}
+
 static const char* BENCH_FENS[] = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -99,7 +105,16 @@ int main(int argc, char** argv) {
     Search::init();
     Position pos;
 
-    if (argc > 1 && std::string(argv[1]) == "bench") { bench(); return 0; }
+    if (argc > 1) {
+        std::string mode = argv[1];
+        if (mode == "bench") { bench(); return 0; }
+        if (mode == "selfplay") return Learn::selfplay(argc, argv);
+        if (mode == "tune") return Learn::tune(argc, argv);
+        if (mode == "match") return Learn::match(argc, argv);
+        if (mode == "pesos" && argc > 2) return Eval::save(argv[2]) ? 0 : 1;  // exporta los pesos por defecto
+    }
+    // si existe weights.txt junto al ejecutable/directorio actual, se usa
+    Eval::load("weights.txt");
 
     std::string line;
     while (std::getline(std::cin, line)) {

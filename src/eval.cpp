@@ -2,7 +2,10 @@
 #include "eval.h"
 #include <algorithm>
 #include <cstdlib>
+#ifndef __wasi__
 #include <fstream>
+#endif
+#include <sstream>
 
 namespace Eval {
 
@@ -58,14 +61,27 @@ void init_defaults() {
     set(P_TEMPO, 15, 5);
 }
 
-bool load(const std::string& path) {
-    std::ifstream in(path);
-    if (!in) return false;
+static bool load_stream(std::istream& in) {
     int tmp[NUM_PARAMS][2];
     for (int i = 0; i < NUM_PARAMS; i++)
         if (!(in >> tmp[i][0] >> tmp[i][1])) return false;
     for (int i = 0; i < NUM_PARAMS; i++) W[i][0] = tmp[i][0], W[i][1] = tmp[i][1];
     return true;
+}
+
+bool load_from_string(const std::string& text) {
+    std::istringstream in(text);
+    return load_stream(in);
+}
+
+#ifdef __wasi__
+bool load(const std::string&) { return false; }
+bool save(const std::string&) { return false; }
+#else
+bool load(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) return false;
+    return load_stream(in);
 }
 
 bool save(const std::string& path) {
@@ -74,6 +90,7 @@ bool save(const std::string& path) {
     for (int i = 0; i < NUM_PARAMS; i++) out << W[i][0] << ' ' << W[i][1] << '\n';
     return true;
 }
+#endif
 
 struct ScoreAcc {
     int mg = 0, eg = 0;

@@ -3,3 +3,4 @@ mkchess-*
 *.o
 data/*.bin
 __pycache__/
+site/mkchess.wasm
