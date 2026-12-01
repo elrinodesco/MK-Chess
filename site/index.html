@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MK Chess</title>
+<style>
+  :root {
+    --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff;
+    --light: #e9d9b8; --dark: #a8825a; --sel: #f5d14f; --last: rgba(120, 200, 255, .45); --dot: rgba(0,0,0,.28);
+    --good: #4cc38a; --bad: #e5675d; --border: #2a313c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 20px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  #tablero { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 6px; overflow: hidden; user-select: none; touch-action: manipulation; }
+  .c { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: min(9vw, 52px); line-height: 1; cursor: pointer; }
+  .c.l { background: var(--light); } .c.d { background: var(--dark); }
+  .c.ult::before { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .c.sel::before { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .6; }
+  .c.jaque::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,40,40,.85), transparent 70%); }
+  .c.dest::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: var(--dot); }
+  .c.dest.ocup::after { width: 88%; height: 88%; background: transparent; border: 4px solid var(--dot); }
+  .p { position: relative; z-index: 1; }
+  .p.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
+  .p.b { color: #111; text-shadow: 0 0 1px #fff8; }
+  .coord { position: absolute; font-size: 10px; color: #0008; z-index: 1; }
+  .coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  button, select, input { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 7px; padding: 7px 11px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button.prim { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 600; }
+  input[type=text] { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 13px; }
+  #estado { margin-top: 10px; min-height: 22px; color: var(--muted); }
+  #estado b { color: var(--text); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat { background: #232a34; border-radius: 8px; padding: 9px; }
+  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  #grafico { width: 100%; height: 200px; display: block; }
+  .nota { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  #jugadas { font-family: ui-monospace, monospace; font-size: 13px; max-height: 120px; overflow: auto; color: var(--muted); margin-top: 8px; }
+  .derecha { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MK Chess</h1>
+  <span>Motor de ajedrez propio que aprende jugando contra sí mismo</span>
+</header>
+<main>
+  <section class="panel">
+    <div id="tablero" aria-label="Tablero"></div>
+    <div id="estado">Cargando motor…</div>
+    <div class="fila">
+      <button class="prim" id="nueva">Nueva partida</button>
+      <select id="color" aria-label="Tu color"><option value="w">Juego con blancas</option><option value="b">Juego con negras</option></select>
+      <select id="tiempo" aria-label="Tiempo del motor">
+        <option value="300">Motor: 0,3 s</option><option value="1000" selected>Motor: 1 s</option>
+        <option value="3000">Motor: 3 s</option><option value="10000">Motor: 10 s</option>
+      </select>
+      <button id="deshacer">Deshacer</button>
+      <button id="girar">Girar</button>
+    </div>
+    <div class="fila">
+      <input type="text" id="fen" aria-label="FEN" placeholder="Pegá un FEN acá">
+      <button id="cargarFen">Cargar FEN</button>
+    </div>
+    <div class="fila">
+      <button id="analizar">¿Qué jugaría el motor acá?</button>
+      <select id="corona" aria-label="Coronar a"><option value="q">Coronar: dama</option><option value="r">torre</option><option value="b">alfil</option><option value="n">caballo</option></select>
+    </div>
+    <div id="jugadas"></div>
+  </section>
+
+  <div class="derecha">
+    <section class="panel">
+      <h2>ELO del motor (medido en vivo)</h2>
+      <div class="stats">
+        <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno actual</div></div>
+        <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
+        <div class="stat"><div class="v" id="sPart">–</div><div class="k">Partidas de entrenamiento</div></div>
+      </div>
+      <svg id="grafico" role="img" aria-label="Evolución del ELO"></svg>
+      <p class="nota" id="nota">Cargando datos…</p>
+    </section>
+    <section class="panel">
+      <h2>Últimas rondas de entrenamiento</h2>
+      <table><thead><tr><th>Fecha</th><th>Partidas de prueba</th><th>Diferencia medida</th><th>Resultado</th></tr></thead><tbody id="rondas"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+const PIEZAS = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
+const worker = new Worker("worker.js");
+let pedidos = 0; const esperando = {};
+worker.onmessage = (e) => { esperando[e.data.id](e.data.res); delete esperando[e.data.id]; };
+const motor = (cmd, ...args) => new Promise((ok) => { const id = ++pedidos; esperando[id] = ok; worker.postMessage({ id, cmd, args }); });
+
+let fen = "", legales = [], sel = null, ultima = null, girado = false, pensando = false, historial = [];
+const $ = (id) => document.getElementById(id);
+
+function parseFen(f) {
+  const tablero = {}; const [pos, turno] = f.split(" ");
+  pos.split("/").forEach((fila, i) => { let c = 0; for (const ch of fila) { if (/\d/.test(ch)) c += +ch; else { tablero["abcdefgh"[c] + (8 - i)] = ch; c++; } } });
+  return { tablero, turno };
+}
+
+function dibujar(jaque) {
+  const { tablero, turno } = parseFen(fen);
+  const t = $("tablero"); t.innerHTML = "";
+  const destinos = sel ? legales.filter((m) => m.startsWith(sel)).map((m) => m.slice(2, 4)) : [];
+  for (let i = 0; i < 64; i++) {
+    const r = girado ? i >> 3 : 7 - (i >> 3), f = girado ? 7 - (i & 7) : i & 7;
+    const sq = "abcdefgh"[f] + (r + 1);
+    const d = document.createElement("div");
+    d.className = "c " + ((r + f) % 2 ? "l" : "d");
+    if (ultima && (ultima.slice(0, 2) === sq || ultima.slice(2, 4) === sq)) d.classList.add("ult");
+    if (sq === sel) d.classList.add("sel");
+    const p = tablero[sq];
+    if (jaque && p === (turno === "w" ? "K" : "k")) d.classList.add("jaque");
+    if (destinos.includes(sq)) { d.classList.add("dest"); if (p) d.classList.add("ocup"); }
+    if (p) { const s = document.createElement("span"); s.className = "p " + (p === p.toUpperCase() ? "w" : "b"); s.textContent = PIEZAS[p.toUpperCase()]; d.appendChild(s); }
+    if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
+    if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
+    d.onclick = () => clic(sq, tablero, turno);
+    t.appendChild(d);
+  }
+  $("fen").value = fen;
+  $("jugadas").textContent = historial.join(" ");
+}
+
+async function actualizar() {
+  fen = await motor("fen"); legales = await motor("legales");
+  const est = await motor("estado"), jaque = await motor("enJaque");
+  const turno = fen.split(" ")[1];
+  dibujar(jaque);
+  const textos = { 1: (turno === "w" ? "Ganan las negras" : "Ganan las blancas") + " por jaque mate.", 2: "Tablas por ahogado.", 3: "Tablas (repetición, 50 jugadas o material insuficiente)." };
+  if (est) { $("estado").innerHTML = "<b>Fin de la partida.</b> " + textos[est]; return true; }
+  return false;
+}
+
+async function clic(sq, tablero, turno) {
+  if (pensando || turno !== $("color").value) return;
+  const p = tablero[sq];
+  if (sel) {
+    let jug = legales.find((m) => m.startsWith(sel + sq) && (m.length === 4 || m[4] === $("corona").value));
+    if (jug) { sel = null; await mover(jug); return; }
+  }
+  sel = p && ((p === p.toUpperCase()) === (turno === "w")) ? sq : null;
+  dibujar(false);
+}
+
+async function mover(jug) {
+  await motor("jugar", jug); historial.push(jug); ultima = jug;
+  if (await actualizar()) return;
+  await turnoMotor();
+}
+
+async function turnoMotor() {
+  const turno = fen.split(" ")[1];
+  if (turno === $("color").value) { $("estado").textContent = "Tu turno."; return; }
+  pensando = true; $("estado").textContent = "El motor está pensando…";
+  const r = await motor("pensar", +$("tiempo").value);
+  await motor("jugar", r.jugada); historial.push(r.jugada); ultima = r.jugada; pensando = false;
+  if (await actualizar()) return;
+  $("estado").innerHTML = `Motor jugó <b>${r.jugada}</b> (profundidad ${r.profundidad}, evaluación ${formatoPuntos(r.puntos)}). Tu turno.`;
+}
+
+function formatoPuntos(p) {
+  if (Math.abs(p) > 31000) return (p > 0 ? "" : "-") + "mate en " + Math.ceil((32000 - Math.abs(p)) / 2);
+  return (p > 0 ? "+" : "") + (p / 100).toFixed(2);
+}
+
+$("nueva").onclick = async () => { if (pensando) return; await motor("ponerFen", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"); historial = []; ultima = null; sel = null; girado = $("color").value === "b"; await actualizar(); await turnoMotor(); };
+$("color").onchange = () => { girado = $("color").value === "b"; dibujar(false); if (!pensando) turnoMotor(); };
+$("girar").onclick = () => { girado = !girado; dibujar(false); };
+$("deshacer").onclick = async () => {
+  if (pensando || !historial.length) return;
+  await motor("deshacer"); historial.pop();
+  if ((await motor("fen")).split(" ")[1] !== $("color").value && historial.length) { await motor("deshacer"); historial.pop(); }
+  ultima = historial[historial.length - 1] || null; sel = null;
+  await actualizar(); $("estado").textContent = "Jugada deshecha.";
+};
+$("cargarFen").onclick = async () => { if (pensando) return; const ok = await motor("ponerFen", $("fen").value.trim()); if (!ok) { $("estado").textContent = "Ese FEN no es válido."; return; } historial = []; ultima = null; sel = null; if (!(await actualizar())) $("estado").textContent = "Posición cargada. " + (fen.split(" ")[1] === $("color").value ? "Tu turno." : "Tocá \"¿Qué jugaría el motor acá?\" o cambiá tu color."); };
+$("analizar").onclick = async () => { if (pensando) return; pensando = true; $("estado").textContent = "Analizando…"; const r = await motor("pensar", 3000); pensando = false; $("estado").innerHTML = `El motor jugaría <b>${r.jugada}</b> (profundidad ${r.profundidad}, evaluación ${formatoPuntos(r.puntos)} para el bando que mueve).`; };
+
+// ---------------- ELO
+function graficar(vers) {
+  const svg = $("grafico"); const W = svg.clientWidth || 500, H = 200, m = { l: 44, r: 10, t: 12, b: 24 };
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (vers.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="#9aa3ad" text-anchor="middle" font-size="13">El gráfico aparece cuando el motor apruebe su primera mejora.</text>`; return; }
+  const xs = vers.map((v) => new Date(v.fecha).getTime()), ys = vers.map((v) => v.elo);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10; if (x1 === x0) x1 = x0 + 1;
+  const X = (x) => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r), Y = (y) => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
+  let s = "";
+  for (let k = 0; k <= 4; k++) { const y = y0 + (y1 - y0) * k / 4; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(y)}" y2="${Y(y)}" stroke="#2a313c"/><text x="${m.l - 6}" y="${Y(y) + 4}" fill="#9aa3ad" font-size="11" text-anchor="end">${Math.round(y)}</text>`; }
+  s += `<polyline fill="none" stroke="#4fa3ff" stroke-width="2.5" points="${vers.map((v, i) => X(xs[i]) + "," + Y(ys[i])).join(" ")}"/>`;
+  vers.forEach((v, i) => { s += `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="3.5" fill="#4fa3ff"><title>v${v.version}: ${Math.round(v.elo)} (${new Date(v.fecha).toLocaleString()})</title></circle>`; });
+  svg.innerHTML = s;
+}
+
+async function cargarElo() {
+  let d = null;
+  for (const url of [REPO_RAW + "?t=" + Date.now(), "elo.json?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { d = await r.json(); break; } } catch (e) {}
+  }
+  if (!d) { $("nota").textContent = "Todavía no hay datos de entrenamiento."; return; }
+  const v = d.versiones[d.versiones.length - 1];
+  $("sElo").textContent = Math.round(v.elo);
+  $("sVer").textContent = "v" + v.version;
+  $("sPart").textContent = (d.partidas_selfplay_total || 0).toLocaleString("es-AR");
+  graficar(d.versiones);
+  $("nota").textContent = d.nota + " Última actualización: " + new Date(d.ultima_actualizacion).toLocaleString("es-AR") + ".";
+  $("rondas").innerHTML = (d.rondas || []).slice(-12).reverse().map((r) =>
+    `<tr><td>${new Date(r.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.aceptada ? "ok" : "no"}">${r.aceptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin rondas todavía.</td></tr>`;
+}
+
+(async () => {
+  girado = false;
+  await actualizar();
+  $("estado").textContent = "Tu turno. Jugás con blancas.";
+  cargarElo(); setInterval(cargarElo, 60000);
+})();
+</script>
+</body>
+</html>

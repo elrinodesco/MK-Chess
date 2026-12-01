@@ -1,0 +1,92 @@
+// MK Chess - interfaz para el navegador (WebAssembly)
+// Se compila sin main(): la pagina llama a estas funciones exportadas.
+#include <cstring>
+#include <string>
+#include "eval.h"
+#include "search.h"
+
+#define EXPORT(name) extern "C" __attribute__((export_name(name)))
+
+static Position pos;
+static char io_buf[65536];
+static std::string out;
+
+static const char* ret(const std::string& s) {
+    out = s;
+    return out.c_str();
+}
+
+EXPORT("buffer") char* buffer() { return io_buf; }
+
+EXPORT("engine_init") void engine_init() {
+    init_bitboards();
+    Zobrist::init();
+    Eval::init_defaults();
+    Search::init();
+    Search::set_hash(16);
+}
+
+// Pesos aprendidos (texto en io_buf). Devuelve 1 si se cargaron.
+EXPORT("load_weights") int load_weights() { return Eval::load_from_string(io_buf) ? 1 : 0; }
+
+// FEN en io_buf. Devuelve 1 si es valido.
+EXPORT("set_fen") int set_fen() {
+    Position p;
+    if (!p.set_fen(io_buf)) return 0;
+    pos = p;
+    return 1;
+}
+
+EXPORT("get_fen") const char* get_fen() { return ret(pos.fen()); }
+
+// Jugada UCI en io_buf (ej. "e2e4"). Devuelve 1 si era legal.
+EXPORT("play_move") int play_move() {
+    Move m = pos.parse_uci(io_buf);
+    if (m == NO_MOVE) return 0;
+    pos.do_move(m);
+    return 1;
+}
+
+EXPORT("undo") void undo() {
+    if (!pos.history.empty()) pos.undo_move();
+}
+
+EXPORT("legal_moves") const char* legal_moves() {
+    MoveList list;
+    pos.legal_moves(list);
+    std::string s;
+    for (int i = 0; i < list.size; i++) s += move_to_uci(list.moves[i]) + " ";
+    return ret(s);
+}
+
+// 0 = sigue, 1 = mate (pierde el que mueve), 2 = ahogado, 3 = tablas (repeticion/50/material)
+EXPORT("status") int status() {
+    MoveList list;
+    pos.legal_moves(list);
+    if (list.size == 0) return pos.in_check() ? 1 : 2;
+    if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(0)) return 3;
+    return 0;
+}
+
+EXPORT("in_check") int in_check() { return pos.in_check() ? 1 : 0; }
+
+static int last_score, last_depth;
+// Piensa durante "ms" milisegundos (o hasta "depth"). Devuelve la jugada UCI.
+EXPORT("think") const char* think(int ms, int depth) {
+    SearchLimits lim;
+    if (ms > 0) lim.movetime = ms;
+    if (depth > 0) lim.depth = depth;
+    Position copy = pos;
+    SearchResult r = Search::think(copy, lim, false);
+    last_score = r.score;
+    last_depth = r.depth;
+    return ret(move_to_uci(r.best));
+}
+EXPORT("last_score") int get_last_score() { return last_score; }
+EXPORT("last_depth") int get_last_depth() { return last_depth; }
+EXPORT("evaluate") int evaluate() { return Eval::evaluate(pos); }
+
+// La libreria estandar de WASI viene sin soporte de excepciones: si algo
+// intentara lanzar una (por ejemplo, falta de memoria), se aborta.
+extern "C" void* __cxa_allocate_exception(unsigned long) { __builtin_trap(); }
+extern "C" void __cxa_throw(void*, void*, void (*)(void*)) { __builtin_trap(); }
