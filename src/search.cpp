@@ -171,17 +171,30 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     if (ply >= MAX_PLY) return Eval::evaluate(pos);
 
     bool in_check = pos.in_check();
+    // tabla de transposicion tambien en la busqueda de capturas
+    bool hit;
+    TTEntry* e = tt_probe(pos.key, hit);
+    bool pv = beta - alpha > 1;
+    if (hit && !pv) {
+        int s = from_tt(e->score, ply);
+        if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha)) return s;
+    }
+    int alpha0 = alpha;
     int best = -INF;
     int stand = -INF;
     if (!in_check) {
-        stand = Eval::evaluate(pos);
-        if (stand >= beta) return stand;
+        stand = hit ? e->eval : Eval::evaluate(pos);
+        if (stand >= beta) {
+            if (!hit) tt_store(pos.key, NO_MOVE, stand, stand, 0, TT_LOWER, ply);
+            return stand;
+        }
         if (stand > alpha) alpha = stand;
         best = stand;
     }
+    Move best_move = NO_MOVE;
     MoveList list;
     pos.generate(list, !in_check);
-    score_moves(pos, list, NO_MOVE, ply);
+    score_moves(pos, list, hit ? e->move : NO_MOVE, ply);
     int legal = 0;
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
@@ -200,11 +213,14 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
             best = score;
             if (score > alpha) {
                 alpha = score;
+                best_move = m;
                 if (score >= beta) break;
             }
         }
     }
     if (in_check && legal == 0) return -MATE + ply;
+    int flag = best >= beta ? TT_LOWER : best > alpha0 ? TT_EXACT : TT_UPPER;
+    tt_store(pos.key, best_move, best, stand == -INF ? 0 : stand, 0, flag, ply);
     return best;
 }
 
