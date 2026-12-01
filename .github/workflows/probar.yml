@@ -20,8 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { path: prueba }
+      - id: base   # contra qué rama se compara (por defecto main; una prueba puede elegir otra en scripts/base_prueba.txt)
+        run: echo "ref=$(cat prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        with: { ref: main, path: base }
+        with: { ref: "${{ steps.base.outputs.ref }}", path: base }
       - name: Compilar los dos motores
         run: |
           for d in base prueba; do
