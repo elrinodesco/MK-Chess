@@ -128,6 +128,8 @@ bool Position::set_fen(const std::string& fen) {
     halfmove = hm;
     fullmove = fm;
     key = compute_key();
+    // el bando que no mueve no puede estar en jaque (posicion imposible)
+    if (attacked(king_sq(side ^ 1), side)) return false;
     return true;
 }
 

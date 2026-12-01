@@ -1,0 +1,73 @@
+# Mide el ELO "real" (estimado) jugando contra Stockfish con fuerza limitada, cada 6 horas
+name: Medir ELO
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 */6 * * *"
+
+concurrency:
+  group: medir-elo
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  MINUTOS: 45
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    outputs:
+      rivales: ${{ steps.r.outputs.rivales }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: echo "rivales=$(python3 scripts/elo_externo.py rivales data/elo_externo.json 8)" >> "$GITHUB_OUTPUT"
+
+  jugar:
+    needs: preparar
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rival: ${{ fromJson(needs.preparar.outputs.rivales) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar motores
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+          pip install chess==1.10.0
+          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - name: Partidas contra Stockfish limitado a ${{ matrix.rival }}
+        run: |
+          mkdir -p res
+          python3 scripts/elo_externo.py jugar ./mkchess /usr/games/stockfish ${{ matrix.rival }} $MINUTOS res/r_${{ matrix.rival }}_${{ strategy.job-index }}.json 2
+      - uses: actions/upload-artifact@v4
+        with: { name: "elo-${{ strategy.job-index }}", path: res, retention-days: 3 }
+
+  registrar:
+    needs: jugar
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "elo-*", path: res }
+      - name: Calcular y guardar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase || true
+            python3 scripts/elo_externo.py sumar res data/elo_externo.json
+            git add data/elo_externo.json
+            git commit -qm "Medición de ELO contra Stockfish $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+            git push && break
+            git reset -q --hard origin/main; sleep 10
+          done
+          gh workflow run pagina.yml --ref main || true
