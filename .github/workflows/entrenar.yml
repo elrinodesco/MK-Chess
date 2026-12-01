@@ -61,12 +61,29 @@ jobs:
         with: { pattern: "selfplay-*", path: datos }
       - uses: actions/download-artifact@v4
         with: { name: motor }
+      - name: Sumar las partidas de los voluntarios (si hay servidor configurado)
+        if: ${{ vars.SERVIDOR_URL != '' }}
+        env:
+          SERVIDOR_URL: ${{ vars.SERVIDOR_URL }}
+          CLAVE_LOTE: ${{ secrets.CLAVE_LOTE }}
+        run: |
+          mkdir -p datos/voluntarios vol
+          if curl -sf --max-time 600 "$SERVIDOR_URL/lote?clave=$CLAVE_LOTE" -o vol/lote.gz; then
+            gunzip -c vol/lote.gz > datos/voluntarios/lote.txt
+            p=$(grep -o '^#PARTIDAS [0-9]*' datos/voluntarios/lote.txt | awk '{s+=$2} END {print s+0}')
+            n=$(grep -vc '^#' datos/voluntarios/lote.txt || true)
+            echo "SELFPLAY partidas=$p posiciones=$n origen=voluntarios" | tee vol/voluntarios.log
+          else
+            echo "No se pudo contactar al servidor de voluntarios; sigo sin esos datos."
+          fi
       - name: Ajustar pesos con las partidas nuevas
         run: |
           chmod +x mkchess
           ./mkchess tune candidato.txt weights.txt 2000 datos/*/*.txt
       - uses: actions/upload-artifact@v4
         with: { name: candidato, path: candidato.txt, retention-days: 1 }
+      - uses: actions/upload-artifact@v4
+        with: { name: selfplay-voluntarios, path: vol/voluntarios.log, retention-days: 1, if-no-files-found: ignore }
 
   match:
     needs: ajustar
