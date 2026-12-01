@@ -36,6 +36,14 @@
    "elo": 1100.9,
    "delta": 0.9,
    "error": 3.9
+  },
+  {
+   "version": 5,
+   "fecha": "2026-12-01T19:12:30Z",
+   "elo": 1225.4,
+   "delta": 124.5,
+   "error": 12.8,
+   "nota": "Mejoras de búsqueda (+51,9 ± 8,2) y red neuronal (+72,6 ± 9,8), medidas en el banco de pruebas: 3042 y 3014 partidas a 8 s + 0,08 s"
   }
  ],
  "rondas": [
