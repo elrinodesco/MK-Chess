@@ -9,6 +9,7 @@
 //   GET  /guardadas?clave=...  las partidas guardadas de esa persona (para recuperarlas en otro navegador)
 //   POST /humana        una partida jugada por una persona contra el motor (solo jugadas, para aprender)
 //   GET  /humanas?desde=N  el entrenamiento baja esas partidas (texto)
+// (sin comillas invertidas a propósito: al copiar y pegar a veces se pierden y el código deja de andar)
 // Nada de esto se usa sin verificar: el entrenamiento vuelve a jugar partidas al azar de cada lote
 // y descarta el lote si alguna no coincide.
 
@@ -73,7 +74,7 @@ export default {
       const { results } = await env.DB.prepare(
         "SELECT id, version, datos FROM lotes WHERE id > ? ORDER BY id LIMIT 100").bind(desde).all();
       let out = "";
-      for (const r of results) out += `#LOTE ${r.id} ${r.version}\n${r.datos.endsWith("\n") ? r.datos : r.datos + "\n"}`;
+      for (const r of results) out += "#LOTE " + r.id + " " + r.version + "\n" + (r.datos.endsWith("\n") ? r.datos : r.datos + "\n");
       return resp(out, 200, "text/plain");
     }
 
@@ -121,7 +122,7 @@ export default {
       const desde = Math.max(0, parseInt(url.searchParams.get("desde") || "0", 10) || 0);
       const { results } = await env.DB.prepare("SELECT id, fen, jugadas FROM humanas WHERE id > ? ORDER BY id LIMIT 300").bind(desde).all();
       let out = "";
-      for (const r of results) out += `#ID ${r.id}\n#H ${r.fen}\n${r.jugadas}\n`;
+      for (const r of results) out += "#ID " + r.id + "\n#H " + r.fen + "\n" + r.jugadas + "\n";
       return resp(out, 200, "text/plain");
     }
 
