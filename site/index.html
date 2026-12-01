@@ -98,6 +98,12 @@
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
   .seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 9px 4px; font-size: 14px; }
   .seg button img { width: 34px; height: 34px; }
+  #posDetalles { margin-top: 10px; border: 1px solid var(--line, #2a313c); border-radius: 8px; padding: 10px; }
+  #posDetalles .enr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 6px; }
+  #posDetalles label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  #posDetalles label.no { opacity: .45; }
+  #posDetalles select { width: 100%; margin-top: 6px; }
+  #pausa[hidden] { display: none; }
   .seg button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #2b3a4f; }
   .azar { position: relative; width: 34px; height: 34px; }
   .azar img { position: absolute; inset: 0; } .azar img + img { clip-path: inset(0 0 0 50%); }
@@ -146,6 +152,7 @@
     <div id="estado">Cargando motor…</div>
     <div class="fila">
       <button class="prim" id="nueva">Nueva partida</button>
+      <button id="pausa" hidden>Pausar</button>
       <button id="deshacer">Deshacer</button>
       <button id="analizar">¿Qué jugaría el motor acá?</button>
     </div>
@@ -207,7 +214,9 @@
     <button type="button" data-v="r"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Al azar</button>
     <button type="button" data-v="w" class="on"><img src="piezas/wK.svg" alt="">Blancas</button>
     <button type="button" data-v="b"><img src="piezas/bK.svg" alt="">Negras</button>
+    <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Motor contra motor</button>
   </div>
+  <p class="nota" id="notaAuto" hidden>El motor juega con los dos colores solo. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
   <div class="etq">Tiempo que piensa el motor por jugada</div>
   <select id="tiempo" aria-label="Tiempo del motor" style="width:100%">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>
@@ -231,11 +240,25 @@
       <div id="editorTablero"></div>
       <div id="paleta"></div>
       <div class="fila">
-        <select id="fotoTurno" aria-label="Turno"><option value="w">Mueven blancas</option><option value="b">Mueven negras</option></select>
         <button type="button" id="fotoGirar">Girar la foto</button>
       </div>
       <p class="nota">Revisá el tablero: las casillas con borde rojo son las que la red no tiene claras. Elegí una pieza y tocá una casilla para corregirla.</p>
     </div>
+  </div>
+  <div id="posDetalles" hidden>
+    <div class="etq" style="margin-top:0">Turno</div>
+    <select id="posTurno" aria-label="Turno"><option value="w">Mueven blancas</option><option value="b">Mueven negras</option></select>
+    <div class="etq">Enroques que todavía se pueden hacer</div>
+    <div class="enr">
+      <label id="lK"><input type="checkbox" id="eK"> Blancas: corto (O-O)</label>
+      <label id="lQ"><input type="checkbox" id="eQ"> Blancas: largo (O-O-O)</label>
+      <label id="lk"><input type="checkbox" id="ek"> Negras: corto (O-O)</label>
+      <label id="lq"><input type="checkbox" id="eq"> Negras: largo (O-O-O)</label>
+    </div>
+    <p class="nota" id="notaEnr" style="margin:6px 0 0"></p>
+    <div class="etq">Captura al paso</div>
+    <select id="posAlPaso" aria-label="Captura al paso"></select>
+    <p class="nota" id="notaAlPaso" style="margin:6px 0 0"></p>
   </div>
   <p class="nota" id="nuevaError"></p>
   <div class="fila fin">
@@ -299,6 +322,7 @@ async function motor(cmd, ...args) {
 const INICIAL = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 let fen = "", legales = [], sel = null, ultima = null, girado = false, pensando = false, historial = [], sanHist = [], numInicial = 1, turnoInicial = "w";
 // yo: color del jugador. partida: sube cada vez que se empieza o se deshace, para ignorar respuestas viejas del motor.
+let automatico = false, pausado = false;  // motor contra motor
 let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
 // Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
 function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; }
@@ -329,7 +353,7 @@ function barras() {
     return `<span class="grupo">${Array.from({ length: n }, () => `<img src="piezas/${rival}${t.toUpperCase()}.svg" alt="">`).join("")}</span>`;
   }).join("");
   const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
-  const nombre = (c) => c === yo ? (Partidas.nombre() || "Vos") : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
+  const nombre = (c) => !automatico && c === yo ? (Partidas.nombre() || "Vos") : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
   const fila = (c) => {
     const ventaja = mat[c] - mat[c === "w" ? "b" : "w"];
     return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nombre(c)}</div>` +
@@ -398,7 +422,7 @@ async function actualizar() {
   $("estado").classList.remove("fin");
   if (est === 1) {
     const ganador = turno === "w" ? "b" : "w";
-    $("estado").innerHTML = `<b>${ganador === yo ? "¡Ganaste!" : "Ganó MK Chess."}</b> Jaque mate.`;
+    $("estado").innerHTML = `<b>${automatico ? (ganador === "w" ? "Ganaron las blancas." : "Ganaron las negras.") : ganador === yo ? "¡Ganaste!" : "Ganó MK Chess."}</b> Jaque mate.`;
     $("estado").classList.add("fin"); barraEval(ganador === "w" ? 32000 : -32000);
     terminar(ganador === "w" ? "1-0" : "0-1", "por jaque mate"); return true;
   }
@@ -416,8 +440,10 @@ async function actualizar() {
 let partidaId = null, partidaFecha = null, finMostrado = false, ultimaConfig = null;
 function nuevaId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function datosPartida(resultado, motivo) {
-  return { id: partidaId, fecha: partidaFecha, nombre: Partidas.nombre() || "Jugador", color: yo, fenInicial,
+  const d = { id: partidaId, fecha: partidaFecha, nombre: Partidas.nombre() || "Jugador", color: yo, fenInicial,
     jugadas: historial.slice(), resultado, motivo, version: versionMotor, tiempo: tiempoMs };
+  if (automatico) { const mk = "MK Chess" + (versionMotor != null ? " v" + versionMotor : ""); Object.assign(d, { nombre: mk, color: "w", rival: mk, auto: true }); }
+  return d;
 }
 function registrarPartida(resultado, motivo) {
   if (!partidaId || !historial.length) return;  // una partida sin jugadas no se registra
@@ -428,7 +454,7 @@ function registrarPartida(resultado, motivo) {
 // (nada personal). El entrenamiento vuelve a evaluar cada posición con su propia búsqueda.
 const partidasEnviadas = new Set();
 async function enviarParaAprender() {
-  if (!partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
+  if (automatico || !partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
   partidasEnviadas.add(partidaId);
   try {
     const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
@@ -445,10 +471,12 @@ function terminar(resultado, motivo) {
   finMostrado = true;
   const n = Partidas.nombre() || "Vos";
   const gana = resultado === "1-0" ? "w" : resultado === "0-1" ? "b" : null;
-  $("finTitulo").textContent = gana === null ? "Tablas" : gana === yo ? `¡Ganó ${n}!` : "Ganó MK Chess";
+  $("finTitulo").textContent = gana === null ? "Tablas" : automatico ? (gana === "w" ? "Ganaron las blancas" : "Ganaron las negras") : gana === yo ? `¡Ganó ${n}!` : "Ganó MK Chess";
+  $("pausa").hidden = true;
   $("finSub").textContent = motivo.charAt(0).toUpperCase() + motivo.slice(1);
   $("finYo").src = `piezas/${yo}K.svg`; $("finMotor").src = `piezas/${yo === "w" ? "b" : "w"}K.svg`;
   $("finYo").classList.toggle("gana", gana === yo); $("finMotor").classList.toggle("gana", gana !== null && gana !== yo);
+  if (automatico) { $("finYo").src = "piezas/wK.svg"; $("finMotor").src = "piezas/bK.svg"; $("finYo").classList.toggle("gana", gana === "w"); $("finMotor").classList.toggle("gana", gana === "b"); }
   $("finAviso").textContent = ""; $("finGuardar").disabled = false;
   setTimeout(() => { if (!$("dlgFin").open) $("dlgFin").showModal(); }, 600);
 }
@@ -456,7 +484,7 @@ function terminar(resultado, motivo) {
 // --------- mover piezas: tocar origen y destino, o arrastrar
 function piezaPropia(sq) {
   const { tablero, turno } = parseFen(fen); const p = tablero[sq];
-  return p && turno === yo && ((p === p.toUpperCase()) === (turno === "w"));
+  return p && !automatico && turno === yo && ((p === p.toUpperCase()) === (turno === "w"));
 }
 // Coronación como en chess.com: una columna con dama, caballo, torre y alfil sobre la casilla de llegada
 function elegirCoronacion(desde, hasta) {
@@ -549,8 +577,9 @@ async function mover(jug) {
 
 async function turnoMotor(reintento = false) {
   const gen = partida, turno = fen.split(" ")[1];
-  if (turno === yo) { $("estado").textContent = "Tu turno."; return; }
-  pensando = true; $("estado").textContent = "MK Chess está pensando…";
+  if (!automatico && turno === yo) { $("estado").textContent = "Tu turno."; return; }
+  if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
+  pensando = true; $("estado").textContent = automatico ? `MK Chess está pensando con ${turno === "w" ? "blancas" : "negras"}…` : "MK Chess está pensando…";
   try {
     const r = await motor("pensar", tiempoMs);
     const san = await motor("san", r.jugada);
@@ -558,6 +587,11 @@ async function turnoMotor(reintento = false) {
     historial.push(r.jugada); sanHist.push(san); ultima = r.jugada; pensando = false;
     barraEval(turno === "w" ? r.puntos : -r.puntos);
     if (await actualizar() || gen !== partida) return;
+    if (automatico) {
+      $("estado").innerHTML = `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad).`;
+      setTimeout(() => { if (gen === partida && !pausado) turnoMotor(); }, 400);  // una pausa corta para poder ver cada jugada
+      return;
+    }
     $("estado").innerHTML = `MK Chess jugó <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad). Tu turno.`;
   } catch (e) {
     if (gen !== partida) return;
@@ -573,6 +607,7 @@ function formatoPuntos(p) {
 
 // Empieza una partida nueva. Si el motor estaba pensando, lo corta (así los botones nunca se traban).
 async function empezarPartida(f, color, ms) {
+  const auto = color === "m"; if (auto) color = "w";
   enviarParaAprender();  // la partida anterior, aunque haya quedado sin terminar
   const gen = ++partida;
   if (pensando) cortarMotor();
@@ -584,6 +619,7 @@ async function empezarPartida(f, color, ms) {
   }
   if (gen !== partida) return true;
   yo = color; girado = yo === "b"; tiempoMs = ms; fenInicial = f;
+  automatico = auto; pausado = false; $("pausa").hidden = !auto; $("pausa").textContent = "Pausar";
   partidaId = nuevaId(); partidaFecha = new Date().toISOString(); finMostrado = false;
   historial = []; sanHist = []; ultima = null; sel = null;
   numInicial = +(f.split(" ")[5] || 1); turnoInicial = f.split(" ")[1] || "w";
@@ -602,9 +638,11 @@ function segmento(id, alElegir) {
 }
 function elegirPos(v) {
   laPos = v; $("posFen").hidden = v !== "fen"; $("posFoto").hidden = v !== "foto"; $("nuevaError").textContent = "";
+  ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado);
+  if (v === "fen") desdeFen(); else detalles();
   $("segPos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
 }
-segmento("segColor", (v) => (elColor = v));
+segmento("segColor", (v) => { elColor = v; $("notaAuto").hidden = v !== "m"; });
 segmento("segPos", elegirPos);
 function abrirNueva(pos) {
   $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
@@ -617,12 +655,12 @@ $("dlgNueva").addEventListener("click", (e) => { if (e.target === $("dlgNueva"))
 $("empezar").onclick = async () => {
   let f = INICIAL;
   if (laPos === "fen") {
-    f = $("fen").value.trim();
-    if (!f) { $("nuevaError").textContent = "Pegá un FEN para empezar desde esa posición."; return; }
-    if (f.split(/\s+/).length < 2) f += " w - - 0 1";
+    if (!$("fen").value.trim()) { $("nuevaError").textContent = "Pegá un FEN para empezar desde esa posición."; return; }
+    if (!casillasPos()) { $("nuevaError").textContent = "Ese FEN no es válido. Revisalo y probá de nuevo."; return; }
+    f = fenConDetalles();
   } else if (laPos === "foto") {
     if (!fotoCas) { $("nuevaError").textContent = "Primero elegí una foto del tablero."; return; }
-    f = casillasAFen(fotoCas, $("fotoTurno").value);
+    f = fenConDetalles();
   }
   const nom = $("nombre").value.trim().slice(0, 24);
   if (nom) Partidas.ponerNombre(nom);
@@ -637,13 +675,14 @@ $("empezar").onclick = async () => {
       return;
     }
     $("dlgNueva").close();
-    if (color === yo && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin"))
+    if (!automatico && color === yo && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin"))
       $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
   } catch (e) {} finally { $("empezar").disabled = false; }
 };
 
 $("deshacer").onclick = async () => {
   if (!historial.length) return;
+  if (automatico) return deshacerAuto();
   const gen = ++partida;
   const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;
   try {
@@ -660,8 +699,28 @@ $("deshacer").onclick = async () => {
     if (fen.split(" ")[1] !== yo) turnoMotor(); else $("estado").textContent = "Jugada deshecha. Tu turno.";
   } catch (e) {}
 };
+// motor contra motor: deshacer saca la última jugada y deja la partida en pausa
+async function deshacerAuto() {
+  const gen = ++partida; pausado = true; $("pausa").textContent = "Seguir";
+  try {
+    if (pensando) { cortarMotor(); await reconstruir(); }
+    await motor("deshacer"); historial.pop(); sanHist.pop();
+    if (gen !== partida) return;
+    ultima = historial[historial.length - 1] || null; finMostrado = false;
+    if (!(await actualizar())) $("estado").textContent = "Jugada deshecha. Pausado: tocá \"Seguir\" para que el motor siga jugando.";
+  } catch (e) {}
+}
+$("pausa").onclick = async () => {
+  if (!automatico || $("estado").classList.contains("fin")) return;
+  pausado = !pausado; $("pausa").textContent = pausado ? "Seguir" : "Pausar";
+  if (pausado) {
+    if (pensando) { ++partida; cortarMotor(); try { await reconstruir(); } catch (e) {} }
+    $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando.";
+  } else turnoMotor();
+};
 $("analizar").onclick = async () => {
   if (pensando || eligiendo || $("estado").classList.contains("fin")) return;
+  if (automatico && !pausado) { $("estado").textContent = "Para analizar, primero pausá la partida."; return; }
   const gen = partida; pensando = true; $("estado").textContent = "Analizando…";
   try {
     const r = await motor("pensar", 3000); const san = await motor("san", r.jugada);
@@ -681,7 +740,7 @@ $("finOtra").onclick = async () => {
   const c = ultimaConfig || { f: INICIAL, color: yo, ms: tiempoMs };
   const color = c.color === "r" ? (Math.random() < 0.5 ? "w" : "b") : c.color;
   await empezarPartida(c.f, color, c.ms);
-  if (fen.split(" ")[1] === yo && !$("estado").classList.contains("fin")) $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
+  if (!automatico && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin")) $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
 };
 const AVISO_GUARDAR = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
   lleno: "Ya tenés 5 partidas guardadas y no se pueden borrar, así que no entra otra.", no: "No se pudo guardar (el navegador no deja guardar datos)." };
@@ -725,11 +784,11 @@ function listarPartidas() {
   }
   $("listaPartidas").innerHTML = lista.map((p) => {
     const gana = p.resultado === "1-0" ? "w" : p.resultado === "0-1" ? "b" : null;
-    const [cl, letra, txt] = p.resultado === "*" ? ["s", "…", "Sin terminar"] : gana === null ? ["t", "½", "Tablas"] : gana === p.color ? ["g", "G", "Ganada"] : ["p", "P", "Perdida"];
+    const [cl, letra, txt] = p.resultado === "*" ? ["s", "…", "Sin terminar"] : gana === null ? ["t", "½", "Tablas"] : p.auto ? ["t", gana === "w" ? "B" : "N", gana === "w" ? "Ganaron blancas" : "Ganaron negras"] : gana === p.color ? ["g", "G", "Ganada"] : ["p", "P", "Perdida"];
     const movs = Math.ceil(p.jugadas.length / 2);
     const fecha = new Date(p.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
     return `<div class="partida" data-id="${esc(p.id)}"><div class="res ${cl}" title="${txt}">${letra}</div>
-      <div class="info"><b>${txt}</b> con ${p.color === "w" ? "blancas" : "negras"} vs MK Chess${p.version != null ? " v" + esc(p.version) : ""}<div>${fecha} · ${movs} jugada${movs === 1 ? "" : "s"}</div></div>
+      <div class="info"><b>${p.auto ? (gana === null ? txt : p.resultado === "*" ? txt : gana === "w" ? "Ganaron blancas" : "Ganaron negras") : txt}</b> ${p.auto ? "MK Chess contra sí mismo" : `con ${p.color === "w" ? "blancas" : "negras"} vs MK Chess`}${p.version != null ? " v" + esc(p.version) : ""}<div>${fecha} · ${movs} jugada${movs === 1 ? "" : "s"}</div></div>
       <div class="acc"><button type="button" data-a="rev">Revisar</button>${tabPartidas === "recientes" && !guardadas.has(p.id) ? `<button type="button" data-a="gua" title="Guardar">Guardar</button>` : ""}<button type="button" data-a="com" title="Compartir">Compartir</button></div></div>`;
   }).join("");
 }
@@ -810,6 +869,88 @@ async function cargarElo() {
 }
 
 
+// ---------------- Detalles de la posición: turno, enroques y captura al paso (para FEN y foto)
+// casillas: arreglo de 64 con "." o la pieza, empezando por a8 (como en la foto)
+function casillasDeFen(f) {
+  const filas = (f.trim().split(/\s+/)[0] || "").split("/");
+  if (filas.length !== 8) return null;
+  const cas = [];
+  for (const fila of filas) {
+    let n = 0;
+    for (const ch of fila) {
+      if (/[1-8]/.test(ch)) { for (let k = 0; k < +ch; k++) cas.push("."); n += +ch; }
+      else if (/[KQRBNPkqrbnp]/.test(ch)) { cas.push(ch); n++; }
+      else return null;
+    }
+    if (n !== 8) return null;
+  }
+  return cas;
+}
+function casillasPos() { return laPos === "foto" ? fotoCas : laPos === "fen" ? casillasDeFen($("fen").value) : null; }
+const idx = (sq) => (8 - +sq[1]) * 8 + "abcdefgh".indexOf(sq[0]);
+// enroques que tienen sentido: el rey y la torre en su casilla original
+function enroquesPosibles(cas) {
+  return { K: cas[60] === "K" && cas[63] === "R", Q: cas[60] === "K" && cas[56] === "R",
+           k: cas[4] === "k" && cas[7] === "r", q: cas[4] === "k" && cas[0] === "r" };
+}
+// casillas de captura al paso posibles: el rival pudo haber avanzado un peón dos casillas
+// y hay un peón propio al lado para comerlo
+function alPasoPosibles(cas, turno) {
+  const res = [];
+  for (let c = 0; c < 8; c++) {
+    const col = "abcdefgh"[c];
+    const [rPeon, rDest, rOrig, peonRival, peonMio] = turno === "w" ? [5, 6, 7, "p", "P"] : [4, 3, 2, "P", "p"];
+    if (cas[idx(col + rPeon)] !== peonRival || cas[idx(col + rDest)] !== "." || cas[idx(col + rOrig)] !== ".") continue;
+    const comen = [c - 1, c + 1].filter((x) => x >= 0 && x < 8 && cas[idx("abcdefgh"[x] + rPeon)] === peonMio).map((x) => "abcdefgh"[x] + rPeon);
+    if (comen.length) res.push({ sq: col + rDest, peon: col + rPeon, desde: col + rOrig, comen });
+  }
+  return res;
+}
+// pone las opciones según el tablero; "pref" trae lo que decía el FEN (si lo había)
+function detalles(pref) {
+  const cas = casillasPos();
+  $("posDetalles").hidden = !cas || laPos === "normal";
+  if (!cas) return;
+  if (pref && pref.turno) $("posTurno").value = pref.turno;
+  const turno = $("posTurno").value, posibles = enroquesPosibles(cas);
+  const faltan = [];
+  for (const e of ["K", "Q", "k", "q"]) {
+    const box = $("e" + e);
+    if (pref) box.checked = pref.enroques.includes(e);
+    else if (!box.dataset.tocado) box.checked = posibles[e];
+    if (!posibles[e]) { box.checked = false; faltan.push(e); }
+    box.disabled = !posibles[e]; $("l" + e).classList.toggle("no", !posibles[e]);
+  }
+  $("notaEnr").textContent = faltan.length === 4 ? "Ningún enroque es posible: los reyes o las torres no están en su casilla original."
+    : "Marcá solo los enroques que de verdad se pueden hacer: si el rey o esa torre ya se movieron antes en la partida, desmarcalo." +
+      (faltan.length ? " Los que aparecen apagados no son posibles porque el rey o la torre no están en su casilla original." : "");
+  const ap = alPasoPosibles(cas, turno), antes = pref ? pref.alPaso : $("posAlPaso").value;
+  const rival = turno === "w" ? "las negras" : "las blancas";
+  $("posAlPaso").innerHTML = `<option value="-">Ninguna</option>` + ap.map((a) =>
+    `<option value="${a.sq}">Sí, en ${a.sq} (${rival} jugaron ${a.desde}-${a.peon})</option>`).join("");
+  $("posAlPaso").value = ap.some((a) => a.sq === antes) ? antes : "-";
+  $("posAlPaso").disabled = !ap.length;
+  $("notaAlPaso").textContent = ap.length ? "Elegí \"Sí\" solo si la última jugada del rival fue justo ese avance de dos casillas. Puede comer " + ap.map((x) => `en ${x.sq} el peón de ${x.comen.join(" o ")}`).join("; ") + "."
+    : "En esta posición ningún peón puede comer al paso.";
+}
+// lee turno, enroques y al paso del FEN escrito
+function desdeFen() {
+  const p = $("fen").value.trim().split(/\s+/);
+  detalles(p.length >= 2 ? { turno: p[1] === "b" ? "b" : "w", enroques: p[2] || "-", alPaso: p[3] || "-" } : undefined);
+}
+function fenConDetalles() {
+  const cas = casillasPos();
+  let pos = casillasAFen(cas, "w").split(" ")[0];
+  const enr = ["K", "Q", "k", "q"].filter((e) => $("e" + e).checked && !$("e" + e).disabled).join("") || "-";
+  const ap = $("posAlPaso").disabled ? "-" : $("posAlPaso").value;
+  const p = laPos === "fen" ? $("fen").value.trim().split(/\s+/) : [];
+  const medio = /^\d+$/.test(p[4] || "") ? p[4] : "0", num = /^\d+$/.test(p[5] || "") ? p[5] : "1";
+  return `${pos} ${$("posTurno").value} ${enr} ${ap} ${medio} ${num}`;
+}
+$("fen").addEventListener("input", desdeFen);
+$("posTurno").addEventListener("change", () => detalles());
+["K", "Q", "k", "q"].forEach((e) => $("e" + e).addEventListener("change", () => ($("e" + e).dataset.tocado = "1")));
+
 // ---------------- Foto a FEN
 let fotoCas = null, fotoDudas = [], fotoPieza = "P";
 function dibujarEditor() {
@@ -818,7 +959,7 @@ function dibujarEditor() {
     const r = 7 - (i >> 3), f = i & 7, d = document.createElement("div");
     d.className = "c " + ((r + f) % 2 ? "l" : "d") + (fotoDudas.includes(i) ? " duda" : "");
     if (p !== ".") d.appendChild(imgPieza(p));
-    d.onclick = () => { fotoCas[i] = fotoCas[i] === fotoPieza ? "." : fotoPieza; fotoDudas = fotoDudas.filter((k) => k !== i); dibujarEditor(); };
+    d.onclick = () => { fotoCas[i] = fotoCas[i] === fotoPieza ? "." : fotoPieza; fotoDudas = fotoDudas.filter((k) => k !== i); dibujarEditor(); detalles(); };
     t.appendChild(d);
   });
 }
@@ -845,13 +986,14 @@ async function procesarFoto(archivo) {
   g.strokeStyle = "#4fa3ff"; g.lineWidth = 3; g.strokeRect(res.rect.x * k, res.rect.y * k, res.rect.lado * k, res.rect.lado * k);
   cv.style.display = "block";
   fotoCas = res.casillas; fotoDudas = res.dudosas; dibujarEditor(); $("editor").style.display = "block";
+  ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado); detalles();
   $("fotoEstado").textContent = `Tablero encontrado (recuadro azul) y piezas reconocidas en ${Math.round(performance.now() - t0)} ms.` +
     (res.girado ? " La foto estaba desde el lado de las negras: la giré." : "") +
     (res.dudosas.length ? ` ${res.dudosas.length} casilla(s) con dudas.` : "");
 }
 $("fotoArchivo").onchange = (e) => procesarFoto(e.target.files[0]);
 document.addEventListener("paste", (e) => { const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/")); if (it) { abrirNueva("foto"); procesarFoto(it.getAsFile()); } });
-$("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i) => 63 - i); dibujarEditor(); };
+$("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i) => 63 - i); dibujarEditor(); detalles(); };
 (async () => {
   girado = false; partidaId = nuevaId(); partidaFecha = new Date().toISOString();
   await actualizar();
