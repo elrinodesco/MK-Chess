@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -14,19 +15,10 @@
 #include <vector>
 #include "eval.h"
 #include "search.h"
+#include "juego.h"
 
 namespace Learn {
 
-using WeightSet = std::vector<int>;
-
-static WeightSet current_weights() {
-    WeightSet w(Eval::NUM_PARAMS * 2);
-    for (int i = 0; i < Eval::NUM_PARAMS; i++) w[2 * i] = Eval::W[i][0], w[2 * i + 1] = Eval::W[i][1];
-    return w;
-}
-static void apply_weights(const WeightSet& w) {
-    for (int i = 0; i < Eval::NUM_PARAMS; i++) Eval::W[i][0] = w[2 * i], Eval::W[i][1] = w[2 * i + 1];
-}
 static WeightSet load_weights(const std::string& path) {
     Eval::init_defaults();
     if (path != "-" && !Eval::load(path)) fprintf(stderr, "aviso: no pude leer %s, uso pesos por defecto\n", path.c_str());
@@ -35,82 +27,6 @@ static WeightSet load_weights(const std::string& path) {
 
 static double seconds_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-}
-
-static uint64_t rng_next(uint64_t& s) {
-    s ^= s << 13;
-    s ^= s >> 7;
-    s ^= s << 17;
-    return s;
-}
-
-// Apertura aleatoria: la variedad evita que el motor juegue siempre la misma partida
-static std::vector<Move> random_opening(uint64_t& rng, int plies) {
-    while (true) {
-        Position pos;
-        std::vector<Move> moves;
-        bool ok = true;
-        for (int i = 0; i < plies; i++) {
-            MoveList list;
-            pos.legal_moves(list);
-            if (list.size == 0) { ok = false; break; }
-            Move m = list.moves[rng_next(rng) % list.size];
-            moves.push_back(m);
-            pos.do_move(m);
-        }
-        if (!ok) continue;
-        MoveList list;
-        pos.legal_moves(list);
-        if (list.size == 0) continue;
-        // descartar aperturas ya muy desequilibradas
-        Search::clear();
-        SearchLimits lim;
-        lim.nodes = 3000;
-        SearchResult r = Search::think(pos, lim, false);
-        if (std::abs(r.score) > 150) continue;
-        return moves;
-    }
-}
-
-struct Sample {
-    std::string fen;
-    int score_white;
-};
-
-// Juega una partida. Devuelve 1 (ganan blancas), 0 (tablas) o -1 (ganan negras).
-static int play_game(const std::vector<Move>& opening, uint64_t nodes, const WeightSet* white,
-                     const WeightSet* black, std::vector<Sample>* samples) {
-    Position pos;
-    for (Move m : opening) pos.do_move(m);
-    int win_streak = 0, draw_streak = 0;
-    for (int ply = 0; ply < 400; ply++) {
-        MoveList list;
-        pos.legal_moves(list);
-        if (list.size == 0) return pos.in_check() ? (pos.side == WHITE ? -1 : 1) : 0;
-        if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(0)) return 0;
-
-        const WeightSet* w = pos.side == WHITE ? white : black;
-        if (w) apply_weights(*w);
-        Search::clear();
-        SearchLimits lim;
-        lim.nodes = nodes;
-        SearchResult r = Search::think(pos, lim, false);
-        int sw = pos.side == WHITE ? r.score : -r.score;
-
-        if (samples && !pos.in_check() && !is_capture(r.best) && !is_promo(r.best) && std::abs(r.score) < MATE_BOUND)
-            samples->push_back({pos.fen(), sw});
-
-        // adjudicacion para no perder tiempo en partidas decididas
-        if (std::abs(sw) >= 1000) {
-            if (++win_streak >= 6) return sw > 0 ? 1 : -1;
-        } else win_streak = 0;
-        if (ply >= 60 && std::abs(sw) <= 8) {
-            if (++draw_streak >= 12) return 0;
-        } else draw_streak = 0;
-
-        pos.do_move(r.best);
-    }
-    return 0;
 }
 
 int selfplay(int argc, char** argv) {
@@ -331,6 +247,77 @@ int match(int argc, char** argv) {
     double err = (elo_from_score(std::min(s + 1.96 * se, 0.999)) - elo_from_score(std::max(s - 1.96 * se, 0.001))) / 2;
     printf("RESULTADO partidas=%d ganadas=%d tablas=%d perdidas=%d elo=%.1f error=%.1f llr=%.2f decision=%s\n", N, W, D, L,
            elo, err, llr, decision);
+    return 0;
+}
+
+
+// ---------------------------------------------------------------- voluntarios
+//   mkchess voluntario <pesos|-> <semilla> <nodos>      juega una partida de voluntario (para pruebas)
+int voluntario(int argc, char** argv) {
+    if (argc < 5) { fprintf(stderr, "uso: voluntario <pesos|-> <semilla> <nodos>\n"); return 1; }
+    load_weights(argv[2]);
+    Search::set_hash(4);
+    fputs(partida_voluntario(strtoull(argv[3], nullptr, 10), strtoull(argv[4], nullptr, 10)).c_str(), stdout);
+    return 0;
+}
+
+//   mkchess verificar <pesos|-> <nodos> <version> <entrada> <salida> <chequeos_por_lote>
+// Lee los lotes de los voluntarios ("#LOTE id version" + partidas "#P semilla resultado" + posiciones).
+// De cada lote vuelve a jugar algunas partidas al azar con los mismos pesos: si alguna no coincide
+// exactamente con lo enviado, se descarta el lote entero. Solo se aceptan lotes de la version actual.
+int verificar(int argc, char** argv) {
+    if (argc < 8) { fprintf(stderr, "uso: verificar <pesos|-> <nodos> <version> <entrada> <salida> <chequeos>\n"); return 1; }
+    load_weights(argv[2]);
+    Search::set_hash(4);
+    uint64_t nodes = strtoull(argv[3], nullptr, 10);
+    std::string version = argv[4];
+    std::ifstream in(argv[5]);
+    std::ofstream out(argv[6]);
+    int checks = atoi(argv[7]);
+    struct Juego { uint64_t seed; std::string res, texto; int lineas; bool ok; };
+    struct Lote { std::string id, version; std::vector<Juego> juegos; };
+    std::vector<Lote> lotes;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("#LOTE ", 0) == 0) {
+            std::istringstream ss(line.substr(6));
+            Lote l; ss >> l.id >> l.version; lotes.push_back(l);
+        } else if (line.rfind("#P ", 0) == 0 && !lotes.empty()) {
+            std::istringstream ss(line.substr(3));
+            Juego j{}; ss >> j.seed >> j.res; j.texto = line + "\n"; j.ok = (j.res == "1.0" || j.res == "0.5" || j.res == "0.0");
+            lotes.back().juegos.push_back(j);
+        } else if (!lotes.empty() && !lotes.back().juegos.empty()) {
+            Juego& j = lotes.back().juegos.back();
+            j.texto += line + "\n"; j.lineas++;
+            // cada posicion debe tener el formato fen;puntos;resultado y el resultado de su partida
+            size_t p1 = line.find(';'), p2 = line.rfind(';');
+            Position p;
+            if (p1 == std::string::npos || p2 == p1 || line.substr(p2 + 1) != j.res || !p.set_fen(line.substr(0, p1))) j.ok = false;
+        }
+    }
+    std::vector<uint64_t> vistas;
+    uint64_t rng = 0x1234567ULL ^ uint64_t(time(nullptr));
+    int aceptados = 0, rechazados = 0, viejos = 0, partidas = 0, posiciones = 0, chequeadas = 0;
+    for (auto& l : lotes) {
+        if (l.version != version) { viejos++; continue; }
+        bool ok = !l.juegos.empty();
+        for (auto& j : l.juegos) ok = ok && j.ok;
+        for (int c = 0; ok && c < checks && c < int(l.juegos.size()); c++) {
+            const Juego& j = l.juegos[rng_next(rng) % l.juegos.size()];
+            chequeadas++;
+            if (partida_voluntario(j.seed, nodes) != j.texto) ok = false;
+        }
+        if (!ok) { rechazados++; fprintf(stderr, "lote %s rechazado\n", l.id.c_str()); continue; }
+        aceptados++;
+        for (auto& j : l.juegos) {
+            if (std::find(vistas.begin(), vistas.end(), j.seed) != vistas.end()) continue;  // partida repetida
+            vistas.push_back(j.seed);
+            partidas++; posiciones += j.lineas;
+            out << j.texto.substr(j.texto.find('\n') + 1);
+        }
+    }
+    printf("VOLUNTARIOS lotes=%zu aceptados=%d rechazados=%d version_vieja=%d partidas=%d posiciones=%d chequeadas=%d\n",
+           lotes.size(), aceptados, rechazados, viejos, partidas, posiciones, chequeadas);
     return 0;
 }
 

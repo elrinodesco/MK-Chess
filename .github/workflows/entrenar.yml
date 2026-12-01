@@ -61,21 +61,21 @@ jobs:
         with: { pattern: "selfplay-*", path: datos }
       - uses: actions/download-artifact@v4
         with: { name: motor }
-      - name: Sumar las partidas de los voluntarios (si hay servidor configurado)
-        if: ${{ vars.SERVIDOR_URL != '' }}
-        env:
-          SERVIDOR_URL: ${{ vars.SERVIDOR_URL }}
-          CLAVE_LOTE: ${{ secrets.CLAVE_LOTE }}
+      - name: Sumar las partidas de los voluntarios (verificadas)
         run: |
-          mkdir -p datos/voluntarios vol
-          if curl -sf --max-time 600 "$SERVIDOR_URL/lote?clave=$CLAVE_LOTE" -o vol/lote.gz; then
-            gunzip -c vol/lote.gz > datos/voluntarios/lote.txt
-            p=$(grep -o '^#PARTIDAS [0-9]*' datos/voluntarios/lote.txt | awk '{s+=$2} END {print s+0}')
-            n=$(grep -vc '^#' datos/voluntarios/lote.txt || true)
-            echo "SELFPLAY partidas=$p posiciones=$n origen=voluntarios" | tee vol/voluntarios.log
-          else
-            echo "No se pudo contactar al servidor de voluntarios; sigo sin esos datos."
+          chmod +x mkchess
+          mkdir -p vol datos/voluntarios
+          URL=$(python3 -c "import json;print(json.load(open('site/voluntarios.json')).get('servidor',''))")
+          DESDE=$(python3 -c "import json;print(json.load(open('data/voluntarios.json')).get('ultimo_lote',0))" 2>/dev/null || echo 0)
+          VERSION=$(python3 -c "import json;print(json.load(open('data/elo.json'))['versiones'][-1]['version'])")
+          if [ -z "$URL" ]; then echo "Sin receptor de voluntarios configurado."; exit 0; fi
+          if ! curl -sf --max-time 300 "$URL/lotes?desde=$DESDE" -o vol/lotes.txt; then
+            echo "No se pudo contactar al receptor de voluntarios; sigo sin esos datos."; exit 0
           fi
+          # se vuelven a jugar 2 partidas al azar de cada lote: si alguna no coincide, el lote se descarta
+          ./mkchess verificar weights.txt $NODOS $VERSION vol/lotes.txt datos/voluntarios/lote.txt 2 | tee vol/voluntarios.log
+          grep -o '^#LOTE [0-9]*' vol/lotes.txt | tail -1 | awk '{print $2}' > vol/ultimo.txt
+          [ -s vol/ultimo.txt ] || echo "$DESDE" > vol/ultimo.txt
       - name: Ajustar pesos con las partidas nuevas
         run: |
           chmod +x mkchess
@@ -83,7 +83,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: candidato, path: candidato.txt, retention-days: 1 }
       - uses: actions/upload-artifact@v4
-        with: { name: selfplay-voluntarios, path: vol/voluntarios.log, retention-days: 1, if-no-files-found: ignore }
+        with:
+          name: selfplay-voluntarios
+          path: |
+            vol/voluntarios.log
+            vol/ultimo.txt
+          retention-days: 1
+          if-no-files-found: ignore
 
   match:
     needs: ajustar
@@ -127,6 +133,10 @@ jobs:
           mkdir -p dec med
           mv m/match-1 m/match-2 dec/ ; mv m/match-3 m/match-4 med/
           python3 scripts/ronda.py sp dec med candidato.txt
+          # recordar hasta qué lote de voluntarios ya se usó
+          if [ -s sp/selfplay-voluntarios/ultimo.txt ]; then
+            echo "{\"ultimo_lote\": $(cat sp/selfplay-voluntarios/ultimo.txt)}" > data/voluntarios.json
+          fi
       - name: Guardar en el repositorio
         run: |
           git config user.name "mk-chess-bot"

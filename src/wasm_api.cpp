@@ -4,6 +4,7 @@
 #include <string>
 #include "eval.h"
 #include "search.h"
+#include "juego.h"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(name)))
 
@@ -90,6 +91,12 @@ EXPORT("think") const char* think(int ms, int depth) {
 }
 EXPORT("last_score") int get_last_score() { return last_score; }
 EXPORT("last_depth") int get_last_depth() { return last_depth; }
+// Partida de entrenamiento para el modo voluntario (semilla de 64 bits en dos mitades)
+EXPORT("volunteer_game") const char* volunteer_game(unsigned hi, unsigned lo, int nodes) {
+    static bool listo = false;
+    if (!listo) { Search::set_hash(4); listo = true; }  // mismo tamano que el entrenamiento: misma partida
+    return ret(Learn::partida_voluntario((uint64_t(hi) << 32) | lo, uint64_t(nodes)));
+}
 EXPORT("evaluate") int evaluate() { return Eval::evaluate(pos); }
 
 // La libreria estandar de WASI viene sin soporte de excepciones: si algo

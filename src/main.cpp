@@ -13,6 +13,8 @@ namespace Learn {
 int selfplay(int argc, char** argv);
 int tune(int argc, char** argv);
 int match(int argc, char** argv);
+int voluntario(int argc, char** argv);
+int verificar(int argc, char** argv);
 }
 
 static const char* BENCH_FENS[] = {
@@ -111,6 +113,8 @@ int main(int argc, char** argv) {
         if (mode == "selfplay") return Learn::selfplay(argc, argv);
         if (mode == "tune") return Learn::tune(argc, argv);
         if (mode == "match") return Learn::match(argc, argv);
+        if (mode == "voluntario") return Learn::voluntario(argc, argv);
+        if (mode == "verificar") return Learn::verificar(argc, argv);
         if (mode == "pesos" && argc > 2) return Eval::save(argv[2]) ? 0 : 1;  // exporta los pesos por defecto
     }
     // si existe weights.txt junto al ejecutable/directorio actual, se usa
