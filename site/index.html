@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff;
-    --light: #e9d9b8; --dark: #a8825a; --sel: #f5d14f; --last: rgba(120, 200, 255, .45); --dot: rgba(0,0,0,.28);
+    --light: #ebecd0; --dark: #739552; --sel: #f5f682; --last: rgba(255, 255, 51, .5); --dot: rgba(0,0,0,.28);
     --good: #4cc38a; --bad: #e5675d; --border: #2a313c;
   }
   * { box-sizing: border-box; }
@@ -27,10 +27,10 @@
   .c.jaque::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,40,40,.85), transparent 70%); }
   .c.dest::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: var(--dot); }
   .c.dest.ocup::after { width: 88%; height: 88%; background: transparent; border: 4px solid var(--dot); }
-  .p { position: relative; z-index: 1; }
-  .p.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 2px #000; }
-  .p.b { color: #111; text-shadow: 0 0 1px #fff8; }
-  .coord { position: absolute; font-size: 10px; color: #0008; z-index: 1; }
+  .p { position: relative; z-index: 1; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; }
+  .coord { position: absolute; font-size: 11px; font-weight: 700; z-index: 2; }
+  .c.l .coord { color: var(--dark); } .c.d .coord { color: var(--light); }
+  #paleta .p { width: 34px; height: 34px; }
   .coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
   .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
   button, select, input { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 7px; padding: 7px 11px; }
@@ -111,6 +111,11 @@
       </div>
     </section>
     <section class="panel">
+      <h2>Ahora mismo</h2>
+      <p id="vivo" style="margin:0">Consultando…</p>
+      <p class="nota">El ELO cambia cuando termina una medición: no hay un número nuevo real a cada segundo. Esta página revisa los datos cada 30 segundos y el estado del entrenamiento cada 2 minutos.</p>
+    </section>
+    <section class="panel">
       <h2>ELO estimado contra Stockfish</h2>
       <div class="stats" style="grid-template-columns: 1fr 1fr">
         <div class="stat"><div class="v" id="xElo">–</div><div class="k">ELO estimado (escala CCRL)</div></div>
@@ -137,7 +142,13 @@
 </main>
 <script src="foto.js"></script>
 <script>
-const PIEZAS = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+// Piezas "cburnett" de Colin M.L. Burnett (licencia GPLv2+), ver site/piezas/LEEME.md
+function imgPieza(p) {
+  const im = document.createElement("img");
+  im.className = "p"; im.alt = p; im.draggable = false;
+  im.src = `piezas/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
+  return im;
+}
 const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
 const REPO_RAW_EXT = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo_externo.json";
 const worker = new Worker("worker.js");
@@ -168,7 +179,7 @@ function dibujar(jaque) {
     const p = tablero[sq];
     if (jaque && p === (turno === "w" ? "K" : "k")) d.classList.add("jaque");
     if (destinos.includes(sq)) { d.classList.add("dest"); if (p) d.classList.add("ocup"); }
-    if (p) { const s = document.createElement("span"); s.className = "p " + (p === p.toUpperCase() ? "w" : "b"); s.textContent = PIEZAS[p.toUpperCase()]; d.appendChild(s); }
+    if (p) d.appendChild(imgPieza(p));
     if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
     if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
     d.onclick = () => clic(sq, tablero, turno);
@@ -248,6 +259,25 @@ function graficar(vers) {
   svg.innerHTML = s;
 }
 
+const FASES = { compilar: "preparando el motor", selfplay: "jugando partidas contra sí mismo", ajustar: "aprendiendo de las partidas", match: "probando la versión nueva contra la actual", publicar: "registrando el resultado" };
+async function estadoVivo() {
+  try {
+    const api = "https://api.github.com/repos/elrinodesco/MK-Chess/actions";
+    const runs = await (await fetch(`${api}/workflows/entrenar.yml/runs?per_page=1`)).json();
+    const run = runs.workflow_runs && runs.workflow_runs[0];
+    if (!run) { $("vivo").textContent = "El entrenamiento todavía no arrancó."; return; }
+    const hace = Math.round((Date.now() - new Date(run.run_started_at || run.created_at)) / 60000);
+    if (run.status !== "in_progress" && run.status !== "queued") {
+      $("vivo").textContent = `Última ronda terminada (${run.conclusion === "success" ? "bien" : "con error"}). La siguiente arranca enseguida.`; return;
+    }
+    const jobs = await (await fetch(`${api}/runs/${run.id}/jobs?per_page=50`)).json();
+    const activos = (jobs.jobs || []).filter((j) => j.status === "in_progress").map((j) => j.name.split(" ")[0]);
+    const fase = Object.keys(FASES).find((f) => activos.includes(f));
+    const maquinas = activos.length;
+    $("vivo").innerHTML = `<b>Ronda de entrenamiento en curso</b> (empezó hace ${hace} min): ${fase ? FASES[fase] : "esperando máquinas libres"}` + (maquinas > 1 ? ` en ${maquinas} máquinas a la vez.` : ".");
+  } catch (e) { $("vivo").textContent = "No pude consultar el estado del entrenamiento."; }
+}
+
 async function cargarEloExterno() {
   let d = null;
   for (const url of [REPO_RAW_EXT + "?t=" + Date.now(), "elo_externo.json?t=" + Date.now()]) {
@@ -286,7 +316,7 @@ function dibujarEditor() {
   fotoCas.forEach((p, i) => {
     const r = 7 - (i >> 3), f = i & 7, d = document.createElement("div");
     d.className = "c " + ((r + f) % 2 ? "l" : "d") + (fotoDudas.includes(i) ? " duda" : "");
-    if (p !== ".") { const s = document.createElement("span"); s.className = "p " + (p === p.toUpperCase() ? "w" : "b"); s.textContent = PIEZAS[p.toUpperCase()]; d.appendChild(s); }
+    if (p !== ".") d.appendChild(imgPieza(p));
     d.onclick = () => { fotoCas[i] = fotoCas[i] === fotoPieza ? "." : fotoPieza; fotoDudas = fotoDudas.filter((k) => k !== i); dibujarEditor(); };
     t.appendChild(d);
   });
@@ -295,7 +325,7 @@ function dibujarEditor() {
   const pal = $("paleta");
   [".", "K", "Q", "R", "B", "N", "P", "k", "q", "r", "b", "n", "p"].forEach((p) => {
     const b = document.createElement("button"); b.title = p === "." ? "Borrar" : p;
-    b.innerHTML = p === "." ? "✕" : `<span class="p ${p === p.toUpperCase() ? "w" : "b"}">${PIEZAS[p.toUpperCase()]}</span>`;
+    if (p === ".") b.textContent = "✕"; else b.appendChild(imgPieza(p));
     b.onclick = () => { fotoPieza = p; [...pal.children].forEach((x) => x.classList.remove("on")); b.classList.add("on"); };
     if (p === "P") b.classList.add("on");
     pal.appendChild(b);
@@ -334,7 +364,8 @@ $("fotoUsar").onclick = async () => {
   girado = false;
   await actualizar();
   $("estado").textContent = "Tu turno. Jugás con blancas.";
-  cargarElo(); setInterval(cargarElo, 60000);
+  cargarElo(); setInterval(cargarElo, 30000);
+  estadoVivo(); setInterval(estadoVivo, 120000);
 })();
 </script>
 </body>
