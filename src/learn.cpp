@@ -321,4 +321,19 @@ int verificar(int argc, char** argv) {
     return 0;
 }
 
+
+//   mkchess aperturas <cantidad> <semilla>   posiciones de apertura variadas y parejas (para el banco de pruebas)
+int aperturas(int argc, char** argv) {
+    if (argc < 4) { fprintf(stderr, "uso: aperturas <cantidad> <semilla>\n"); return 1; }
+    int n = atoi(argv[2]);
+    uint64_t rng = strtoull(argv[3], nullptr, 10) * 0x9E3779B97F4A7C15ULL + 1;
+    Search::set_hash(4);
+    for (int i = 0; i < n; i++) {
+        std::vector<Move> op = random_opening(rng, 6 + int(rng_next(rng) % 5));
+        Position pos;
+        for (Move m : op) pos.do_move(m);
+        printf("%s\n", pos.fen().c_str());
+    }
+    return 0;
+}
 }  // namespace Learn
