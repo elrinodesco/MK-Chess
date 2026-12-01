@@ -420,3 +420,47 @@ U64 perft(Position& pos, int depth) {
     }
     return n;
 }
+
+std::string Position::san(Move m) {
+    int from = move_from(m), to = move_to(m), flag = move_flag(m);
+    std::string s;
+    if (flag == KING_CASTLE) s = "O-O";
+    else if (flag == QUEEN_CASTLE) s = "O-O-O";
+    else {
+        int pt = ptype(board[from]);
+        if (pt == PAWN) {
+            if (is_capture(m)) { s += char('a' + file_of(from)); s += 'x'; }
+            s += sq_name(to);
+            if (is_promo(m)) { s += '='; s += "NBRQ"[promo_type(m) - KNIGHT]; }
+        } else {
+            s += "PNBRQK"[pt];
+            // desambiguacion: otra pieza igual que tambien puede ir a la misma casilla
+            MoveList list;
+            legal_moves(list);
+            bool otra = false, misma_col = false, misma_fila = false;
+            for (int i = 0; i < list.size; i++) {
+                Move o = list.moves[i];
+                int of = move_from(o);
+                if (o == m || move_to(o) != to || of == from || board[of] != board[from]) continue;
+                otra = true;
+                if (file_of(of) == file_of(from)) misma_col = true;
+                if (rank_of(of) == rank_of(from)) misma_fila = true;
+            }
+            if (otra) {
+                if (!misma_col) s += char('a' + file_of(from));
+                else if (!misma_fila) s += char('1' + rank_of(from));
+                else s += sq_name(from);
+            }
+            if (is_capture(m)) s += 'x';
+            s += sq_name(to);
+        }
+    }
+    do_move(m);
+    if (in_check()) {
+        MoveList list;
+        legal_moves(list);
+        s += list.size == 0 ? '#' : '+';
+    }
+    undo_move();
+    return s;
+}

@@ -20,6 +20,6 @@ wasm: site/mkchess.wasm
 
 site/mkchess.wasm: $(WASM_SRC) src/*.h
 	clang++ --target=wasm32-wasi -O3 -std=c++17 -fno-exceptions -DNDEBUG -mexec-model=reactor \
-		-Wl,--strip-all -o $@ $(WASM_SRC) -lc++abi
+		-Wl,--strip-all -Wl,-z,stack-size=16777216 -o $@ $(WASM_SRC) -lc++abi
 
 .PHONY: wasm
