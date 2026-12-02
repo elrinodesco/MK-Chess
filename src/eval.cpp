@@ -185,10 +185,11 @@ static int game_phase(const Position& pos) {
 
 int evaluate(const Position& pos) {
     if (NNUE::enabled) {
-        if (pos.acc_ready) return NNUE::evaluate(pos.acc(), pos.side);
+        int piezas = popcount(pos.all());
+        if (pos.acc_ready) return NNUE::evaluate(pos.acc(), pos.side, piezas);
         NNUE::Acc a;
         NNUE::refresh(pos.board, a);
-        return NNUE::evaluate(a, pos.side);
+        return NNUE::evaluate(a, pos.side, piezas);
     }
     ScoreAcc acc;
     eval_side(pos, WHITE, acc);

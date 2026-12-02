@@ -1,0 +1,3 @@
+opciones=--cubos
+minutos=120
+datos=datos_*.bin.gz
