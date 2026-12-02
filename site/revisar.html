@@ -119,6 +119,10 @@
       <button id="bPng">Descargar imagen (PNG)</button>
       <button id="bPegar">Pegar una partida (PGN)</button>
     </div>
+    <div class="fila">
+      <button id="bJugarAca">Jugar desde esta posición</button>
+      <button id="bSimularAca">Simular desde acá (quién gana)</button>
+    </div>
     <div id="aviso"></div>
     <p class="nota">La calidad de cada jugada la decide MK Chess analizando cada posición unos segundos: compara la evaluación de la mejor jugada con la de la jugada hecha. Es la opinión de este motor, no de Stockfish ni de chess.com.</p>
   </section>
@@ -350,6 +354,10 @@ function grafico() {
 $("grafico").addEventListener("click", (e) => { const r = $("grafico").getBoundingClientRect(); pausar(); ir(Math.round(((e.clientX - r.left) / r.width) * A.jugadas.length)); });
 
 // ---------- controles (como chess.com)
+// la posición que se está viendo se abre en la página de jugar
+function abrirPosicion(modo) { if (A && A.fens[ply]) location.href = "./?modo=" + modo + "&fen=" + encodeURIComponent(A.fens[ply]); }
+$("bJugarAca").onclick = () => abrirPosicion("jugar");
+$("bSimularAca").onclick = () => abrirPosicion("simular");
 function ir(k) { ply = Math.max(0, Math.min(A.jugadas.length, k)); dibujar(); }
 function pausar() { if (reproduciendo) { clearInterval(reproduciendo); reproduciendo = null; } $("bPlay").textContent = "▶"; $("bPlay").setAttribute("aria-label", "Reproducir"); }
 function reproducir() {
