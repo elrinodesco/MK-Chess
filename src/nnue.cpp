@@ -21,18 +21,23 @@ void usar(const Net* n) { cur = n ? n : &red_principal; }
 const Net* principal() { return &red_principal; }
 
 // Formato del archivo: "MKNN" + version(4) + H(4) + W1 + B1 + W2 + B2 (little endian)
+// version 1: una salida (W2 = 2xH, B2 = 1). version 3: NB salidas (W2 = NB x 2 x H, B2 = NB),
+// se usa la salida según cuántas piezas hay en el tablero.
 bool leer_red(const unsigned char* d, size_t n, Net& net) {
-    size_t need = 12 + sizeof(net.w1) + sizeof(net.b1) + sizeof(net.w2) + sizeof(net.b2);
-    if (n < need || std::memcmp(d, "MKNN", 4) != 0) return false;
+    if (n < 12 || std::memcmp(d, "MKNN", 4) != 0) return false;
     uint32_t ver, h;
     std::memcpy(&ver, d + 4, 4);
     std::memcpy(&h, d + 8, 4);
-    if (ver != 1 || h != H) return false;
+    if ((ver != 1 && ver != 3) || h != H) return false;
+    int nb = ver == 3 ? NB : 1;
+    size_t need = 12 + sizeof(net.w1) + sizeof(net.b1) + nb * sizeof(net.w2[0]) + nb * sizeof(int32_t);
+    if (n < need) return false;
     const unsigned char* p = d + 12;
     std::memcpy(net.w1, p, sizeof(net.w1)); p += sizeof(net.w1);
     std::memcpy(net.b1, p, sizeof(net.b1)); p += sizeof(net.b1);
-    std::memcpy(net.w2, p, sizeof(net.w2)); p += sizeof(net.w2);
-    std::memcpy(&net.b2, p, sizeof(net.b2));
+    std::memcpy(net.w2, p, nb * sizeof(net.w2[0])); p += nb * sizeof(net.w2[0]);
+    std::memcpy(net.b2, p, nb * sizeof(int32_t));
+    net.nb = nb;
     return true;
 }
 
@@ -89,8 +94,10 @@ static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
     return s;
 }
 
-int evaluate(const Acc& a, int stm) {
-    int32_t s = crelu_dot(a.v[stm], W2[0]) + crelu_dot(a.v[stm ^ 1], W2[1]) + B2;
+int evaluate(const Acc& a, int stm, int piezas) {
+    int b = 0;
+    if (cur->nb == NB) { b = (piezas - 2) / 4; b = b < 0 ? 0 : b >= NB ? NB - 1 : b; }
+    int32_t s = crelu_dot(a.v[stm], W2[b][0]) + crelu_dot(a.v[stm ^ 1], W2[b][1]) + B2[b];
     return int((int64_t)s * SCALE / (QA * QB));
 }
 
