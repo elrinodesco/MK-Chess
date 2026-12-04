@@ -15,6 +15,7 @@ constexpr int H = 256;
 constexpr int QA = 255;    // escala de la capa oculta
 constexpr int QB = 64;     // escala de la salida
 constexpr int SCALE = 400; // salida de la red -> centipeones
+constexpr int NB = 8;      // salidas separadas según cuántas piezas quedan (formato 3)
 
 struct alignas(64) Acc {
     int16_t v[2][H];
@@ -23,8 +24,9 @@ struct alignas(64) Acc {
 struct alignas(64) Net {
     int16_t w1[IN][H];
     int16_t b1[H];
-    int16_t w2[2][H];
-    int32_t b2;
+    int16_t w2[NB][2][H];
+    int32_t b2[NB];
+    int nb;   // 1 = una sola salida (formato 1), NB = una salida por cantidad de piezas (formato 3)
 };
 
 extern bool enabled;
@@ -44,6 +46,6 @@ inline int feature(int persp, int piece, int sq) {
 void refresh(const int board[64], Acc& a);
 void add(Acc& a, int piece, int sq);
 void sub(Acc& a, int piece, int sq);
-int evaluate(const Acc& a, int stm);
+int evaluate(const Acc& a, int stm, int piezas);
 
 }  // namespace NNUE

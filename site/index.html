@@ -138,8 +138,6 @@
 <header>
   <h1>MK Chess</h1>
   <span>Motor de ajedrez propio que aprende jugando contra sí mismo</span>
-  <a href="revisar.html?pegar" style="margin-left:auto;color:var(--accent);font-size:14px;font-weight:600">Revisar una partida (PGN)</a>
-  <a href="ayudar.html" style="color:var(--accent);font-size:14px;font-weight:600">Ayudar a entrenar</a>
 </header>
 <main>
   <section class="panel">
@@ -157,6 +155,10 @@
       <button id="analizar">¿Qué jugaría el motor acá?</button>
     </div>
     <div id="jugadas" aria-label="Jugadas"></div>
+    <div class="fila">
+      <button type="button" onclick="location.href='revisar.html?pegar'">Cargar una partida (PGN)</button>
+      <button type="button" onclick="location.href='ayudar.html'">Ayudar a entrenar</button>
+    </div>
   </section>
 
   <div class="derecha">
@@ -214,9 +216,9 @@
     <button type="button" data-v="r"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Al azar</button>
     <button type="button" data-v="w" class="on"><img src="piezas/wK.svg" alt="">Blancas</button>
     <button type="button" data-v="b"><img src="piezas/bK.svg" alt="">Negras</button>
-    <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Motor contra motor</button>
+    <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Simular sola</button>
   </div>
-  <p class="nota" id="notaAuto" hidden>El motor juega con los dos colores solo. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
+  <p class="nota" id="notaAuto" hidden>El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
   <div class="etq">Tiempo que piensa el motor por jugada</div>
   <select id="tiempo" aria-label="Tiempo del motor" style="width:100%">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>
@@ -998,6 +1000,14 @@ $("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i
   girado = false; partidaId = nuevaId(); partidaFecha = new Date().toISOString();
   await actualizar();
   $("estado").textContent = "Tu turno. Jugás con blancas. Para elegir color o empezar desde otra posición, tocá \"Nueva partida\".";
+  const q = new URLSearchParams(location.search);
+  if (q.get("fen")) {
+    $("fen").value = q.get("fen");
+    abrirNueva("fen");
+    const modo = q.get("modo") === "simular" ? "m" : (q.get("fen").split(" ")[1] === "b" ? "b" : "w");
+    $("segColor").querySelector(`button[data-v="${modo}"]`).click();
+    history.replaceState(null, "", location.pathname);
+  }
   cargarElo(); setInterval(cargarElo, 30000);
   estadoVivo(); setInterval(estadoVivo, 120000);
 })();
