@@ -1,8 +1,8 @@
 {
  "nota": "ELO interno: se mide jugando cada versión nueva contra la anterior, partiendo de la versión 0 = 1000. No es comparable con el ELO FIDE ni con listas de otros motores.",
- "ultima_actualizacion": "2026-12-04T22:25:33Z",
- "partidas_selfplay_total": 25476969,
- "posiciones_total": 289952798,
+ "ultima_actualizacion": "2026-12-04T23:44:36Z",
+ "partidas_selfplay_total": 25830404,
+ "posiciones_total": 293659469,
  "versiones": [
   {
    "version": 0,
@@ -928,6 +928,17 @@
    "elo": -9.0,
    "error": 4.3,
    "elo_decision": -5.4,
+   "aceptada": false
+  },
+  {
+   "fecha": "2026-12-04T23:44:36Z",
+   "partidas_selfplay": 353435,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "partidas": 30780,
+   "elo": -16.2,
+   "error": 4.9,
+   "elo_decision": -22.0,
    "aceptada": false
   }
  ],
