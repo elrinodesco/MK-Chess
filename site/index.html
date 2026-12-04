@@ -234,7 +234,7 @@
   <div id="posFoto" hidden>
     <label class="drop" for="fotoArchivo" style="display:block;margin-top:10px">Elegí una foto o captura del tablero (también podés pegarla con Ctrl+V)</label>
     <input type="file" id="fotoArchivo" accept="image/*" hidden>
-    <canvas id="fotoCanvas" style="width:100%;display:none;border-radius:6px;margin-top:10px"></canvas>
+    <canvas id="fotoCanvas" style="width:100%;max-width:360px;margin-left:auto;margin-right:auto;display:none;border-radius:6px;margin-top:10px"></canvas>
     <p class="nota" id="fotoEstado"></p>
     <div id="editor">
       <div id="editorTablero"></div>
@@ -973,25 +973,73 @@ function dibujarEditor() {
     pal.appendChild(b);
   });
 })();
-async function procesarFoto(archivo) {
-  if (!archivo || !archivo.type.startsWith("image/")) return;
-  $("fotoEstado").textContent = "Buscando el tablero…"; $("editor").style.display = "none";
-  const img = new Image(); img.src = URL.createObjectURL(archivo);
-  await img.decode();
-  await new Promise((r) => setTimeout(r, 30));
-  const t0 = performance.now();
-  const res = await reconocerFoto(img);
-  const cv = $("fotoCanvas"), k = Math.min(1, 800 / img.width); cv.width = img.width * k; cv.height = img.height * k;
-  const g = cv.getContext("2d"); g.drawImage(img, 0, 0, cv.width, cv.height);
-  g.strokeStyle = "#4fa3ff"; g.lineWidth = 3; g.strokeRect(res.rect.x * k, res.rect.y * k, res.rect.lado * k, res.rect.lado * k);
-  cv.style.display = "block";
-  fotoCas = res.casillas; fotoDudas = res.dudosas; dibujarEditor(); $("editor").style.display = "block";
-  ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado); detalles();
-  $("fotoEstado").textContent = `Tablero encontrado (recuadro azul) y piezas reconocidas en ${Math.round(performance.now() - t0)} ms.` +
-    (res.girado ? " La foto estaba desde el lado de las negras: la giré." : "") +
-    (res.dudosas.length ? ` ${res.dudosas.length} casilla(s) con dudas.` : "");
+// La foto se achica (las de la cámara del iPhone tienen 12 millones de puntos y no hace
+// falta tanto) y se reconoce en un Web Worker, así la página no se traba mientras tanto.
+const FOTO_MAX = 1800;
+let fotoGen = 0, fotoWorker = null, fotoPend = {};
+function reconocerEnWorker(base) {
+  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return null;
+  try {
+    if (!fotoWorker) {
+      fotoWorker = new Worker("foto_worker.js");
+      fotoWorker.onmessage = (e) => { const p = fotoPend[e.data.id]; delete fotoPend[e.data.id]; if (p) e.data.error ? p.mal(new Error(e.data.error)) : p.ok(e.data.res); };
+      fotoWorker.onerror = (e) => { e.preventDefault(); for (const k in fotoPend) fotoPend[k].mal(new Error("worker")); fotoPend = {}; fotoWorker.terminate(); fotoWorker = null; };
+    }
+    const d = base.getContext("2d").getImageData(0, 0, base.width, base.height), id = ++fotoGen;
+    return new Promise((ok, mal) => {
+      fotoPend[id] = { ok, mal };
+      fotoWorker.postMessage({ id, ancho: d.width, alto: d.height, pix: d.data.buffer }, [d.data.buffer]);
+    });
+  } catch (e) { return null; }
 }
-$("fotoArchivo").onchange = (e) => procesarFoto(e.target.files[0]);
+let fotoTurno = 0;
+async function procesarFoto(archivo) {
+  if (!archivo) return;
+  const yoTurno = ++fotoTurno, sigo = () => yoTurno === fotoTurno;
+  const estado = (t) => { if (sigo()) $("fotoEstado").textContent = t; };
+  estado("Abriendo la foto…"); $("editor").style.display = "none"; $("fotoCanvas").style.display = "none";
+  fotoCas = null; detalles(); $("empezar").disabled = true;
+  try {
+    const img = new Image(), url = URL.createObjectURL(archivo);
+    img.src = url;
+    try { await img.decode(); } catch (e) {
+      estado("No pude abrir esa imagen. Probá con una captura de pantalla (PNG o JPG) o sacá la foto de nuevo."); return;
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    if (!sigo()) return;
+    const k0 = Math.min(1, FOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const base = document.createElement("canvas");
+    base.width = Math.max(1, Math.round(img.naturalWidth * k0)); base.height = Math.max(1, Math.round(img.naturalHeight * k0));
+    const gb = base.getContext("2d", { willReadFrequently: true });
+    gb.imageSmoothingQuality = "high"; gb.drawImage(img, 0, 0, base.width, base.height);
+    estado("Buscando el tablero y reconociendo las piezas… (puede tardar unos segundos)");
+    $("fotoEstado").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    await new Promise((r) => setTimeout(r, 30));
+    const t0 = performance.now();
+    let res = null;
+    const enWorker = reconocerEnWorker(base);
+    if (enWorker) { try { res = await enWorker; } catch (e) { res = null; } }
+    if (!sigo()) return;
+    if (!res) res = await reconocerFoto(base);  // si el navegador no tiene Worker con OffscreenCanvas
+    if (!sigo()) return;
+    // se muestra solo la zona del tablero (con un margen), no la captura entera
+    const R = res.rect, rw = R.ladoX || R.lado, rh = R.ladoY || R.lado, mg = 0.08 * Math.max(rw, rh);
+    const sx = Math.max(0, R.x - mg), sy = Math.max(0, R.y - mg);
+    const sw = Math.min(base.width, R.x + rw + mg) - sx, sh = Math.min(base.height, R.y + rh + mg) - sy;
+    const cv = $("fotoCanvas"), k = Math.min(1, 800 / sw); cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+    const g = cv.getContext("2d"); g.drawImage(base, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    g.strokeStyle = "#4fa3ff"; g.lineWidth = 3; g.strokeRect((R.x - sx) * k, (R.y - sy) * k, rw * k, rh * k);
+    cv.style.display = "block";
+    fotoCas = res.casillas; fotoDudas = res.dudosas; dibujarEditor(); $("editor").style.display = "block";
+    ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado); detalles();
+    estado(`Tablero encontrado (recuadro azul) y piezas reconocidas en ${(Math.round(performance.now() - t0) / 1000).toFixed(1).replace(".", ",")} s.` +
+      (res.girado ? " La foto estaba desde el lado de las negras: la giré." : "") +
+      (res.dudosas.length ? ` ${res.dudosas.length} casilla(s) con dudas (borde rojo).` : "") + " Revisá el tablero de abajo antes de empezar.");
+    cv.scrollIntoView({ block: "start", behavior: "smooth" });
+  } catch (e) {
+    estado("Algo falló al leer la foto (" + (e && e.message || e) + "). Probá de nuevo o con otra captura.");
+  } finally { if (sigo()) $("empezar").disabled = false; }
+}
+$("fotoArchivo").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; procesarFoto(f); };
 document.addEventListener("paste", (e) => { const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/")); if (it) { abrirNueva("foto"); procesarFoto(it.getAsFile()); } });
 $("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i) => 63 - i); dibujarEditor(); detalles(); };
 (async () => {
