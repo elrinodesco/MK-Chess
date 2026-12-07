@@ -470,6 +470,57 @@
      "por_tiempo_motor": 0
     }
    }
+  },
+  {
+   "fecha": "2026-12-07T09:44:34Z",
+   "version": 11,
+   "elo": 3032,
+   "error": 52,
+   "partidas": 232,
+   "rivales": {
+    "2648": {
+     "ganadas": 34,
+     "tablas": 1,
+     "perdidas": 1,
+     "por_tiempo_motor": 0
+    },
+    "2748": {
+     "ganadas": 27,
+     "tablas": 5,
+     "perdidas": 0,
+     "por_tiempo_motor": 0
+    },
+    "2848": {
+     "ganadas": 13,
+     "tablas": 12,
+     "perdidas": 1,
+     "por_tiempo_motor": 0
+    },
+    "2948": {
+     "ganadas": 8,
+     "tablas": 13,
+     "perdidas": 7,
+     "por_tiempo_motor": 0
+    },
+    "3048": {
+     "ganadas": 3,
+     "tablas": 17,
+     "perdidas": 8,
+     "por_tiempo_motor": 0
+    },
+    "3148": {
+     "ganadas": 1,
+     "tablas": 14,
+     "perdidas": 11,
+     "por_tiempo_motor": 0
+    },
+    "3190": {
+     "ganadas": 1,
+     "tablas": 32,
+     "perdidas": 23,
+     "por_tiempo_motor": 0
+    }
+   }
   }
  ],
  "nota": "ELO estimado jugando a 60 s + 0,6 s contra Stockfish con fuerza limitada (UCI_Elo), cuya escala está calibrada contra la lista CCRL 40/4. Es una estimación: no es un ELO FIDE."
