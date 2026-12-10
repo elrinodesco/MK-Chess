@@ -55,6 +55,7 @@
       <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno</div></div>
       <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
     </div>
+    <p class="nota" id="sinMejora" style="color:#f3c34d"></p>
     <p class="nota">Se actualiza solo cada minuto: apenas una versión nueva gana su prueba o hay una medición nueva, aparece acá (GitHub puede tardar hasta 5 minutos en publicarla).</p>
     <h3>Ayudando ahora mismo</h3>
     <div class="stats">
@@ -164,6 +165,8 @@ async function mostrarElo() {
   if (d && d.versiones && d.versiones.length) {
     const v = d.versiones[d.versiones.length - 1];
     $("sElo").textContent = Math.round(v.elo); $("sVer").textContent = "v" + v.version;
+    let n = 0; for (let i = (d.rondas || []).length - 1; i >= 0 && !d.rondas[i].aceptada; i--) n++;
+    $("sinMejora").innerHTML = n >= 12 ? `<b>⚠ Sin mejoras desde v${v.version}:</b> las últimas ${n} rondas se descartaron porque la versión nueva no le ganó a la actual. El entrenamiento sigue jugando y probando.` : "";
   }
 }
 mostrarElo(); setInterval(mostrarElo, 60000);

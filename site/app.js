@@ -721,6 +721,7 @@ async function estadoVivo() {
     if (!run) { $("vivo").textContent = "El entrenamiento todavía no arrancó."; return; }
     const hace = Math.round((Date.now() - new Date(run.run_started_at || run.created_at)) / 60000);
     if (run.status !== "in_progress" && run.status !== "queued") {
+      if (hace > 240) { $("vivo").innerHTML = `<b>⚠ El entrenamiento está frenado:</b> la última ronda arrancó hace ${Math.round(hace / 60)} horas (lo normal es una cada 80 minutos).`; return; }
       $("vivo").textContent = `Última ronda terminada (${run.conclusion === "success" ? "bien" : "con error"}). La siguiente arranca enseguida.`; return;
     }
     const jobs = await (await fetch(`${api}/runs/${run.id}/jobs?per_page=50`)).json();
@@ -729,6 +730,15 @@ async function estadoVivo() {
     const maquinas = activos.length;
     $("vivo").innerHTML = `<b>Ronda de entrenamiento en curso</b> (empezó hace ${hace} min): ${fase ? FASES[fase] : "esperando máquinas libres"}` + (maquinas > 1 ? ` en ${maquinas} máquinas a la vez.` : ".");
   } catch (e) { $("vivo").textContent = "No pude consultar el estado del entrenamiento."; }
+}
+
+// cuántas rondas seguidas se descartaron desde la última versión aprobada (se muestra tal cual)
+function textoSinMejora(d) {
+  const r = d.rondas || [], v = d.versiones[d.versiones.length - 1];
+  let n = 0; for (let i = r.length - 1; i >= 0 && !r[i].aceptada; i--) n++;
+  if (n < 12) return "";
+  const dias = (Date.now() - new Date(v.fecha)) / 86400000;
+  return `<b>⚠ Sin mejoras desde v${v.version}</b> (hace ${dias < 2 ? Math.round(dias * 24) + " horas" : Math.round(dias) + " días"}): las últimas ${n} rondas se descartaron porque la versión nueva no le ganó a la actual. El entrenamiento sigue jugando y probando.`;
 }
 
 async function cargarEloExterno() {
@@ -760,6 +770,7 @@ async function cargarElo() {
   versionesElo = d.versiones;
   if ($("vistaElo").classList.contains("on")) graficar(d.versiones);
   $("nota").textContent = d.nota + " Última actualización: " + new Date(d.ultima_actualizacion).toLocaleString("es-AR") + ".";
+  $("sinMejora").innerHTML = textoSinMejora(d);
   $("rondas").innerHTML = (d.rondas || []).slice(-12).reverse().map((r) =>
     `<tr><td>${new Date(r.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.aceptada ? "ok" : "no"}">${r.aceptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin rondas todavía.</td></tr>`;
 }

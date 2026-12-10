@@ -1,0 +1,29 @@
+# Vigila el entrenamiento y avisa si se frena o si deja de mejorar.
+# El aviso es un "issue" del repositorio: GitHub le manda una notificación (mail y app) al dueño.
+# Cuando el problema se resuelve, el aviso se cierra solo.
+name: Vigilar entrenamiento
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "5 */3 * * *"   # cada 3 horas
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+env:
+  HORAS_SIN_RONDA: 4        # si no arrancó ninguna ronda en estas horas, el entrenamiento está frenado
+  RONDAS_SIN_MEJORA: 36     # unas 2 días de rondas descartadas seguidas
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar y avisar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 scripts/vigilar.py
