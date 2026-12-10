@@ -21,6 +21,7 @@ env:
   SEG_SELFPLAY: 1800       # 30 minutos de partidas por ronda
   SEG_MATCH: 720           # 12 minutos de match por ronda
   MIN_RED: 35              # minutos de entrenamiento de la red neuronal por ronda
+  RONDAS_RED: 12           # cuántas tandas de rondas anteriores se suman para entrenar la red
 
 jobs:
   compilar:
@@ -103,8 +104,10 @@ jobs:
           gh release view datos-red >/dev/null 2>&1 || gh release create datos-red --target main \
             --title "Datos para entrenar la red" --notes "Posiciones de partidas del motor (formato de mkchess redbin, 72 bytes por posición)."
           gh release upload datos-red ronda_${{ github.run_id }}.bin.gz --clobber || true
-          # además, las 3 tandas anteriores más nuevas
-          for a in $(gh release view datos-red --json assets --jq '.assets[].name' | grep -v "_${{ github.run_id }}\." | sort -t_ -k2 -n | tail -3); do
+          # además, las tandas anteriores más nuevas. Con solo 3 la red repasaba unas 24 veces las mismas
+          # posiciones por ronda y terminaba peor que la actual (151 rondas seguidas descartadas, 2-10 dic):
+          # con más tandas ve más variedad y repasa cada posición pocas veces
+          for a in $(gh release view datos-red --json assets --jq '.assets[].name' | grep -v "_${{ github.run_id }}\." | sort -t_ -k2 -n | tail -$RONDAS_RED); do
             gh release download datos-red -p "$a" -D previas && gunzip -f "previas/$a" || true
           done
           ls -la bin previas
