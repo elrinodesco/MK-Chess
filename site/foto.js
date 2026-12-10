@@ -8,6 +8,12 @@
 const CLASES = [".", "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k"];
 let MODELO = null;
 
+// Un lienzo que sirve tanto en la pagina como dentro de un Web Worker (OffscreenCanvas)
+function lienzo(w, h) {
+  if (typeof document === "undefined") return new OffscreenCanvas(w, h);
+  const c = document.createElement("canvas"); c.width = w; c.height = h; return c;
+}
+
 async function cargarModeloPiezas() {
   if (!MODELO) {
     const m = await (await fetch("modelo_piezas.json")).json();
@@ -85,7 +91,7 @@ function clasificarCasilla(pix) {
 function grises(img, maxLado) {
   const k = Math.min(1, maxLado / Math.max(img.width, img.height));
   const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const c = lienzo(w, h);
   const g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(img, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data, out = new Float32Array(w * h);
@@ -188,7 +194,7 @@ async function reconocerFoto(img, rect) {
   await cargarModeloPiezas();
   rect = rect || detectarTablero(img);
   const qx = (rect.ladoX || rect.lado) / 8, qy = (rect.ladoY || rect.lado) / 8;
-  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const c = lienzo(32, 32);
   const g = c.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
   let casillas = [], dudosas = [];
