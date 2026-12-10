@@ -110,7 +110,7 @@ jobs:
           ls -la bin previas
           pip install -q numpy scipy
           # la red nueva arranca desde la actual y sigue aprendiendo
-          python3 scripts/entrenar_red.py candidato.nnue $MIN_RED --desde red.nnue --lr 0.0003 bin/*.bin $(ls previas/*.bin 2>/dev/null) > red.log
+          python3 scripts/entrenar_red.py candidato.nnue $MIN_RED --cubos --desde red.nnue --lr 0.0003 bin/*.bin $(ls previas/*.bin 2>/dev/null) > red.log
           grep -v "^vuelta [0-9]*:" red.log; tail -3 red.log
       - uses: actions/upload-artifact@v4
         with: { name: candidato, path: candidato.nnue, retention-days: 1 }

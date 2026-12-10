@@ -13,5 +13,12 @@ const fs = require("fs");
     if (m.estado() < 0 || m.estado() > 3) throw new Error("estado invalido");
     console.log(x, r.jugada, "profundidad", r.profundidad);
   }
+  // análisis con 3 líneas: jugadas legales, distintas entre sí
+  m.ponerFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  const L = m.analizar(900, 3), leg = m.legales();
+  if (L.length !== 3) throw new Error("el análisis no devolvió 3 líneas");
+  if (new Set(L.map((l) => l.uci[0])).size !== 3) throw new Error("líneas repetidas");
+  for (const l of L) if (!leg.includes(l.uci[0]) || l.san.length !== l.uci.length) throw new Error("línea inválida: " + JSON.stringify(l));
+  console.log("análisis", L.map((l) => l.puntos + " " + l.san.join(" ")).join(" | "));
   console.log("OK", m.fen());
 })().catch((e) => { console.error("FALLA", e.message); process.exit(1); });

@@ -9,8 +9,8 @@
   * { touch-action: manipulation; }
   button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
-    --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff; --border: #2a313c;
-    --light: #ebecd0; --dark: #739552; --last: rgba(255, 255, 51, .5);
+    --bg: #161933; --panel: #1b1f40; --text: #eef0ff; --muted: #a3a8d3; --accent: #f3c34d; --border: #353b74;
+    --light: #eaf0fb; --dark: #3874de; --last: rgba(255, 255, 51, .5);
     --brillante: #1fb5a2; --genial: #5b8bb4; --mejor: #81b64c; --excelente: #81b64c; --buena: #8fae7a;
     --imprecision: #f0b93a; --error: #e8892f; --omision: #e3625b; --grave: #c9342f;
   }
@@ -118,6 +118,10 @@
       <button id="bCopiarPgn">Copiar PGN</button>
       <button id="bPng">Descargar imagen (PNG)</button>
       <button id="bPegar">Pegar una partida (PGN)</button>
+    </div>
+    <div class="fila">
+      <button id="bJugarAca">Jugar desde esta posición</button>
+      <button id="bSimularAca">Simular desde acá (quién gana)</button>
     </div>
     <div id="aviso"></div>
     <p class="nota">La calidad de cada jugada la decide MK Chess analizando cada posición unos segundos: compara la evaluación de la mejor jugada con la de la jugada hecha. Es la opinión de este motor, no de Stockfish ni de chess.com.</p>
@@ -350,6 +354,10 @@ function grafico() {
 $("grafico").addEventListener("click", (e) => { const r = $("grafico").getBoundingClientRect(); pausar(); ir(Math.round(((e.clientX - r.left) / r.width) * A.jugadas.length)); });
 
 // ---------- controles (como chess.com)
+// la posición que se está viendo se abre en la página de jugar
+function abrirPosicion(modo) { if (A && A.fens[ply]) location.href = "./?modo=" + modo + "&fen=" + encodeURIComponent(A.fens[ply]); }
+$("bJugarAca").onclick = () => abrirPosicion("jugar");
+$("bSimularAca").onclick = () => abrirPosicion("simular");
 function ir(k) { ply = Math.max(0, Math.min(A.jugadas.length, k)); dibujar(); }
 function pausar() { if (reproduciendo) { clearInterval(reproduciendo); reproduciendo = null; } $("bPlay").textContent = "▶"; $("bPlay").setAttribute("aria-label", "Reproducir"); }
 function reproducir() {
