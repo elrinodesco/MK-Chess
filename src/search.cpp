@@ -67,6 +67,11 @@ static Move countermove[12 * 64];       // la respuesta que refuto una jugada (p
 static int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
 static int pieza_destino(const Position& pos, Move m) { return pos.board[move_from(m)] * 64 + move_to(m); }
 static Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
+static const std::vector<Move>* root_excluir = nullptr;
+static bool excluida(Move m) {
+    for (Move x : *root_excluir) if (x == m) return true;
+    return false;
+}
 static int pv_len[MAX_PLY + 1];
 static int static_eval[MAX_PLY + 2];
 
@@ -331,6 +336,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
+        if (root && root_excluir && excluida(m)) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
 
         if (!root && best > -MATE_BOUND && !in_check) {
@@ -406,6 +412,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     }
 
     if (legal == 0) return in_check ? -MATE + ply : 0;
+    if (root && root_excluir) return best;  // con jugadas excluidas el resultado no vale para la tabla
     tt_store(pos.key, best_move, best, static_eval[ply] == -INF ? 0 : static_eval[ply], depth, flag, ply);
     return best;
 }
@@ -451,7 +458,11 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     MoveList legal;
     pos.legal_moves(legal);
     if (legal.size == 0) return res;
-    res.best = legal.moves[0];
+    root_excluir = lim.excluir.empty() ? nullptr : &lim.excluir;
+    res.best = NO_MOVE;
+    for (int i = 0; i < legal.size && res.best == NO_MOVE; i++)
+        if (!root_excluir || !excluida(legal.moves[i])) res.best = legal.moves[i];
+    if (res.best == NO_MOVE) { root_excluir = nullptr; return res; }
 
     int score = 0;
     for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
@@ -481,12 +492,14 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
         score = s;
         res.score = s;
         res.depth = depth;
+        res.pv.assign(pv_table[0], pv_table[0] + pv_len[0]);
         if (verbose) print_info(depth, s);
         if (soft_ms > 0 && elapsed() >= soft_ms * 6 / 10) break;
         if (legal.size == 1 && soft_ms > 0 && depth >= 4) break;
         if (std::abs(s) >= MATE_BOUND && !lim.infinite && depth > 2 * (MATE - std::abs(s)) + 4) break;
     }
     res.nodes = nodes;
+    root_excluir = nullptr;
     return res;
 }
 

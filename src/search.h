@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <vector>
 #include "position.h"
 
 struct SearchLimits {
@@ -12,6 +13,8 @@ struct SearchLimits {
     int movestogo = 0;
     uint64_t nodes = 0;
     bool infinite = false;
+    // jugadas que no se miran en la raíz (para mostrar varias líneas en el análisis)
+    std::vector<Move> excluir;
 };
 
 struct SearchResult {
@@ -20,6 +23,7 @@ struct SearchResult {
     int score = 0;
     int depth = 0;
     uint64_t nodes = 0;
+    std::vector<Move> pv;  // línea principal de la última iteración completa
 };
 
 namespace Search {

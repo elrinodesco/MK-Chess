@@ -2,184 +2,398 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161933">
 <title>MK Chess</title>
 <style>
   /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
-  * { touch-action: manipulation; }
+  * { touch-action: manipulation; box-sizing: border-box; }
   button { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   :root {
-    --bg: #12151a; --panel: #1b2028; --text: #e8eaed; --muted: #9aa3ad; --accent: #4fa3ff;
-    --light: #ebecd0; --dark: #739552; --sel: #f5f682; --last: rgba(255, 255, 51, .5); --dot: rgba(0,0,0,.28);
-    --good: #4cc38a; --bad: #e5675d; --border: #2a313c;
+    --bg: #161933; --side: #1b1f40; --panel: #21254d; --panel2: #2b3062; --panel3: #343a73; --border: #353b74;
+    --text: #eef0ff; --muted: #a3a8d3; --accent: #f3c34d; --accent-d: #c4922a; --azul: #4c82f0; --azul-d: #2f5fc4;
+    --light: #eaf0fb; --dark: #3874de; --sel: rgba(255, 220, 90, .55); --last: rgba(255, 214, 79, .48); --dot: rgba(10, 20, 60, .3);
+    --good: #57c785; --bad: #e5675d; --sombra: #10132a;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-  header h1 { margin: 0; font-size: 20px; }
-  header span { color: var(--muted); font-size: 13px; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 20px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-  .panel h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
-  #tablero { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 6px; overflow: hidden; user-select: none; touch-action: manipulation; }
-  .c { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: min(9vw, 52px); line-height: 1; cursor: pointer; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- barra lateral (abajo en el celular) */
+  #lado { position: fixed; left: 0; top: 0; bottom: 0; width: 72px; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 0; z-index: 30; }
+  #lado .logo { width: 44px; height: 44px; border-radius: 12px; background: var(--accent); color: #2a1f00; font-weight: 900; font-size: 17px; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 0 var(--accent-d); margin-bottom: 8px; letter-spacing: -.5px; }
+  #lado button, #lado a { all: unset; cursor: pointer; width: 48px; height: 48px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); background: var(--panel); box-shadow: 0 3px 0 var(--sombra); }
+  #lado .ic { width: 24px; height: 24px; }
+  #lado span { font-size: 9.5px; font-weight: 700; line-height: 1; }
+  #lado button.on { color: var(--text); background: var(--panel3); outline: 2px solid var(--accent); }
+  #lado button:hover, #lado a:hover { color: var(--text); }
+  #contenido { margin-left: 72px; min-height: 100%; padding: 18px 20px 24px; }
+
+  /* ---------- vista Jugar: tablero + panel */
+  #vistaJugar { display: grid; grid-template-columns: minmax(0, min(640px, calc(100vh - 150px) + 66px)) minmax(300px, 420px); gap: 22px; justify-content: center; align-items: start; }
+  .zona { display: grid; grid-template-columns: 14px minmax(0, 1fr) 44px; grid-template-areas: ". arriba ." "eval tablero herr" ". abajo ." ". nav ."; column-gap: 8px; }
+  #barraArriba { grid-area: arriba; } #barraAbajo { grid-area: abajo; }
+  #evalbar { grid-area: eval; }
+  #tablero { grid-area: tablero; }
+  .herr { grid-area: herr; display: flex; flex-direction: column; gap: 10px; }
+  .nav { grid-area: nav; display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; background: var(--panel); border-radius: 12px; padding: 6px; }
+  .ib { all: unset; cursor: pointer; width: 44px; height: 44px; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: var(--text); background: var(--panel2); box-shadow: 0 3px 0 var(--sombra); }
+  .ib:hover { background: var(--panel3); }
+  .ib:disabled { opacity: .35; cursor: default; }
+  .ib.on { background: var(--accent); color: #2a1f00; box-shadow: 0 3px 0 var(--accent-d); }
+  .nav .ib { width: 64px; }
+  .nav .medio { display: flex; gap: 8px; }
+
+  #tablero { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; box-shadow: 0 6px 0 var(--sombra); }
+  #tablero * { touch-action: none; }
+  .c { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .c.l { background: var(--light); } .c.d { background: var(--dark); }
-  .c.ult::before { content: ""; position: absolute; inset: 0; background: var(--last); }
-  .c.sel::before { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .6; }
-  .c.jaque::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,40,40,.85), transparent 70%); }
+  .c.ult::before { content: ""; position: absolute; inset: 0; background: #f6e68a; }
+  .c.d.ult::before { background: #d6c055; }
+  .c.sel::before { content: ""; position: absolute; inset: 0; background: var(--sel); }
+  .c.jaque::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,40,40,.9), transparent 70%); }
   .c.dest::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: var(--dot); }
-  .c.dest.ocup::after { width: 88%; height: 88%; background: transparent; border: 4px solid var(--dot); }
+  .c.dest.ocup::after { width: 88%; height: 88%; background: transparent; border: 5px solid var(--dot); }
+  .c.duda { box-shadow: inset 0 0 0 3px #e5675d; }
+  .c.encima { box-shadow: inset 0 0 0 4px rgba(255,255,255,.75); }
   .p { position: relative; z-index: 1; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; }
-  .coord { position: absolute; font-size: 11px; font-weight: 700; z-index: 2; }
+  .coord { position: absolute; font-size: 11px; font-weight: 800; z-index: 2; }
   .c.l .coord { color: var(--dark); } .c.d .coord { color: var(--light); }
-  #paleta .p { width: 34px; height: 34px; }
   .coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
-  .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-  button, select, input { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 7px; padding: 7px 11px; }
-  button { cursor: pointer; } button:hover { border-color: var(--accent); }
-  button.prim { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 600; }
-  input[type=text] { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 13px; }
-  #estado { margin-top: 10px; min-height: 22px; color: var(--muted); }
-  #estado b { color: var(--text); }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-  .stat { background: #232a34; border-radius: 8px; padding: 9px; }
-  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat .k { font-size: 12px; color: var(--muted); }
-  #grafico { width: 100%; height: 200px; display: block; }
-  .nota { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  td, th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; }
-  .ok { color: var(--good); } .no { color: var(--bad); }
-  .jugador { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 0; }
-  .jugador .av { width: 32px; height: 32px; border-radius: 4px; background: #3a4250; display: flex; align-items: center; justify-content: center; flex: none; }
+  .c.arrastrando .p { opacity: .3; }
+  #fantasma { position: fixed; pointer-events: none; z-index: 60; display: none; }
+  #flechas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+
+  #evalbar { position: relative; width: 14px; background: #2a2d3a; border-radius: 4px; overflow: hidden; }
+  #evalblanco { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f4f5fa; transition: height .4s; }
+  #evaltxt { position: absolute; left: 0; right: 0; bottom: 2px; font-size: 8px; text-align: center; color: #333; font-weight: 800; }
+
+  .jugador { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 5px 0; }
+  .jugador .av { width: 32px; height: 32px; border-radius: 8px; background: var(--panel2); display: flex; align-items: center; justify-content: center; flex: none; }
   .jugador .av img { width: 28px; height: 28px; }
-  .jugador .nom { font-weight: 600; font-size: 14px; white-space: nowrap; }
-  .jugador .nom small { color: var(--muted); font-weight: 400; }
+  .jugador .nom { font-weight: 700; font-size: 14px; white-space: nowrap; }
+  .jugador .nom small { color: var(--muted); font-weight: 500; }
   .jugador .cap { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; }
   .jugador .cap img { width: 17px; height: 17px; margin-right: -5px; }
   .jugador .cap .grupo { display: inline-flex; margin-right: 8px; }
   .jugador .cap b { font-size: 12px; color: var(--muted); margin-left: 4px; }
-  .tabzona { display: flex; gap: 6px; }
-  #evalbar { position: relative; width: 14px; flex: none; background: #403d39; border-radius: 3px; overflow: hidden; }
-  #evalblanco { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f0f0f0; transition: height .4s; }
-  #evaltxt { position: absolute; left: 0; right: 0; bottom: 2px; font-size: 8px; text-align: center; color: #333; font-weight: 700; }
-  #tablero { flex: 1; min-width: 0; }
-  .c.arrastrando .p { opacity: .35; }
-  #fantasma { position: fixed; pointer-events: none; z-index: 50; display: none; }
-  #jugadas { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 0; max-height: 180px; overflow: auto; font-family: system-ui, sans-serif; font-size: 14px; color: var(--text); margin-top: 10px; background: #161a20; border-radius: 6px; }
-  #jugadas div { padding: 4px 8px; }
-  #jugadas .n { color: var(--muted); background: #1b2028; }
-  #jugadas .ult { background: #3a4250; border-radius: 3px; font-weight: 700; }
+
+  /* ---------- panel derecho */
+  .lateral { background: var(--side); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .mejor { position: relative; border: 2px solid var(--accent); border-radius: 14px; padding: 18px 14px 12px; margin-top: 8px; display: flex; align-items: center; gap: 10px; min-height: 76px; }
+  .mejor .chapa { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #2a1f00; font-size: 11px; font-weight: 900; letter-spacing: .5px; padding: 2px 9px; border-radius: 6px; white-space: nowrap; }
+  .mejor img { width: 34px; height: 34px; }
+  .mejor .jug { font-size: 30px; font-weight: 900; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mejor .jug.vacio { font-size: 14px; font-weight: 600; color: var(--muted); white-space: normal; }
+  .pastilla { background: var(--panel3); border-radius: 10px; padding: 6px 12px; font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pastilla.blanca { background: #eef0fb; color: #1b1f40; }
+  .regla { display: flex; align-items: center; gap: 10px; }
+  .regla input[type=range] { flex: 1; accent-color: var(--accent); }
+  .regla .t { font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 62px; }
+  .lineas { display: flex; flex-direction: column; gap: 6px; }
+  .linea { all: unset; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: var(--panel); cursor: pointer; min-width: 0; }
+  .linea:hover { background: var(--panel2); }
+  .linea .num { width: 20px; height: 20px; border-radius: 50%; background: var(--good); color: #0b2a17; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; flex: none; }
+  .linea .ev { background: var(--panel3); border-radius: 6px; padding: 1px 7px; font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; flex: none; }
+  .linea .ev.blanca { background: #eef0fb; color: #1b1f40; }
+  .linea .mov { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text); }
+  .linea .mov b { font-weight: 800; }
+  .lineas .nota { margin: 0; }
+  #estado { min-height: 22px; color: var(--muted); }
+  #estado b { color: var(--text); }
   #estado.fin { color: var(--text); font-size: 17px; }
-  .derecha { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-  #fotoVista { width: 100%; max-height: 320px; object-fit: contain; display: none; border-radius: 6px; background: #0003; }
-  #editor { display: none; margin-top: 10px; }
-  #editorTablero { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; max-width: 360px; aspect-ratio: 1; border-radius: 4px; overflow: hidden; }
-  #editorTablero .c { font-size: min(7vw, 34px); }
-  #editorTablero .c.duda { outline: 3px solid #e5675d; outline-offset: -3px; }
-  #paleta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-  #paleta button { width: 40px; height: 40px; padding: 0; font-size: 26px; line-height: 1; }
-  #paleta button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-  .drop { border: 2px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; }
-  .drop:hover { border-color: var(--accent); }
-  #tablero { position: relative; }
+  #jugadas { display: grid; grid-template-columns: 38px 1fr 1fr; max-height: 168px; overflow: auto; font-size: 14px; background: var(--bg); border-radius: 10px; }
+  #jugadas:empty { display: none; }
+  #jugadas div { padding: 4px 8px; }
+  #jugadas div[data-i] { cursor: pointer; border-radius: 5px; }
+  #jugadas div[data-i]:hover { background: var(--panel2); }
+  #jugadas .n { color: var(--muted); background: var(--side); }
+  #jugadas .ult { background: var(--panel3); font-weight: 800; }
+
+  .btn { font: inherit; font-weight: 800; color: var(--text); background: var(--panel2); border: 0; border-radius: 11px; padding: 10px 14px; cursor: pointer; box-shadow: 0 3px 0 var(--sombra); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn:hover { background: var(--panel3); }
+  .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--sombra); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.am { background: var(--accent); color: #2a1f00; box-shadow: 0 3px 0 var(--accent-d); }
+  .btn.am:hover { background: #f7cf68; }
+  .btn.az { background: var(--azul); box-shadow: 0 3px 0 var(--azul-d); }
+  .btn.borde { background: transparent; border: 2px solid var(--accent); box-shadow: 0 3px 0 var(--accent-d); }
+  .btn.grande { padding: 13px 14px; font-size: 16px; }
+  .btn[hidden] { display: none; }
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .fila .btn { flex: 1; }
+  .fenfila { display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 11px; padding: 6px 6px 6px 10px; }
+  .fenfila img { width: 24px; height: 24px; flex: none; }
+  .fenfila input { flex: 1; min-width: 0; background: transparent; border: 0; color: var(--text); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; outline: none; }
+  .fenfila input.mal { color: var(--bad); }
+  .fenfila .ib { width: 36px; height: 36px; box-shadow: none; }
+  .nota { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .aviso { font-size: 13px; color: var(--bad); margin: 0; }
+  .aviso:empty { display: none; }
+  .tit { font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: .4px; text-transform: uppercase; margin: 0 0 6px; }
+
+  /* ---------- editor */
+  .paleta { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+  .paleta button { all: unset; cursor: grab; aspect-ratio: 1; border-radius: 10px; background: #dfe6f6; box-shadow: 0 3px 0 #8f9cc4; display: flex; align-items: center; justify-content: center; touch-action: none; }
+  .paleta button:nth-child(n+7) { background: #c9d3ec; }
+  .paleta button img { width: 86%; height: 86%; pointer-events: none; }
+  .paleta button.on { outline: 3px solid var(--accent); outline-offset: 1px; }
+  #borrador.on { background: var(--bad); box-shadow: 0 3px 0 #9c3a33; }
+  .turno { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .turno button { font: inherit; font-weight: 700; color: var(--text); background: var(--panel); border: 2px solid transparent; border-radius: 10px; padding: 7px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .turno button img { width: 22px; height: 22px; }
+  .turno button.on { border-color: var(--accent); background: var(--panel2); }
+  .enr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  .enr label { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+  .enr label.no { opacity: .4; }
+  select, input[type=text] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; width: 100%; }
+  #fotoCanvas { width: 100%; max-height: 220px; object-fit: contain; display: none; border-radius: 8px; }
+  details summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--muted); }
+  details[open] summary { margin-bottom: 8px; }
+  #panelEditor { display: none; }
+  body.editando #panelEditor { display: flex; }
+  body.editando #panelJugar { display: none; }
+  body.editando #evalbar > * { visibility: hidden; }
+  body.editando .soloJuego, body:not(.editando) .soloEditor { display: none !important; }
+
+  /* ---------- coronación */
   #promo { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.45); }
-  #promo .col { position: absolute; width: 12.5%; display: flex; flex-direction: column; background: #fff; box-shadow: 0 3px 12px rgba(0,0,0,.6); border-radius: 4px; overflow: hidden; }
+  #promo .col { position: absolute; width: 12.5%; display: flex; flex-direction: column; background: #fff; box-shadow: 0 3px 12px rgba(0,0,0,.6); border-radius: 6px; overflow: hidden; }
   #promo .col.arriba { flex-direction: column-reverse; }
   #promo button { all: unset; display: block; width: 100%; aspect-ratio: 1; cursor: pointer; }
   #promo button:hover { background: #e6e6e6; }
   #promo button .p { pointer-events: none; }
   #promo button.x { aspect-ratio: auto; height: 32px; text-align: center; color: #777; background: #f1f1f1; font: 600 18px system-ui, sans-serif; line-height: 32px; }
-  dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-  dialog::backdrop { background: rgba(0,0,0,.6); }
-  dialog h2 { margin: 0 0 6px; font-size: 18px; }
-  .etq { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
-  .seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 9px 4px; font-size: 14px; }
+
+  /* ---------- otras vistas */
+  .vista:not(.on) { display: none !important; }
+  .vista.on { display: block; }
+  #vistaJugar.on { display: grid; }
+  .col2 { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .panel { background: var(--side); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 17px; font-weight: 800; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat { background: var(--panel); border-radius: 10px; padding: 10px; }
+  .stat .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  #grafico { width: 100%; height: 200px; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tabs .btn.on { background: var(--accent); color: #2a1f00; box-shadow: 0 3px 0 var(--accent-d); }
+  .partida { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .partida:last-child { border-bottom: 0; }
+  .partida .res { width: 32px; height: 32px; border-radius: 8px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; color: #fff; }
+  .res.g { background: #57c785; } .res.p { background: #e5675d; } .res.t { background: #7d86b8; } .res.s { background: var(--panel3); color: var(--muted); }
+  .partida .info { flex: 1; min-width: 0; font-size: 13.5px; }
+  .partida .info div { color: var(--muted); font-size: 12.5px; }
+  .partida .acc { display: flex; gap: 6px; flex: none; }
+  .partida .acc .btn { padding: 7px 9px; font-size: 13px; }
+
+  /* ---------- ventanas */
+  dialog { width: min(500px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: var(--side); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
+  dialog::backdrop { background: rgba(5,8,25,.7); }
+  dialog h2 { margin: 0 0 6px; font-size: 20px; }
+  .etq { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 700; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
+  .seg button { font: inherit; color: var(--text); background: var(--panel); border: 2px solid transparent; border-radius: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 9px 4px; font-size: 13.5px; font-weight: 700; }
   .seg button img { width: 34px; height: 34px; }
-  #posDetalles { margin-top: 10px; border: 1px solid var(--line, #2a313c); border-radius: 8px; padding: 10px; }
-  #posDetalles .enr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 6px; }
-  #posDetalles label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
-  #posDetalles label.no { opacity: .45; }
-  #posDetalles select { width: 100%; margin-top: 6px; }
-  #pausa[hidden] { display: none; }
-  .seg button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #2b3a4f; }
+  .seg button.on { border-color: var(--accent); background: var(--panel2); }
+  .seg button[hidden] { display: none; }
   .azar { position: relative; width: 34px; height: 34px; }
   .azar img { position: absolute; inset: 0; } .azar img + img { clip-path: inset(0 0 0 50%); }
-  #nuevaError { color: var(--bad); min-height: 0; margin: 10px 0 0; }
-  #nuevaError:empty { display: none; }
   .fila.fin { justify-content: flex-end; margin-top: 18px; }
-  #nombre { width: 100%; font-family: inherit; font-size: 15px; }
+  .fila.fin .btn { flex: 0 0 auto; }
   #dlgFin { width: min(380px, calc(100vw - 24px)); text-align: center; padding: 22px 18px 18px; }
   #dlgFin h2 { font-size: 24px; margin: 4px 0 2px; }
   #dlgFin .sub { color: var(--muted); margin: 0 0 16px; }
   #dlgFin .reyes { display: flex; justify-content: center; align-items: center; gap: 18px; margin-bottom: 8px; }
-  #dlgFin .reyes img { width: 56px; height: 56px; border-radius: 8px; background: #3a4250; padding: 4px; }
+  #dlgFin .reyes img { width: 56px; height: 56px; border-radius: 10px; background: var(--panel2); padding: 4px; }
   #dlgFin .reyes img.gana { outline: 3px solid var(--good); }
-  #dlgFin .col { display: flex; flex-direction: column; gap: 8px; }
-  #dlgFin .col button { width: 100%; padding: 11px; font-size: 16px; }
-  #dlgFin .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #dlgFin .col { display: flex; flex-direction: column; gap: 10px; }
+  #dlgFin .col .btn { width: 100%; padding: 12px; font-size: 16px; }
   #finAviso { font-size: 13px; color: var(--muted); min-height: 18px; margin: 10px 0 0; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
-  .tabs button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #2b3a4f; }
-  .partida { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
-  .partida:last-child { border-bottom: 0; }
-  .partida .res { width: 30px; height: 30px; border-radius: 6px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; }
-  .res.g { background: #81b64c; } .res.p { background: #e5675d; } .res.t { background: #7d8796; } .res.s { background: #3a4250; color: var(--muted); }
-  .partida .info { flex: 1; min-width: 0; font-size: 13.5px; }
-  .partida .info b { font-size: 14px; }
-  .partida .info div { color: var(--muted); font-size: 12.5px; }
-  .partida .acc { display: flex; gap: 4px; flex: none; }
-  .partida .acc button { padding: 6px 8px; font-size: 13px; }
+
+  /* ---------- celular */
+  @media (max-width: 900px) {
+    #vistaJugar { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    #contenido { margin-left: 0; padding: 8px 8px calc(84px + env(safe-area-inset-bottom)); }
+    #lado { top: auto; right: 0; width: auto; height: calc(66px + env(safe-area-inset-bottom)); flex-direction: row; justify-content: space-around; padding: 8px 6px env(safe-area-inset-bottom); border-right: 0; border-top: 1px solid var(--border); gap: 4px; }
+    #lado .logo { display: none; }
+    #lado button, #lado a { width: auto; flex: 1; max-width: 76px; height: 50px; }
+    .zona { grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: ". arriba" "eval tablero" ". abajo" "nav nav"; column-gap: 6px; }
+    .herr { display: none; }
+    .nav { margin-top: 4px; }
+    .nav .ib { width: 52px; }
+    .lateral { padding: 12px; border-radius: 14px; }
+    .mejor .jug { font-size: 26px; }
+    .paleta { gap: 5px; max-width: 360px; width: 100%; margin: 0 auto; }
+    #ayudaEditor { font-size: 12px; }
+    .stats { grid-template-columns: 1fr 1fr; }
+  }
+  @media (min-width: 901px) { .nav .medio { display: none; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>MK Chess</h1>
-  <span>Motor de ajedrez propio que aprende jugando contra sí mismo</span>
-</header>
-<main>
-  <section class="panel">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-lista" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-grafico" viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></symbol>
+  <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></symbol>
+  <symbol id="i-corazon" viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.5A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/></symbol>
+  <symbol id="i-girar" viewBox="0 0 24 24"><path d="M7 3v17M3 7l4-4 4 4M17 21V4M13 17l4 4 4-4"/></symbol>
+  <symbol id="i-mas" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-atras" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6"/><path d="M20 3v5.6h-5.6"/></symbol>
+  <symbol id="i-tacho" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-lapiz" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="M14 6l4 4"/></symbol>
+  <symbol id="i-foto" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/></symbol>
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="i-goma" viewBox="0 0 24 24"><path d="M8 20l-4.3-4.3a1.5 1.5 0 0 1 0-2.1L13.6 3.7a1.5 1.5 0 0 1 2.1 0l4.6 4.6a1.5 1.5 0 0 1 0 2.1L10.8 20z"/><path d="M8.5 9l6.5 6.5M8 20h13"/></symbol>
+  <symbol id="i-izq" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-der" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-rayo" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+</svg>
+
+<nav id="lado" aria-label="Secciones">
+  <div class="logo" title="MK Chess">MK</div>
+  <button type="button" data-vista="Jugar" class="on" title="Jugar"><svg class="ic"><use href="#i-casa"/></svg><span>Jugar</span></button>
+  <button type="button" data-vista="Partidas" title="Tus partidas"><svg class="ic"><use href="#i-lista"/></svg><span>Partidas</span></button>
+  <button type="button" data-vista="Elo" title="ELO y entrenamiento"><svg class="ic"><use href="#i-grafico"/></svg><span>ELO</span></button>
+  <a href="revisar.html?pegar" title="Cargar y revisar una partida (PGN)"><svg class="ic"><use href="#i-lupa"/></svg><span>Revisar</span></a>
+  <a href="ayudar.html" title="Ayudar a entrenar"><svg class="ic"><use href="#i-corazon"/></svg><span>Ayudar</span></a>
+</nav>
+
+<div id="contenido">
+<section class="vista on" id="vistaJugar">
+  <div class="zona">
     <div class="jugador" id="barraArriba"></div>
-    <div class="tabzona">
-      <div id="evalbar" title="Evaluación del motor"><div id="evalblanco"></div><span id="evaltxt">0.0</span></div>
-      <div id="tablero" aria-label="Tablero"></div>
+    <div id="evalbar" title="Evaluación del motor"><div id="evalblanco"></div><span id="evaltxt">0.0</span></div>
+    <div id="tablero" aria-label="Tablero"></div>
+    <div class="herr">
+      <button type="button" class="ib" id="hGirar" title="Girar el tablero"><svg class="ic"><use href="#i-girar"/></svg></button>
+      <button type="button" class="ib soloJuego" id="hNueva" title="Nueva partida"><svg class="ic"><use href="#i-mas"/></svg></button>
+      <button type="button" class="ib soloJuego" id="hDeshacer" title="Deshacer"><svg class="ic"><use href="#i-atras"/></svg></button>
+      <button type="button" class="ib soloEditor" id="hInicial" title="Posición inicial"><svg class="ic"><use href="#i-inicio"/></svg></button>
+      <button type="button" class="ib soloEditor" id="hVaciar" title="Vaciar el tablero"><svg class="ic"><use href="#i-tacho"/></svg></button>
     </div>
     <div class="jugador" id="barraAbajo"></div>
-    <div id="estado">Cargando motor…</div>
-    <div class="fila">
-      <button class="prim" id="nueva">Nueva partida</button>
-      <button id="pausa" hidden>Pausar</button>
-      <button id="deshacer">Deshacer</button>
-      <button id="analizar">¿Qué jugaría el motor acá?</button>
+    <div class="nav">
+      <button type="button" class="ib" id="navAtras" title="Jugada anterior"><svg class="ic"><use href="#i-izq"/></svg></button>
+      <div class="medio">
+        <button type="button" class="ib" id="mGirar" title="Girar el tablero"><svg class="ic"><use href="#i-girar"/></svg></button>
+        <button type="button" class="ib soloJuego" id="mDeshacer" title="Deshacer"><svg class="ic"><use href="#i-atras"/></svg></button>
+        <button type="button" class="ib soloEditor" id="mInicial" title="Posición inicial"><svg class="ic"><use href="#i-inicio"/></svg></button>
+        <button type="button" class="ib soloEditor" id="mVaciar" title="Vaciar el tablero"><svg class="ic"><use href="#i-tacho"/></svg></button>
+      </div>
+      <button type="button" class="ib" id="navAdelante" title="Jugada siguiente"><svg class="ic"><use href="#i-der"/></svg></button>
     </div>
+  </div>
+
+  <!-- panel de juego y análisis -->
+  <aside class="lateral" id="panelJugar">
+    <div class="mejor">
+      <span class="chapa">MEJOR JUGADA</span>
+      <img id="mejorPieza" alt="" hidden>
+      <div class="jug vacio" id="mejorJug">Tocá <b>Analizar</b> para ver qué jugaría MK Chess acá.</div>
+      <div class="pastilla" id="mejorEval" hidden></div>
+    </div>
+    <div class="regla">
+      <span class="t" id="tAnalisisTxt">2 s</span>
+      <input type="range" id="tAnalisis" min="1" max="8" step="1" value="3" aria-label="Tiempo de análisis">
+      <button type="button" class="btn am" id="analizar" title="Analizar esta posición"><svg class="ic"><use href="#i-rayo"/></svg>Analizar</button>
+    </div>
+    <div class="lineas" id="lineas"><p class="nota">El análisis muestra las 3 mejores jugadas que encontró el motor en ese tiempo, con la línea que espera. Las flechas del tablero son esas 3 jugadas.</p></div>
+    <div id="estado">Cargando motor…</div>
     <div id="jugadas" aria-label="Jugadas"></div>
     <div class="fila">
-      <button type="button" onclick="location.href='revisar.html?pegar'">Cargar una partida (PGN)</button>
-      <button type="button" onclick="location.href='ayudar.html'">Ayudar a entrenar</button>
+      <button type="button" class="btn am" id="nueva"><svg class="ic"><use href="#i-play"/></svg>Nueva partida</button>
+      <button type="button" class="btn" id="pausa" hidden>Pausar</button>
+      <button type="button" class="btn" id="deshacer"><svg class="ic"><use href="#i-atras"/></svg>Deshacer</button>
     </div>
-  </section>
+    <div class="dos">
+      <button type="button" class="btn az grande" id="abrirEditor"><svg class="ic"><use href="#i-lapiz"/></svg>Editar tablero</button>
+      <button type="button" class="btn am grande" id="abrirFoto"><svg class="ic"><use href="#i-foto"/></svg>Foto</button>
+    </div>
+    <div class="fenfila">
+      <img id="fenTurno" src="piezas/wK.svg" alt="" title="Mueve">
+      <input type="text" id="fenVer" readonly aria-label="FEN de la posición" spellcheck="false">
+      <button type="button" class="ib" id="fenCopiar" title="Copiar FEN"><svg class="ic"><use href="#i-copiar"/></svg></button>
+      <button type="button" class="ib" id="fenEditar" title="Editar esta posición"><svg class="ic"><use href="#i-lapiz"/></svg></button>
+    </div>
+    <p class="nota" id="fenAviso"></p>
+  </aside>
 
-  <div class="derecha">
+  <!-- panel del editor de tablero -->
+  <aside class="lateral" id="panelEditor">
+    <div class="paleta" id="paleta"></div>
+    <button type="button" class="btn" id="borrador"><svg class="ic"><use href="#i-goma"/></svg>Borrador</button>
+    <p class="nota" id="ayudaEditor">Arrastrá las piezas del tablero a donde quieras (afuera del tablero se borran). Arrastrá o tocá una pieza de arriba para ponerla. Con <b>Borrador</b> prendido, tocá una pieza para sacarla; tocalo de nuevo para dejar de borrar.</p>
+    <canvas id="fotoCanvas"></canvas>
+    <p class="nota" id="fotoEstado"></p>
+    <div>
+      <div class="tit">Mueve</div>
+      <div class="turno" id="edTurno">
+        <button type="button" data-v="w" class="on"><img src="piezas/wK.svg" alt="">Blancas</button>
+        <button type="button" data-v="b"><img src="piezas/bK.svg" alt="">Negras</button>
+      </div>
+    </div>
+    <details id="posDetalles">
+      <summary>Enroques y captura al paso</summary>
+      <div class="enr">
+        <label id="lK"><input type="checkbox" id="eK"> Blancas O-O</label>
+        <label id="lQ"><input type="checkbox" id="eQ"> Blancas O-O-O</label>
+        <label id="lk"><input type="checkbox" id="ek"> Negras O-O</label>
+        <label id="lq"><input type="checkbox" id="eq"> Negras O-O-O</label>
+      </div>
+      <p class="nota" id="notaEnr" style="margin:6px 0 10px"></p>
+      <select id="posAlPaso" aria-label="Captura al paso"></select>
+      <p class="nota" id="notaAlPaso" style="margin:6px 0 0"></p>
+    </details>
+    <div class="dos">
+      <button type="button" class="btn grande" id="edCancelar"><svg class="ic"><use href="#i-x"/></svg>Cancelar</button>
+      <button type="button" class="btn borde grande" id="edFoto"><svg class="ic"><use href="#i-foto"/></svg>Foto</button>
+    </div>
+    <div class="fenfila">
+      <img id="edFenTurno" src="piezas/wK.svg" alt="">
+      <input type="text" id="edFen" aria-label="FEN" placeholder="Pegá un FEN acá" spellcheck="false" autocomplete="off">
+      <button type="button" class="ib" id="edCopiar" title="Copiar FEN"><svg class="ic"><use href="#i-copiar"/></svg></button>
+    </div>
+    <p class="aviso" id="edError"></p>
+    <button type="button" class="btn am grande" id="edAnalizar"><svg class="ic"><use href="#i-rayo"/></svg>Analizar posición</button>
+    <button type="button" class="btn grande" id="edJugar"><svg class="ic"><use href="#i-play"/></svg>Jugar contra MK Chess desde acá</button>
+  </aside>
+</section>
+
+<section class="vista" id="vistaPartidas">
+  <div class="col2">
     <section class="panel" id="panelPartidas">
       <h2>Tus partidas</h2>
       <div class="tabs">
-        <button type="button" id="tabRec" class="on">Últimas 10</button>
-        <button type="button" id="tabGua">Guardadas (0/5)</button>
+        <button type="button" class="btn on" id="tabRec">Últimas 10</button>
+        <button type="button" class="btn" id="tabGua">Guardadas (0/5)</button>
       </div>
       <div id="listaPartidas"></div>
-      <p class="nota" id="notaPartidas">Las últimas 10 se van reemplazando solas. Las guardadas (hasta 5) no se borran nunca.</p>
-      <div class="nota" id="nubeInfo"></div>
-      <div class="fila" id="recuperar" hidden>
-        <input type="text" id="codigoNube" placeholder="xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,monospace">
-        <button type="button" id="usarCodigo">Recuperar</button>
+      <p class="nota" id="notaPartidas" style="margin-top:8px">Las últimas 10 se van reemplazando solas. Las guardadas (hasta 5) no se borran nunca.</p>
+      <div class="nota" id="nubeInfo" style="margin-top:8px"></div>
+      <div class="fila" id="recuperar" hidden style="margin-top:8px">
+        <input type="text" id="codigoNube" placeholder="xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false" style="flex:1;width:auto;font-family:ui-monospace,monospace">
+        <button type="button" class="btn" id="usarCodigo" style="flex:0 0 auto">Recuperar</button>
       </div>
     </section>
+  </div>
+</section>
+
+<section class="vista" id="vistaElo">
+  <div class="col2">
     <section class="panel">
       <h2>Ahora mismo</h2>
       <p id="vivo" style="margin:0">Consultando…</p>
-      <p class="nota">El ELO cambia cuando termina una medición: no hay un número nuevo real a cada segundo. Esta página revisa los datos cada 30 segundos y el estado del entrenamiento cada 2 minutos.</p>
+      <p class="nota" style="margin-top:8px">El ELO cambia cuando termina una medición: no hay un número nuevo real a cada segundo. Esta página revisa los datos cada 30 segundos y el estado del entrenamiento cada 2 minutos.</p>
     </section>
     <section class="panel">
       <h2>ELO estimado contra Stockfish</h2>
@@ -188,7 +402,7 @@
         <div class="stat"><div class="v" id="xPart">–</div><div class="k">Partidas de la última medición</div></div>
       </div>
       <table><thead><tr><th>Rival (Stockfish limitado)</th><th>Ganó</th><th>Tablas</th><th>Perdió</th></tr></thead><tbody id="xRivales"></tbody></table>
-      <p class="nota" id="xNota">Se mide cada 6 horas jugando a 60 s + 0,6 s. Todavía no hay mediciones.</p>
+      <p class="nota" id="xNota" style="margin-top:8px">Se mide cada 6 horas jugando a 60 s + 0,6 s. Todavía no hay mediciones.</p>
     </section>
     <section class="panel">
       <h2>ELO interno (mejora contra sí mismo)</h2>
@@ -198,15 +412,19 @@
         <div class="stat"><div class="v" id="sPart">–</div><div class="k">Partidas de entrenamiento</div></div>
       </div>
       <svg id="grafico" role="img" aria-label="Evolución del ELO"></svg>
-      <p class="nota" id="nota">Cargando datos…</p>
+      <p class="nota" id="nota" style="margin-top:8px">Cargando datos…</p>
     </section>
     <section class="panel">
       <h2>Últimas rondas de entrenamiento</h2>
       <table><thead><tr><th>Fecha</th><th>Partidas de prueba</th><th>Diferencia medida</th><th>Resultado</th></tr></thead><tbody id="rondas"></tbody></table>
     </section>
   </div>
-</main>
+</section>
+</div>
+
 <div id="fantasma"></div>
+<input type="file" id="fotoArchivo" accept="image/*" hidden>
+
 <dialog id="dlgNueva" aria-labelledby="tituloNueva">
   <h2 id="tituloNueva">Nueva partida</h2>
   <div class="etq">Tu nombre</div>
@@ -218,54 +436,22 @@
     <button type="button" data-v="b"><img src="piezas/bK.svg" alt="">Negras</button>
     <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Simular sola</button>
   </div>
-  <p class="nota" id="notaAuto" hidden>El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
+  <p class="nota" id="notaAuto" hidden style="margin-top:8px">El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
   <div class="etq">Tiempo que piensa el motor por jugada</div>
-  <select id="tiempo" aria-label="Tiempo del motor" style="width:100%">
+  <select id="tiempo" aria-label="Tiempo del motor">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>
     <option value="3000">3 segundos</option><option value="10000">10 segundos</option>
   </select>
   <div class="etq">Empezar desde</div>
   <div class="seg" id="segPos">
     <button type="button" data-v="normal" class="on">Posición inicial</button>
-    <button type="button" data-v="fen">Un FEN</button>
-    <button type="button" data-v="foto">Una foto</button>
+    <button type="button" data-v="editor" hidden>La posición que armaste</button>
   </div>
-  <div id="posFen" hidden>
-    <div class="fila"><input type="text" id="fen" aria-label="FEN" placeholder="Pegá un FEN acá" autocomplete="off" spellcheck="false"></div>
-  </div>
-  <div id="posFoto" hidden>
-    <label class="drop" for="fotoArchivo" style="display:block;margin-top:10px">Elegí una foto o captura del tablero (también podés pegarla con Ctrl+V)</label>
-    <input type="file" id="fotoArchivo" accept="image/*" hidden>
-    <canvas id="fotoCanvas" style="width:100%;max-width:360px;margin-left:auto;margin-right:auto;display:none;border-radius:6px;margin-top:10px"></canvas>
-    <p class="nota" id="fotoEstado"></p>
-    <div id="editor">
-      <div id="editorTablero"></div>
-      <div id="paleta"></div>
-      <div class="fila">
-        <button type="button" id="fotoGirar">Girar la foto</button>
-      </div>
-      <p class="nota">Revisá el tablero: las casillas con borde rojo son las que la red no tiene claras. Elegí una pieza y tocá una casilla para corregirla.</p>
-    </div>
-  </div>
-  <div id="posDetalles" hidden>
-    <div class="etq" style="margin-top:0">Turno</div>
-    <select id="posTurno" aria-label="Turno"><option value="w">Mueven blancas</option><option value="b">Mueven negras</option></select>
-    <div class="etq">Enroques que todavía se pueden hacer</div>
-    <div class="enr">
-      <label id="lK"><input type="checkbox" id="eK"> Blancas: corto (O-O)</label>
-      <label id="lQ"><input type="checkbox" id="eQ"> Blancas: largo (O-O-O)</label>
-      <label id="lk"><input type="checkbox" id="ek"> Negras: corto (O-O)</label>
-      <label id="lq"><input type="checkbox" id="eq"> Negras: largo (O-O-O)</label>
-    </div>
-    <p class="nota" id="notaEnr" style="margin:6px 0 0"></p>
-    <div class="etq">Captura al paso</div>
-    <select id="posAlPaso" aria-label="Captura al paso"></select>
-    <p class="nota" id="notaAlPaso" style="margin:6px 0 0"></p>
-  </div>
-  <p class="nota" id="nuevaError"></p>
+  <p class="nota" style="margin-top:8px">Para empezar desde otra posición, desde un FEN o desde una foto, usá <b>Editar tablero</b> o <b>Foto</b>.</p>
+  <p class="aviso" id="nuevaError" style="margin-top:10px"></p>
   <div class="fila fin">
-    <button type="button" id="cancelarNueva">Cancelar</button>
-    <button type="button" class="prim" id="empezar">Empezar</button>
+    <button type="button" class="btn" id="cancelarNueva">Cancelar</button>
+    <button type="button" class="btn am" id="empezar">Empezar</button>
   </div>
 </dialog>
 <dialog id="dlgFin" aria-labelledby="finTitulo">
@@ -273,792 +459,20 @@
   <h2 id="finTitulo"></h2>
   <p class="sub" id="finSub"></p>
   <div class="col">
-    <button type="button" class="prim" id="finRevisar">Revisar partida</button>
+    <button type="button" class="btn am" id="finRevisar">Revisar partida</button>
     <div class="dos">
-      <button type="button" id="finOtra">Jugar de vuelta</button>
-      <button type="button" id="finSalir">Salir</button>
+      <button type="button" class="btn" id="finOtra">Jugar de vuelta</button>
+      <button type="button" class="btn" id="finSalir">Salir</button>
     </div>
     <div class="dos">
-      <button type="button" id="finGuardar">Guardar partida</button>
-      <button type="button" id="finCompartir">Compartir</button>
+      <button type="button" class="btn" id="finGuardar">Guardar partida</button>
+      <button type="button" class="btn" id="finCompartir">Compartir</button>
     </div>
   </div>
   <p id="finAviso"></p>
 </dialog>
 <script src="partidas.js"></script>
 <script src="foto.js"></script>
-<script>
-// Piezas "cburnett" de Colin M.L. Burnett (licencia GPLv2+), ver site/piezas/LEEME.md
-function imgPieza(p) {
-  const im = document.createElement("img");
-  im.className = "p"; im.alt = p; im.draggable = false;
-  im.src = `piezas/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
-  return im;
-}
-const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
-const REPO_RAW_EXT = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo_externo.json";
-let worker, pedidos = 0, esperando = {}, reconstruyendo = false;
-function crearWorker() {
-  worker = new Worker("worker.js");
-  worker.onmessage = (e) => { const cb = esperando[e.data.id]; delete esperando[e.data.id]; if (cb) cb(e.data.res); };
-  // si el worker se cae (por ejemplo, el celular lo cierra por memoria) se avisa a todos los pedidos pendientes
-  worker.onerror = () => { const p = esperando; esperando = {}; Object.values(p).forEach((cb) => cb({ error: "el motor se cerró" })); };
-}
-crearWorker();
-// Llama al motor. Si falla o no contesta a tiempo, se reinicia, se vuelve a poner la partida y se avisa.
-async function motor(cmd, ...args) {
-  const limite = cmd === "pensar" ? args[0] + 15000 : 30000;
-  const res = await new Promise((ok) => {
-    const id = ++pedidos; esperando[id] = ok; worker.postMessage({ id, cmd, args });
-    setTimeout(() => { if (esperando[id] === ok) { delete esperando[id]; ok({ error: "el motor no respondió a tiempo" }); } }, limite);
-  });
-  if (res && typeof res === "object" && res.error) {
-    cortarMotor();
-    if (!reconstruyendo) { reconstruyendo = true; try { await reconstruir(); } catch (e) {} reconstruyendo = false; }
-    $("estado").innerHTML = "<b>El motor tuvo un problema y se reinició.</b> La partida sigue donde estaba. (" + res.error + ")";
-    throw new Error(res.error);
-  }
-  return res;
-}
-
-const INICIAL = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-let fen = "", legales = [], sel = null, ultima = null, girado = false, pensando = false, historial = [], sanHist = [], numInicial = 1, turnoInicial = "w";
-// yo: color del jugador. partida: sube cada vez que se empieza o se deshace, para ignorar respuestas viejas del motor.
-let automatico = false, pausado = false;  // motor contra motor
-let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
-// Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
-function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; }
-// Vuelve a poner en el motor la posición de la partida actual
-async function reconstruir() { await motor("ponerFen", fenInicial); for (const j of historial) await motor("jugar", j); }
-let versionMotor = null, eloMotor = null, ultimaEval = 0;
-const $ = (id) => document.getElementById(id);
-
-function parseFen(f) {
-  const tablero = {}; const [pos, turno] = f.split(" ");
-  pos.split("/").forEach((fila, i) => { let c = 0; for (const ch of fila) { if (/\d/.test(ch)) c += +ch; else { tablero["abcdefgh"[c] + (8 - i)] = ch; c++; } } });
-  return { tablero, turno };
-}
-
-const VALOR = { p: 1, n: 3, b: 3, r: 5, q: 9 };
-function barras() {
-  const { tablero } = parseFen(fen);
-  const cuenta = {}; Object.values(tablero).forEach((p) => (cuenta[p] = (cuenta[p] || 0) + 1));
-  // lo comido se cuenta desde la posición con la que empezó la partida (no siempre la inicial)
-  const deInicio = {}; Object.values(parseFen(fenInicial).tablero).forEach((p) => (deInicio[p] = (deInicio[p] || 0) + 1));
-  let mat = { w: 0, b: 0 };
-  Object.values(tablero).forEach((p) => { const v = VALOR[p.toLowerCase()] || 0; mat[p === p.toUpperCase() ? "w" : "b"] += v; });
-  // piezas que comio cada color (las que le faltan al rival)
-  const comidas = (rival) => ["p", "n", "b", "r", "q"].map((t) => {
-    const letra = rival === "w" ? t.toUpperCase() : t;
-    const n = Math.max(0, (deInicio[letra] || 0) - (cuenta[letra] || 0));
-    if (!n) return "";
-    return `<span class="grupo">${Array.from({ length: n }, () => `<img src="piezas/${rival}${t.toUpperCase()}.svg" alt="">`).join("")}</span>`;
-  }).join("");
-  const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
-  const nombre = (c) => !automatico && c === yo ? (Partidas.nombre() || "Vos") : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
-  const fila = (c) => {
-    const ventaja = mat[c] - mat[c === "w" ? "b" : "w"];
-    return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nombre(c)}</div>` +
-      `<div class="cap">${comidas(c === "w" ? "b" : "w")}${ventaja > 0 ? `<b>+${ventaja}</b>` : ""}</div>`;
-  };
-  $("barraArriba").innerHTML = fila(arriba);
-  $("barraAbajo").innerHTML = fila(abajo);
-}
-
-function listaJugadas() {
-  const L = $("jugadas"); let h = "";
-  let n = numInicial, i = 0;
-  if (turnoInicial === "b" && sanHist.length) { h += `<div class="n">${n}.</div><div>…</div><div data-i="0">${sanHist[0]}</div>`; i = 1; n++; }
-  for (; i < sanHist.length; i += 2, n++) {
-    h += `<div class="n">${n}.</div><div data-i="${i}">${sanHist[i]}</div><div data-i="${i + 1}">${sanHist[i + 1] || ""}</div>`;
-  }
-  L.innerHTML = h;
-  const u = L.querySelector(`[data-i="${sanHist.length - 1}"]`);
-  if (u) { u.classList.add("ult"); L.scrollTop = L.scrollHeight; }
-}
-
-function barraEval(puntosBlancas) {
-  ultimaEval = puntosBlancas;
-  let frac;
-  if (Math.abs(puntosBlancas) > 31000) frac = puntosBlancas > 0 ? 1 : 0;
-  else frac = 1 / (1 + Math.pow(10, -puntosBlancas / 400));
-  frac = Math.min(0.97, Math.max(0.03, frac));
-  $("evalblanco").style.height = frac * 100 + "%";  // parte blanca = chances de las blancas (arriba si el tablero está girado)
-  $("evalblanco").style.top = girado ? "0" : ""; $("evalblanco").style.bottom = girado ? "" : "0";
-  const mate = Math.abs(puntosBlancas) > 31000, terminada = Math.abs(puntosBlancas) >= 32000;
-  const t = terminada ? (puntosBlancas > 0 ? "1-0" : "0-1") : mate ? "M" + Math.ceil((32000 - Math.abs(puntosBlancas)) / 2) : (Math.abs(puntosBlancas) / 100).toFixed(1);
-  $("evaltxt").textContent = t;
-  // el número va del lado del que va ganando: oscuro sobre la parte blanca, claro sobre la negra
-  $("evaltxt").style.color = puntosBlancas >= 0 ? "#333" : "#eee";
-  $("evaltxt").style.top = (puntosBlancas >= 0) !== girado ? "" : "2px"; $("evaltxt").style.bottom = (puntosBlancas >= 0) !== girado ? "2px" : "";
-}
-
-function dibujar(jaque = jaqueActual) {
-  const { tablero, turno } = parseFen(fen);
-  const t = $("tablero"); t.innerHTML = "";
-  const destinos = sel ? legales.filter((m) => m.startsWith(sel)).map((m) => m.slice(2, 4)) : [];
-  for (let i = 0; i < 64; i++) {
-    const r = girado ? i >> 3 : 7 - (i >> 3), f = girado ? 7 - (i & 7) : i & 7;
-    const sq = "abcdefgh"[f] + (r + 1);
-    const d = document.createElement("div");
-    d.className = "c " + ((r + f) % 2 ? "l" : "d");
-    d.dataset.sq = sq;
-    if (ultima && (ultima.slice(0, 2) === sq || ultima.slice(2, 4) === sq)) d.classList.add("ult");
-    if (sq === sel) d.classList.add("sel");
-    const p = tablero[sq];
-    if (jaque === true && p === (turno === "w" ? "K" : "k")) d.classList.add("jaque");
-    if (destinos.includes(sq)) { d.classList.add("dest"); if (p) d.classList.add("ocup"); }
-    if (p) d.appendChild(imgPieza(p));
-    if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
-    if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
-    t.appendChild(d);
-  }
-  barras(); listaJugadas();
-}
-
-async function actualizar() {
-  fen = await motor("fen"); legales = await motor("legales");
-  const est = await motor("estado"), jaque = await motor("enJaque");
-  const turno = fen.split(" ")[1];
-  jaqueActual = jaque; dibujar(jaque);
-  $("estado").classList.remove("fin");
-  if (est === 1) {
-    const ganador = turno === "w" ? "b" : "w";
-    $("estado").innerHTML = `<b>${automatico ? (ganador === "w" ? "Ganaron las blancas." : "Ganaron las negras.") : ganador === yo ? "¡Ganaste!" : "Ganó MK Chess."}</b> Jaque mate.`;
-    $("estado").classList.add("fin"); barraEval(ganador === "w" ? 32000 : -32000);
-    terminar(ganador === "w" ? "1-0" : "0-1", "por jaque mate"); return true;
-  }
-  if (est === 2 || est === 3) {
-    const motivo = est === 2 ? "Rey ahogado." : "Por repetición, 50 jugadas sin capturas ni peones, o material insuficiente.";
-    $("estado").innerHTML = "<b>Tablas.</b> " + motivo;
-    $("estado").classList.add("fin"); barraEval(0);
-    terminar("1/2-1/2", est === 2 ? "por rey ahogado" : "por repetición, regla de 50 jugadas o material insuficiente"); return true;
-  }
-  registrarPartida("*", "");
-  return false;
-}
-
-// ---------------- registro de partidas
-let partidaId = null, partidaFecha = null, finMostrado = false, ultimaConfig = null;
-function nuevaId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-function datosPartida(resultado, motivo) {
-  const d = { id: partidaId, fecha: partidaFecha, nombre: Partidas.nombre() || "Jugador", color: yo, fenInicial,
-    jugadas: historial.slice(), resultado, motivo, version: versionMotor, tiempo: tiempoMs };
-  if (automatico) { const mk = "MK Chess" + (versionMotor != null ? " v" + versionMotor : ""); Object.assign(d, { nombre: mk, color: "w", rival: mk, auto: true }); }
-  return d;
-}
-function registrarPartida(resultado, motivo) {
-  if (!partidaId || !historial.length) return;  // una partida sin jugadas no se registra
-  Partidas.registrar(datosPartida(resultado, motivo));
-  listarPartidas();
-}
-// Las jugadas de las partidas contra personas también sirven para aprender: se mandan solo las jugadas
-// (nada personal). El entrenamiento vuelve a evaluar cada posición con su propia búsqueda.
-const partidasEnviadas = new Set();
-async function enviarParaAprender() {
-  if (automatico || !partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
-  partidasEnviadas.add(partidaId);
-  try {
-    const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
-    if (!c.servidor) return;
-    fetch(c.servidor + "/humana", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fen: fenInicial, jugadas: historial.slice(0, 600).join(" ") }), keepalive: true }).catch(() => {});
-  } catch (e) {}
-}
-function terminar(resultado, motivo) {
-  if (!historial.length) return;
-  registrarPartida(resultado, motivo);
-  enviarParaAprender();
-  if (finMostrado) return;
-  finMostrado = true;
-  const n = Partidas.nombre() || "Vos";
-  const gana = resultado === "1-0" ? "w" : resultado === "0-1" ? "b" : null;
-  $("finTitulo").textContent = gana === null ? "Tablas" : automatico ? (gana === "w" ? "Ganaron las blancas" : "Ganaron las negras") : gana === yo ? `¡Ganó ${n}!` : "Ganó MK Chess";
-  $("pausa").hidden = true;
-  $("finSub").textContent = motivo.charAt(0).toUpperCase() + motivo.slice(1);
-  $("finYo").src = `piezas/${yo}K.svg`; $("finMotor").src = `piezas/${yo === "w" ? "b" : "w"}K.svg`;
-  $("finYo").classList.toggle("gana", gana === yo); $("finMotor").classList.toggle("gana", gana !== null && gana !== yo);
-  if (automatico) { $("finYo").src = "piezas/wK.svg"; $("finMotor").src = "piezas/bK.svg"; $("finYo").classList.toggle("gana", gana === "w"); $("finMotor").classList.toggle("gana", gana === "b"); }
-  $("finAviso").textContent = ""; $("finGuardar").disabled = false;
-  setTimeout(() => { if (!$("dlgFin").open) $("dlgFin").showModal(); }, 600);
-}
-
-// --------- mover piezas: tocar origen y destino, o arrastrar
-function piezaPropia(sq) {
-  const { tablero, turno } = parseFen(fen); const p = tablero[sq];
-  return p && !automatico && turno === yo && ((p === p.toUpperCase()) === (turno === "w"));
-}
-// Coronación como en chess.com: una columna con dama, caballo, torre y alfil sobre la casilla de llegada
-function elegirCoronacion(desde, hasta) {
-  return new Promise((listo) => {
-    const blanco = fen.split(" ")[1] === "w";
-    const f = "abcdefgh".indexOf(hasta[0]), r = +hasta[1] - 1;
-    const col = girado ? 7 - f : f, fila = girado ? r : 7 - r;
-    // se muestra el peón ya en la casilla de llegada mientras se elige
-    const celdaDesde = $("tablero").querySelector(`[data-sq="${desde}"] .p`); if (celdaDesde) celdaDesde.remove();
-    const capa = document.createElement("div"); capa.id = "promo";
-    const caja = document.createElement("div"); caja.className = "col" + (fila === 0 ? "" : " arriba");
-    caja.style.left = col * 12.5 + "%";
-    if (fila === 0) caja.style.top = "0"; else caja.style.bottom = "0";
-    const creado = performance.now();
-    const fin = (p) => { if (performance.now() - creado < 250) return; capa.remove(); listo(p); };
-    ["q", "n", "r", "b"].forEach((t) => {
-      const b = document.createElement("button"); b.type = "button"; b.dataset.p = t;
-      b.title = { q: "Dama", n: "Caballo", r: "Torre", b: "Alfil" }[t];
-      b.appendChild(imgPieza(blanco ? t.toUpperCase() : t));
-      b.onclick = (e) => { e.stopPropagation(); fin(t); };
-      caja.appendChild(b);
-    });
-    const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.textContent = "✕"; x.title = "Cancelar";
-    x.onclick = (e) => { e.stopPropagation(); fin(null); };
-    caja.appendChild(x);
-    capa.appendChild(caja);
-    capa.addEventListener("pointerdown", (e) => e.stopPropagation());
-    capa.addEventListener("click", (e) => { if (e.target === capa) fin(null); });
-    $("tablero").appendChild(capa);
-  });
-}
-async function intentar(desde, hasta) {
-  const cand = legales.filter((m) => m.startsWith(desde + hasta));
-  if (!cand.length) return false;
-  let jug = cand[0];
-  if (jug.length === 5) {
-    const gen = partida;
-    sel = null; dibujar(); eligiendo = true;
-    const p = await elegirCoronacion(desde, hasta);
-    eligiendo = false;
-    if (gen !== partida) return true;
-    if (!p) { dibujar(); return true; }
-    jug = desde + hasta + p;
-  }
-  sel = null; await mover(jug); return true;
-}
-let arrastre = null;
-$("tablero").addEventListener("pointerdown", (e) => {
-  const c = e.target.closest(".c"); if (!c || pensando || eligiendo) return;
-  const sq = c.dataset.sq;
-  if (sel && sel !== sq && !piezaPropia(sq)) { intentar(sel, sq).then((ok) => { if (!ok) { sel = null; dibujar(false); } }); return; }
-  if (!piezaPropia(sq)) { sel = null; dibujar(false); return; }
-  sel = sq; dibujar(false);
-  const img = $("tablero").querySelector(`[data-sq="${sq}"] .p`); if (!img) return;
-  const r = img.getBoundingClientRect();
-  arrastre = { desde: sq, x0: e.clientX, y0: e.clientY, tam: r.width, movio: false };
-  e.preventDefault();
-});
-window.addEventListener("pointermove", (e) => {
-  if (!arrastre) return;
-  if (!arrastre.movio && Math.hypot(e.clientX - arrastre.x0, e.clientY - arrastre.y0) < 5) return;
-  const f = $("fantasma");
-  if (!arrastre.movio) {
-    arrastre.movio = true;
-    const { tablero } = parseFen(fen);
-    f.innerHTML = ""; f.appendChild(imgPieza(tablero[arrastre.desde]));
-    f.style.width = f.style.height = arrastre.tam + "px"; f.style.display = "block";
-    const c = $("tablero").querySelector(`[data-sq="${arrastre.desde}"]`); if (c) c.classList.add("arrastrando");
-  }
-  f.style.left = e.clientX - arrastre.tam / 2 + "px"; f.style.top = e.clientY - arrastre.tam / 2 + "px";
-});
-window.addEventListener("pointerup", async (e) => {
-  if (!arrastre) return;
-  const a = arrastre; arrastre = null; $("fantasma").style.display = "none";
-  if (!a.movio) return;
-  const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest("#tablero .c");
-  if (!c || !(await intentar(a.desde, c.dataset.sq))) { sel = null; dibujar(false); }
-});
-
-async function mover(jug) {
-  const gen = partida;
-  try {
-    const san = await motor("san", jug);
-    await motor("jugar", jug); if (gen !== partida) return;
-    historial.push(jug); sanHist.push(san); ultima = jug;
-    if (await actualizar() || gen !== partida) return;
-    await turnoMotor();
-  } catch (e) {}
-}
-
-async function turnoMotor(reintento = false) {
-  const gen = partida, turno = fen.split(" ")[1];
-  if (!automatico && turno === yo) { $("estado").textContent = "Tu turno."; return; }
-  if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
-  pensando = true; $("estado").textContent = automatico ? `MK Chess está pensando con ${turno === "w" ? "blancas" : "negras"}…` : "MK Chess está pensando…";
-  try {
-    const r = await motor("pensar", tiempoMs);
-    const san = await motor("san", r.jugada);
-    await motor("jugar", r.jugada); if (gen !== partida) return;
-    historial.push(r.jugada); sanHist.push(san); ultima = r.jugada; pensando = false;
-    barraEval(turno === "w" ? r.puntos : -r.puntos);
-    if (await actualizar() || gen !== partida) return;
-    if (automatico) {
-      $("estado").innerHTML = `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad).`;
-      setTimeout(() => { if (gen === partida && !pausado) turnoMotor(); }, 400);  // una pausa corta para poder ver cada jugada
-      return;
-    }
-    $("estado").innerHTML = `MK Chess jugó <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad). Tu turno.`;
-  } catch (e) {
-    if (gen !== partida) return;
-    pensando = false;
-    if (!reintento) { partida++; turnoMotor(true); }  // un reintento automático
-  }
-}
-
-function formatoPuntos(p) {
-  if (Math.abs(p) > 31000) return (p > 0 ? "" : "-") + "mate en " + Math.ceil((32000 - Math.abs(p)) / 2);
-  return (p > 0 ? "+" : "") + (p / 100).toFixed(2);
-}
-
-// Empieza una partida nueva. Si el motor estaba pensando, lo corta (así los botones nunca se traban).
-async function empezarPartida(f, color, ms) {
-  const auto = color === "m"; if (auto) color = "w";
-  enviarParaAprender();  // la partida anterior, aunque haya quedado sin terminar
-  const gen = ++partida;
-  if (pensando) cortarMotor();
-  const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;
-  if (!(await motor("ponerFen", f))) {
-    // FEN inválido: se vuelve a dejar la partida que había
-    await reconstruir(); if (gen === partida && fen.split(" ")[1] !== yo) turnoMotor();
-    return false;
-  }
-  if (gen !== partida) return true;
-  yo = color; girado = yo === "b"; tiempoMs = ms; fenInicial = f;
-  automatico = auto; pausado = false; $("pausa").hidden = !auto; $("pausa").textContent = "Pausar";
-  partidaId = nuevaId(); partidaFecha = new Date().toISOString(); finMostrado = false;
-  historial = []; sanHist = []; ultima = null; sel = null;
-  numInicial = +(f.split(" ")[5] || 1); turnoInicial = f.split(" ")[1] || "w";
-  barraEval(0);
-  if (await actualizar() || gen !== partida) return true;
-  turnoMotor();
-  return true;
-}
-
-// ---------------- ventana "Nueva partida"
-let elColor = "w", laPos = "normal";
-function segmento(id, alElegir) {
-  $(id).querySelectorAll("button").forEach((b) => b.onclick = () => {
-    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); alElegir(b.dataset.v);
-  });
-}
-function elegirPos(v) {
-  laPos = v; $("posFen").hidden = v !== "fen"; $("posFoto").hidden = v !== "foto"; $("nuevaError").textContent = "";
-  ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado);
-  if (v === "fen") desdeFen(); else detalles();
-  $("segPos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
-}
-segmento("segColor", (v) => { elColor = v; $("notaAuto").hidden = v !== "m"; });
-segmento("segPos", elegirPos);
-function abrirNueva(pos) {
-  $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
-  if (pos) elegirPos(pos);
-  if (!$("dlgNueva").open) $("dlgNueva").showModal();
-}
-$("nueva").onclick = () => abrirNueva();
-$("cancelarNueva").onclick = () => $("dlgNueva").close();
-$("dlgNueva").addEventListener("click", (e) => { if (e.target === $("dlgNueva")) $("dlgNueva").close(); });
-$("empezar").onclick = async () => {
-  let f = INICIAL;
-  if (laPos === "fen") {
-    if (!$("fen").value.trim()) { $("nuevaError").textContent = "Pegá un FEN para empezar desde esa posición."; return; }
-    if (!casillasPos()) { $("nuevaError").textContent = "Ese FEN no es válido. Revisalo y probá de nuevo."; return; }
-    f = fenConDetalles();
-  } else if (laPos === "foto") {
-    if (!fotoCas) { $("nuevaError").textContent = "Primero elegí una foto del tablero."; return; }
-    f = fenConDetalles();
-  }
-  const nom = $("nombre").value.trim().slice(0, 24);
-  if (nom) Partidas.ponerNombre(nom);
-  const color = elColor === "r" ? (Math.random() < 0.5 ? "w" : "b") : elColor;
-  $("empezar").disabled = true;
-  try {
-    const ok = await empezarPartida(f, color, +$("tiempo").value);
-    if (ok) ultimaConfig = { f, color: elColor, ms: +$("tiempo").value };
-    if (!ok) {
-      $("nuevaError").textContent = laPos === "foto" ? "Esa posición no es válida: revisá que haya exactamente un rey de cada color y que el rey del lado que no mueve no esté en jaque."
-        : "Ese FEN no es válido. Revisalo y probá de nuevo.";
-      return;
-    }
-    $("dlgNueva").close();
-    if (!automatico && color === yo && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin"))
-      $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
-  } catch (e) {} finally { $("empezar").disabled = false; }
-};
-
-$("deshacer").onclick = async () => {
-  if (!historial.length) return;
-  if (automatico) return deshacerAuto();
-  const gen = ++partida;
-  const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;
-  try {
-    if (pensando) {
-      // el motor estaba pensando su respuesta: se corta y se saca tu última jugada
-      cortarMotor(); historial.pop(); sanHist.pop(); await reconstruir();
-    } else {
-      await motor("deshacer"); historial.pop(); sanHist.pop();
-    }
-    if ((await motor("fen")).split(" ")[1] !== yo && historial.length) { await motor("deshacer"); historial.pop(); sanHist.pop(); }
-    if (gen !== partida) return;
-    ultima = historial[historial.length - 1] || null; sel = null; finMostrado = false;
-    await actualizar();
-    if (fen.split(" ")[1] !== yo) turnoMotor(); else $("estado").textContent = "Jugada deshecha. Tu turno.";
-  } catch (e) {}
-};
-// motor contra motor: deshacer saca la última jugada y deja la partida en pausa
-async function deshacerAuto() {
-  const gen = ++partida; pausado = true; $("pausa").textContent = "Seguir";
-  try {
-    if (pensando) { cortarMotor(); await reconstruir(); }
-    await motor("deshacer"); historial.pop(); sanHist.pop();
-    if (gen !== partida) return;
-    ultima = historial[historial.length - 1] || null; finMostrado = false;
-    if (!(await actualizar())) $("estado").textContent = "Jugada deshecha. Pausado: tocá \"Seguir\" para que el motor siga jugando.";
-  } catch (e) {}
-}
-$("pausa").onclick = async () => {
-  if (!automatico || $("estado").classList.contains("fin")) return;
-  pausado = !pausado; $("pausa").textContent = pausado ? "Seguir" : "Pausar";
-  if (pausado) {
-    if (pensando) { ++partida; cortarMotor(); try { await reconstruir(); } catch (e) {} }
-    $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando.";
-  } else turnoMotor();
-};
-$("analizar").onclick = async () => {
-  if (pensando || eligiendo || $("estado").classList.contains("fin")) return;
-  if (automatico && !pausado) { $("estado").textContent = "Para analizar, primero pausá la partida."; return; }
-  const gen = partida; pensando = true; $("estado").textContent = "Analizando…";
-  try {
-    const r = await motor("pensar", 3000); const san = await motor("san", r.jugada);
-    if (gen !== partida) return; pensando = false;
-    const turno = fen.split(" ")[1]; barraEval(turno === "w" ? r.puntos : -r.puntos);
-    $("estado").innerHTML = `MK Chess jugaría <b>${san}</b> (evaluación ${formatoPuntos(turno === "w" ? r.puntos : -r.puntos)} desde el lado de las blancas).`;
-  } catch (e) { if (gen === partida) pensando = false; }
-};
-
-// ---------------- fin de partida y lista de partidas
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-$("finSalir").onclick = () => $("dlgFin").close();
-$("dlgFin").addEventListener("click", (e) => { if (e.target === $("dlgFin")) $("dlgFin").close(); });
-$("finRevisar").onclick = () => { location.href = "revisar.html?id=" + encodeURIComponent(partidaId); };
-$("finOtra").onclick = async () => {
-  $("dlgFin").close();
-  const c = ultimaConfig || { f: INICIAL, color: yo, ms: tiempoMs };
-  const color = c.color === "r" ? (Math.random() < 0.5 ? "w" : "b") : c.color;
-  await empezarPartida(c.f, color, c.ms);
-  if (!automatico && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin")) $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
-};
-const AVISO_GUARDAR = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
-  lleno: "Ya tenés 5 partidas guardadas y no se pueden borrar, así que no entra otra.", no: "No se pudo guardar (el navegador no deja guardar datos)." };
-function guardarPartida(id, aviso) { const r = Partidas.guardar(id); aviso(AVISO_GUARDAR[r]); listarPartidas(); if (r === "ok") nube(); return r; }
-// copia en la nube de las guardadas: se puede recuperar en otro navegador con el código
-async function nube() {
-  const r = await Partidas.sincronizar();
-  const cod = Partidas.codigo();
-  if (!r.nube) { $("nubeInfo").innerHTML = "Las guardadas están en este navegador. La copia en la nube se activa cuando esté conectado el servidor."; return; }
-  listarPartidas();
-  $("nubeInfo").innerHTML = `Copia en la nube: ${r.enNube} de ${r.total} guardadas.${r.bajadas ? ` Se recuperaron ${r.bajadas}.` : ""} ` +
-    `Tu código para recuperarlas en otro navegador: <b style="font-family:ui-monospace,monospace;color:var(--text)">${esc(cod)}</b> · <a href="#" id="otroCodigo" style="color:var(--accent)">usar otro código</a>`;
-  $("otroCodigo").onclick = (e) => { e.preventDefault(); $("recuperar").hidden = false; $("codigoNube").focus(); };
-}
-$("usarCodigo").onclick = async () => {
-  if (!Partidas.ponerCodigo($("codigoNube").value)) { $("nubeInfo").textContent = "Ese código no es válido: son 12 letras y números."; return; }
-  $("recuperar").hidden = true; $("nubeInfo").textContent = "Buscando tus partidas…"; await nube();
-};
-async function compartir(p, aviso) {
-  const url = Partidas.linkCompartir(p);
-  try {
-    if (navigator.share) { await navigator.share({ title: "Partida contra MK Chess", url }); return; }
-  } catch (e) { if (e.name === "AbortError") return; }
-  try { await navigator.clipboard.writeText(url); aviso("Link copiado: pegalo donde quieras."); }
-  catch (e) { prompt("Copiá este link:", url); }
-}
-$("finGuardar").onclick = () => { if (guardarPartida(partidaId, (t) => ($("finAviso").textContent = t)) === "ok") $("finGuardar").disabled = true; };
-$("finCompartir").onclick = () => { const p = Partidas.buscar(partidaId); if (p) compartir(p, (t) => ($("finAviso").textContent = t)); };
-
-let tabPartidas = "recientes";
-$("tabRec").onclick = () => { tabPartidas = "recientes"; listarPartidas(); };
-$("tabGua").onclick = () => { tabPartidas = "guardadas"; listarPartidas(); };
-function listarPartidas() {
-  const d = Partidas.leer();
-  $("tabRec").classList.toggle("on", tabPartidas === "recientes"); $("tabGua").classList.toggle("on", tabPartidas === "guardadas");
-  $("tabGua").textContent = `Guardadas (${d.guardadas.length}/${Partidas.MAX_GUARDADAS})`;
-  const lista = d[tabPartidas], guardadas = new Set(d.guardadas.map((x) => x.id));
-  if (!lista.length) {
-    $("listaPartidas").innerHTML = `<p class="nota" style="margin:0">${tabPartidas === "recientes" ? "Todavía no jugaste ninguna partida en este navegador." : "Todavía no guardaste ninguna. Al terminar una partida tocá \"Guardar partida\"."}</p>`;
-    return;
-  }
-  $("listaPartidas").innerHTML = lista.map((p) => {
-    const gana = p.resultado === "1-0" ? "w" : p.resultado === "0-1" ? "b" : null;
-    const [cl, letra, txt] = p.resultado === "*" ? ["s", "…", "Sin terminar"] : gana === null ? ["t", "½", "Tablas"] : p.auto ? ["t", gana === "w" ? "B" : "N", gana === "w" ? "Ganaron blancas" : "Ganaron negras"] : gana === p.color ? ["g", "G", "Ganada"] : ["p", "P", "Perdida"];
-    const movs = Math.ceil(p.jugadas.length / 2);
-    const fecha = new Date(p.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
-    return `<div class="partida" data-id="${esc(p.id)}"><div class="res ${cl}" title="${txt}">${letra}</div>
-      <div class="info"><b>${p.auto ? (gana === null ? txt : p.resultado === "*" ? txt : gana === "w" ? "Ganaron blancas" : "Ganaron negras") : txt}</b> ${p.auto ? "MK Chess contra sí mismo" : `con ${p.color === "w" ? "blancas" : "negras"} vs MK Chess`}${p.version != null ? " v" + esc(p.version) : ""}<div>${fecha} · ${movs} jugada${movs === 1 ? "" : "s"}</div></div>
-      <div class="acc"><button type="button" data-a="rev">Revisar</button>${tabPartidas === "recientes" && !guardadas.has(p.id) ? `<button type="button" data-a="gua" title="Guardar">Guardar</button>` : ""}<button type="button" data-a="com" title="Compartir">Compartir</button></div></div>`;
-  }).join("");
-}
-$("listaPartidas").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  const id = b.closest(".partida").dataset.id, p = Partidas.buscar(id); if (!p) return;
-  const aviso = (t) => ($("notaPartidas").textContent = t);
-  if (b.dataset.a === "rev") location.href = "revisar.html?id=" + encodeURIComponent(id);
-  if (b.dataset.a === "gua") guardarPartida(id, aviso);
-  if (b.dataset.a === "com") compartir(p, aviso);
-});
-listarPartidas(); nube();
-
-// ---------------- ELO
-function graficar(vers) {
-  const svg = $("grafico"); const W = svg.clientWidth || 500, H = 200, m = { l: 44, r: 10, t: 12, b: 24 };
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (vers.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="#9aa3ad" text-anchor="middle" font-size="13">El gráfico aparece cuando el motor apruebe su primera mejora.</text>`; return; }
-  const xs = vers.map((v) => new Date(v.fecha).getTime()), ys = vers.map((v) => v.elo);
-  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10; if (x1 === x0) x1 = x0 + 1;
-  const X = (x) => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r), Y = (y) => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
-  let s = "";
-  for (let k = 0; k <= 4; k++) { const y = y0 + (y1 - y0) * k / 4; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(y)}" y2="${Y(y)}" stroke="#2a313c"/><text x="${m.l - 6}" y="${Y(y) + 4}" fill="#9aa3ad" font-size="11" text-anchor="end">${Math.round(y)}</text>`; }
-  s += `<polyline fill="none" stroke="#4fa3ff" stroke-width="2.5" points="${vers.map((v, i) => X(xs[i]) + "," + Y(ys[i])).join(" ")}"/>`;
-  vers.forEach((v, i) => { s += `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="3.5" fill="#4fa3ff"><title>v${v.version}: ${Math.round(v.elo)} (${new Date(v.fecha).toLocaleString()})</title></circle>`; });
-  svg.innerHTML = s;
-}
-
-const FASES = { compilar: "preparando el motor", selfplay: "jugando partidas contra sí mismo", ajustar: "aprendiendo de las partidas", match: "probando la versión nueva contra la actual", publicar: "registrando el resultado" };
-async function estadoVivo() {
-  try {
-    const api = "https://api.github.com/repos/elrinodesco/MK-Chess/actions";
-    const runs = await (await fetch(`${api}/workflows/entrenar.yml/runs?per_page=1`)).json();
-    const run = runs.workflow_runs && runs.workflow_runs[0];
-    if (!run) { $("vivo").textContent = "El entrenamiento todavía no arrancó."; return; }
-    const hace = Math.round((Date.now() - new Date(run.run_started_at || run.created_at)) / 60000);
-    if (run.status !== "in_progress" && run.status !== "queued") {
-      $("vivo").textContent = `Última ronda terminada (${run.conclusion === "success" ? "bien" : "con error"}). La siguiente arranca enseguida.`; return;
-    }
-    const jobs = await (await fetch(`${api}/runs/${run.id}/jobs?per_page=50`)).json();
-    const activos = (jobs.jobs || []).filter((j) => j.status === "in_progress").map((j) => j.name.split(" ")[0]);
-    const fase = Object.keys(FASES).find((f) => activos.includes(f));
-    const maquinas = activos.length;
-    $("vivo").innerHTML = `<b>Ronda de entrenamiento en curso</b> (empezó hace ${hace} min): ${fase ? FASES[fase] : "esperando máquinas libres"}` + (maquinas > 1 ? ` en ${maquinas} máquinas a la vez.` : ".");
-  } catch (e) { $("vivo").textContent = "No pude consultar el estado del entrenamiento."; }
-}
-
-async function cargarEloExterno() {
-  let d = null;
-  for (const url of [REPO_RAW_EXT + "?t=" + Date.now(), "elo_externo.json?t=" + Date.now()]) {
-    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { d = await r.json(); break; } } catch (e) {}
-  }
-  if (!d || !d.externo || !d.externo.length) return;
-  const m = d.externo[d.externo.length - 1];
-  $("xElo").textContent = `${m.elo} ± ${m.error}`;
-  eloMotor = m.elo; if (fen) barras();
-  $("xPart").textContent = m.partidas.toLocaleString("es-AR");
-  $("xRivales").innerHTML = Object.entries(m.rivales).map(([r, v]) => `<tr><td>${r}</td><td>${v.ganadas}</td><td>${v.tablas}</td><td>${v.perdidas}</td></tr>`).join("");
-  $("xNota").textContent = d.nota + ` Medición del ${new Date(m.fecha).toLocaleString("es-AR")}` + (m.version != null ? ` con la versión v${m.version}.` : ".") + " El ± es el margen de error con 95% de confianza.";
-}
-
-async function cargarElo() {
-  cargarEloExterno();
-  let d = null;
-  for (const url of [REPO_RAW + "?t=" + Date.now(), "elo.json?t=" + Date.now()]) {
-    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { d = await r.json(); break; } } catch (e) {}
-  }
-  if (!d) { $("nota").textContent = "Todavía no hay datos de entrenamiento."; return; }
-  const v = d.versiones[d.versiones.length - 1];
-  $("sElo").textContent = Math.round(v.elo);
-  $("sVer").textContent = "v" + v.version;
-  versionMotor = v.version; if (fen) barras();
-  $("sPart").textContent = (d.partidas_selfplay_total || 0).toLocaleString("es-AR");
-  graficar(d.versiones);
-  $("nota").textContent = d.nota + " Última actualización: " + new Date(d.ultima_actualizacion).toLocaleString("es-AR") + ".";
-  $("rondas").innerHTML = (d.rondas || []).slice(-12).reverse().map((r) =>
-    `<tr><td>${new Date(r.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.aceptada ? "ok" : "no"}">${r.aceptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin rondas todavía.</td></tr>`;
-}
-
-
-// ---------------- Detalles de la posición: turno, enroques y captura al paso (para FEN y foto)
-// casillas: arreglo de 64 con "." o la pieza, empezando por a8 (como en la foto)
-function casillasDeFen(f) {
-  const filas = (f.trim().split(/\s+/)[0] || "").split("/");
-  if (filas.length !== 8) return null;
-  const cas = [];
-  for (const fila of filas) {
-    let n = 0;
-    for (const ch of fila) {
-      if (/[1-8]/.test(ch)) { for (let k = 0; k < +ch; k++) cas.push("."); n += +ch; }
-      else if (/[KQRBNPkqrbnp]/.test(ch)) { cas.push(ch); n++; }
-      else return null;
-    }
-    if (n !== 8) return null;
-  }
-  return cas;
-}
-function casillasPos() { return laPos === "foto" ? fotoCas : laPos === "fen" ? casillasDeFen($("fen").value) : null; }
-const idx = (sq) => (8 - +sq[1]) * 8 + "abcdefgh".indexOf(sq[0]);
-// enroques que tienen sentido: el rey y la torre en su casilla original
-function enroquesPosibles(cas) {
-  return { K: cas[60] === "K" && cas[63] === "R", Q: cas[60] === "K" && cas[56] === "R",
-           k: cas[4] === "k" && cas[7] === "r", q: cas[4] === "k" && cas[0] === "r" };
-}
-// casillas de captura al paso posibles: el rival pudo haber avanzado un peón dos casillas
-// y hay un peón propio al lado para comerlo
-function alPasoPosibles(cas, turno) {
-  const res = [];
-  for (let c = 0; c < 8; c++) {
-    const col = "abcdefgh"[c];
-    const [rPeon, rDest, rOrig, peonRival, peonMio] = turno === "w" ? [5, 6, 7, "p", "P"] : [4, 3, 2, "P", "p"];
-    if (cas[idx(col + rPeon)] !== peonRival || cas[idx(col + rDest)] !== "." || cas[idx(col + rOrig)] !== ".") continue;
-    const comen = [c - 1, c + 1].filter((x) => x >= 0 && x < 8 && cas[idx("abcdefgh"[x] + rPeon)] === peonMio).map((x) => "abcdefgh"[x] + rPeon);
-    if (comen.length) res.push({ sq: col + rDest, peon: col + rPeon, desde: col + rOrig, comen });
-  }
-  return res;
-}
-// pone las opciones según el tablero; "pref" trae lo que decía el FEN (si lo había)
-function detalles(pref) {
-  const cas = casillasPos();
-  $("posDetalles").hidden = !cas || laPos === "normal";
-  if (!cas) return;
-  if (pref && pref.turno) $("posTurno").value = pref.turno;
-  const turno = $("posTurno").value, posibles = enroquesPosibles(cas);
-  const faltan = [];
-  for (const e of ["K", "Q", "k", "q"]) {
-    const box = $("e" + e);
-    if (pref) box.checked = pref.enroques.includes(e);
-    else if (!box.dataset.tocado) box.checked = posibles[e];
-    if (!posibles[e]) { box.checked = false; faltan.push(e); }
-    box.disabled = !posibles[e]; $("l" + e).classList.toggle("no", !posibles[e]);
-  }
-  $("notaEnr").textContent = faltan.length === 4 ? "Ningún enroque es posible: los reyes o las torres no están en su casilla original."
-    : "Marcá solo los enroques que de verdad se pueden hacer: si el rey o esa torre ya se movieron antes en la partida, desmarcalo." +
-      (faltan.length ? " Los que aparecen apagados no son posibles porque el rey o la torre no están en su casilla original." : "");
-  const ap = alPasoPosibles(cas, turno), antes = pref ? pref.alPaso : $("posAlPaso").value;
-  const rival = turno === "w" ? "las negras" : "las blancas";
-  $("posAlPaso").innerHTML = `<option value="-">Ninguna</option>` + ap.map((a) =>
-    `<option value="${a.sq}">Sí, en ${a.sq} (${rival} jugaron ${a.desde}-${a.peon})</option>`).join("");
-  $("posAlPaso").value = ap.some((a) => a.sq === antes) ? antes : "-";
-  $("posAlPaso").disabled = !ap.length;
-  $("notaAlPaso").textContent = ap.length ? "Elegí \"Sí\" solo si la última jugada del rival fue justo ese avance de dos casillas. Puede comer " + ap.map((x) => `en ${x.sq} el peón de ${x.comen.join(" o ")}`).join("; ") + "."
-    : "En esta posición ningún peón puede comer al paso.";
-}
-// lee turno, enroques y al paso del FEN escrito
-function desdeFen() {
-  const p = $("fen").value.trim().split(/\s+/);
-  detalles(p.length >= 2 ? { turno: p[1] === "b" ? "b" : "w", enroques: p[2] || "-", alPaso: p[3] || "-" } : undefined);
-}
-function fenConDetalles() {
-  const cas = casillasPos();
-  let pos = casillasAFen(cas, "w").split(" ")[0];
-  const enr = ["K", "Q", "k", "q"].filter((e) => $("e" + e).checked && !$("e" + e).disabled).join("") || "-";
-  const ap = $("posAlPaso").disabled ? "-" : $("posAlPaso").value;
-  const p = laPos === "fen" ? $("fen").value.trim().split(/\s+/) : [];
-  const medio = /^\d+$/.test(p[4] || "") ? p[4] : "0", num = /^\d+$/.test(p[5] || "") ? p[5] : "1";
-  return `${pos} ${$("posTurno").value} ${enr} ${ap} ${medio} ${num}`;
-}
-$("fen").addEventListener("input", desdeFen);
-$("posTurno").addEventListener("change", () => detalles());
-["K", "Q", "k", "q"].forEach((e) => $("e" + e).addEventListener("change", () => ($("e" + e).dataset.tocado = "1")));
-
-// ---------------- Foto a FEN
-let fotoCas = null, fotoDudas = [], fotoPieza = "P";
-function dibujarEditor() {
-  const t = $("editorTablero"); t.innerHTML = "";
-  fotoCas.forEach((p, i) => {
-    const r = 7 - (i >> 3), f = i & 7, d = document.createElement("div");
-    d.className = "c " + ((r + f) % 2 ? "l" : "d") + (fotoDudas.includes(i) ? " duda" : "");
-    if (p !== ".") d.appendChild(imgPieza(p));
-    d.onclick = () => { fotoCas[i] = fotoCas[i] === fotoPieza ? "." : fotoPieza; fotoDudas = fotoDudas.filter((k) => k !== i); dibujarEditor(); detalles(); };
-    t.appendChild(d);
-  });
-}
-(function armarPaleta() {
-  const pal = $("paleta");
-  [".", "K", "Q", "R", "B", "N", "P", "k", "q", "r", "b", "n", "p"].forEach((p) => {
-    const b = document.createElement("button"); b.title = p === "." ? "Borrar" : p;
-    if (p === ".") b.textContent = "✕"; else b.appendChild(imgPieza(p));
-    b.onclick = () => { fotoPieza = p; [...pal.children].forEach((x) => x.classList.remove("on")); b.classList.add("on"); };
-    if (p === "P") b.classList.add("on");
-    pal.appendChild(b);
-  });
-})();
-// La foto se achica (las de la cámara del iPhone tienen 12 millones de puntos y no hace
-// falta tanto) y se reconoce en un Web Worker, así la página no se traba mientras tanto.
-const FOTO_MAX = 1800;
-let fotoGen = 0, fotoWorker = null, fotoPend = {};
-function reconocerEnWorker(base) {
-  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return null;
-  try {
-    if (!fotoWorker) {
-      fotoWorker = new Worker("foto_worker.js");
-      fotoWorker.onmessage = (e) => { const p = fotoPend[e.data.id]; delete fotoPend[e.data.id]; if (p) e.data.error ? p.mal(new Error(e.data.error)) : p.ok(e.data.res); };
-      fotoWorker.onerror = (e) => { e.preventDefault(); for (const k in fotoPend) fotoPend[k].mal(new Error("worker")); fotoPend = {}; fotoWorker.terminate(); fotoWorker = null; };
-    }
-    const d = base.getContext("2d").getImageData(0, 0, base.width, base.height), id = ++fotoGen;
-    return new Promise((ok, mal) => {
-      fotoPend[id] = { ok, mal };
-      fotoWorker.postMessage({ id, ancho: d.width, alto: d.height, pix: d.data.buffer }, [d.data.buffer]);
-    });
-  } catch (e) { return null; }
-}
-let fotoTurno = 0;
-async function procesarFoto(archivo) {
-  if (!archivo) return;
-  const yoTurno = ++fotoTurno, sigo = () => yoTurno === fotoTurno;
-  const estado = (t) => { if (sigo()) $("fotoEstado").textContent = t; };
-  estado("Abriendo la foto…"); $("editor").style.display = "none"; $("fotoCanvas").style.display = "none";
-  fotoCas = null; detalles(); $("empezar").disabled = true;
-  try {
-    const img = new Image(), url = URL.createObjectURL(archivo);
-    img.src = url;
-    try { await img.decode(); } catch (e) {
-      estado("No pude abrir esa imagen. Probá con una captura de pantalla (PNG o JPG) o sacá la foto de nuevo."); return;
-    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
-    if (!sigo()) return;
-    const k0 = Math.min(1, FOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-    const base = document.createElement("canvas");
-    base.width = Math.max(1, Math.round(img.naturalWidth * k0)); base.height = Math.max(1, Math.round(img.naturalHeight * k0));
-    const gb = base.getContext("2d", { willReadFrequently: true });
-    gb.imageSmoothingQuality = "high"; gb.drawImage(img, 0, 0, base.width, base.height);
-    estado("Buscando el tablero y reconociendo las piezas… (puede tardar unos segundos)");
-    $("fotoEstado").scrollIntoView({ block: "nearest", behavior: "smooth" });
-    await new Promise((r) => setTimeout(r, 30));
-    const t0 = performance.now();
-    let res = null;
-    const enWorker = reconocerEnWorker(base);
-    if (enWorker) { try { res = await enWorker; } catch (e) { res = null; } }
-    if (!sigo()) return;
-    if (!res) res = await reconocerFoto(base);  // si el navegador no tiene Worker con OffscreenCanvas
-    if (!sigo()) return;
-    // se muestra solo la zona del tablero (con un margen), no la captura entera
-    const R = res.rect, rw = R.ladoX || R.lado, rh = R.ladoY || R.lado, mg = 0.08 * Math.max(rw, rh);
-    const sx = Math.max(0, R.x - mg), sy = Math.max(0, R.y - mg);
-    const sw = Math.min(base.width, R.x + rw + mg) - sx, sh = Math.min(base.height, R.y + rh + mg) - sy;
-    const cv = $("fotoCanvas"), k = Math.min(1, 800 / sw); cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
-    const g = cv.getContext("2d"); g.drawImage(base, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-    g.strokeStyle = "#4fa3ff"; g.lineWidth = 3; g.strokeRect((R.x - sx) * k, (R.y - sy) * k, rw * k, rh * k);
-    cv.style.display = "block";
-    fotoCas = res.casillas; fotoDudas = res.dudosas; dibujarEditor(); $("editor").style.display = "block";
-    ["K", "Q", "k", "q"].forEach((e) => delete $("e" + e).dataset.tocado); detalles();
-    estado(`Tablero encontrado (recuadro azul) y piezas reconocidas en ${(Math.round(performance.now() - t0) / 1000).toFixed(1).replace(".", ",")} s.` +
-      (res.girado ? " La foto estaba desde el lado de las negras: la giré." : "") +
-      (res.dudosas.length ? ` ${res.dudosas.length} casilla(s) con dudas (borde rojo).` : "") + " Revisá el tablero de abajo antes de empezar.");
-    cv.scrollIntoView({ block: "start", behavior: "smooth" });
-  } catch (e) {
-    estado("Algo falló al leer la foto (" + (e && e.message || e) + "). Probá de nuevo o con otra captura.");
-  } finally { if (sigo()) $("empezar").disabled = false; }
-}
-$("fotoArchivo").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; procesarFoto(f); };
-document.addEventListener("paste", (e) => { const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/")); if (it) { abrirNueva("foto"); procesarFoto(it.getAsFile()); } });
-$("fotoGirar").onclick = () => { fotoCas.reverse(); fotoDudas = fotoDudas.map((i) => 63 - i); dibujarEditor(); detalles(); };
-(async () => {
-  girado = false; partidaId = nuevaId(); partidaFecha = new Date().toISOString();
-  await actualizar();
-  $("estado").textContent = "Tu turno. Jugás con blancas. Para elegir color o empezar desde otra posición, tocá \"Nueva partida\".";
-  const q = new URLSearchParams(location.search);
-  if (q.get("fen")) {
-    $("fen").value = q.get("fen");
-    abrirNueva("fen");
-    const modo = q.get("modo") === "simular" ? "m" : (q.get("fen").split(" ")[1] === "b" ? "b" : "w");
-    $("segColor").querySelector(`button[data-v="${modo}"]`).click();
-    history.replaceState(null, "", location.pathname);
-  }
-  cargarElo(); setInterval(cargarElo, 30000);
-  estadoVivo(); setInterval(estadoVivo, 120000);
-})();
-</script>
+<script src="app.js"></script>
 </body>
 </html>

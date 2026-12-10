@@ -113,6 +113,44 @@ EXPORT("volunteer_game") const char* volunteer_game(unsigned hi, unsigned lo, in
     if (!listo) { Search::set_hash(4); listo = true; }  // mismo tamano que el entrenamiento: misma partida
     return ret(Learn::partida_voluntario((uint64_t(hi) << 32) | lo, uint64_t(nodes)));
 }
+// Análisis con varias líneas: piensa "ms" en total repartido entre "lineas" búsquedas.
+// La línea 2 se busca sin la jugada de la línea 1, la 3 sin las dos anteriores, etc.
+// Devuelve una línea de texto por variante: "puntos profundidad uci1,uci2,... san1 san2 ..."
+// (puntos desde el lado que mueve).
+EXPORT("analyze") const char* analyze(int ms, int lineas) {
+    MoveList legal;
+    pos.legal_moves(legal);
+    if (lineas < 1) lineas = 1;
+    if (lineas > legal.size) lineas = legal.size;
+    std::string s;
+    SearchLimits lim;
+    for (int k = 0; k < lineas; k++) {
+        // la primera línea se lleva la mitad del tiempo; las demás se reparten el resto
+        lim.movetime = lineas == 1 ? ms : k == 0 ? ms / 2 : ms / 2 / (lineas - 1);
+        if (lim.movetime < 30) lim.movetime = 30;
+        Position copy = pos;
+        SearchResult r = Search::think(copy, lim, false);
+        if (r.best == NO_MOVE) break;
+        std::vector<Move> pv = r.pv;
+        if (pv.empty() || pv[0] != r.best) pv.assign(1, r.best);
+        Position p = pos;
+        std::string uci, san;
+        for (size_t i = 0; i < pv.size() && i < 16; i++) {
+            MoveList l2;
+            p.legal_moves(l2);
+            bool ok = false;
+            for (int j = 0; j < l2.size; j++) ok |= l2.moves[j] == pv[i];
+            if (!ok) break;
+            uci += (i ? "," : "") + move_to_uci(pv[i]);
+            san += (i ? " " : "") + p.san(pv[i]);
+            p.do_move(pv[i]);
+        }
+        s += std::to_string(r.score) + " " + std::to_string(r.depth) + " " + uci + " " + san + "\n";
+        if (k == 0) { last_score = r.score; last_depth = r.depth; }
+        lim.excluir.push_back(r.best);
+    }
+    return ret(s);
+}
 EXPORT("evaluate") int evaluate() { return Eval::evaluate(pos); }
 
 // La libreria estandar de WASI viene sin soporte de excepciones: si algo
