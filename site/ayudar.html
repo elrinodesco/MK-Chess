@@ -113,7 +113,7 @@ async function actualizarPesos() {
 
 function crearWorkers(n) {
   while (workers.length < n) {
-    const wk = new Worker("voluntario_worker.js");
+    const wk = new Worker("voluntario_worker.js?v=__VERSION__");
     wk.onmessage = (e) => {
       const m = e.data;
       if (m.tipo === "partida" && m.version === version) { pendientes.push(m.texto); jugadas++; mostrar(); }

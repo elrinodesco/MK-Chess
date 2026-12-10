@@ -1,8 +1,10 @@
 // Juega partidas de entrenamiento en segundo plano para el modo voluntario
-importScripts("motor.js");
+// la versión viene en el link del worker (?v=...): así el navegador no usa archivos viejos guardados
+const V = new URLSearchParams(self.location.search).get("v") || "";
+importScripts("motor.js?v=" + V);
 let motor = null, activo = false, nodos = 5000, version = null;
 const listo = (async () => {
-  const bytes = await (await fetch("mkchess.wasm")).arrayBuffer();
+  const bytes = await (await fetch("mkchess.wasm?v=" + V)).arrayBuffer();
   motor = await cargarMotor(bytes);
 })();
 function semilla() { const a = new Uint32Array(2); crypto.getRandomValues(a); return a; }

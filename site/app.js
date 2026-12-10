@@ -13,7 +13,7 @@ const REPO_RAW_EXT = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/mai
 // ---------------- el motor corre en un Web Worker
 let worker, pedidos = 0, esperando = {}, reconstruyendo = false;
 function crearWorker() {
-  worker = new Worker("worker.js");
+  worker = new Worker("worker.js?v=" + VERSION);
   worker.onmessage = (e) => { const cb = esperando[e.data.id]; delete esperando[e.data.id]; if (cb) cb(e.data.res); };
   // si el worker se cae (por ejemplo, el celular lo cierra por memoria) se avisa a todos los pedidos pendientes
   worker.onerror = () => { const p = esperando; esperando = {}; Object.values(p).forEach((cb) => cb({ error: "el motor se cerró" })); };
@@ -488,7 +488,9 @@ async function analizar(auto) {
     mostrarLineas([r[0], ...resto], f); dibujar();
     if (!auto) estadoTurno();
     if (!auto && !analisis && fen.split(" ")[1] === yo) $("estado").textContent = "Tu turno.";
-  } catch (e) { if (gen === partida) pensando = false; }
+  } catch (e) {
+    if (gen === partida) { pensando = false; limpiarLineas(); $("mejorJug").textContent = "No se pudo analizar. Probá de nuevo."; }
+  }
   finally { $("analizar").disabled = false; }
 }
 $("analizar").onclick = () => analizar(false);
@@ -992,7 +994,7 @@ function reconocerEnWorker(base) {
   if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return null;
   try {
     if (!fotoWorker) {
-      fotoWorker = new Worker("foto_worker.js");
+      fotoWorker = new Worker("foto_worker.js?v=" + VERSION);
       fotoWorker.onmessage = (e) => { const p = fotoPend[e.data.id]; delete fotoPend[e.data.id]; if (p) e.data.error ? p.mal(new Error(e.data.error)) : p.ok(e.data.res); };
       fotoWorker.onerror = (e) => { e.preventDefault(); for (const k in fotoPend) fotoPend[k].mal(new Error("worker")); fotoPend = {}; fotoWorker.terminate(); fotoWorker = null; };
     }

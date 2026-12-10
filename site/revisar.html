@@ -139,7 +139,8 @@
     </div>
   </form>
 </dialog>
-<script src="partidas.js"></script>
+<script>const VERSION = "__VERSION__";  // la página publicada pone acá el commit</script>
+<script src="partidas.js?v=__VERSION__"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -154,7 +155,7 @@ function parseFen(f) {
 }
 
 // ---------- motor en segundo plano
-const worker = new Worker("worker.js"); let pedidos = 0; const esperando = {};
+const worker = new Worker("worker.js?v=" + VERSION); let pedidos = 0; const esperando = {};
 worker.onmessage = (e) => { const cb = esperando[e.data.id]; delete esperando[e.data.id]; if (cb) cb(e.data.res); };
 function motor(cmd, ...args) {
   return new Promise((ok, mal) => { const id = ++pedidos; esperando[id] = (r) => (r && r.error ? mal(new Error(r.error)) : ok(r)); worker.postMessage({ id, cmd, args }); });
@@ -537,7 +538,7 @@ function limpiarPgn(t) {
 }
 async function leerPgn(texto) {
   const { tags, fichas, res } = limpiarPgn(texto);
-  const w = new Worker("worker.js"); let k = 0; const cola = {};
+  const w = new Worker("worker.js?v=" + VERSION); let k = 0; const cola = {};
   w.onmessage = (e) => { const cb = cola[e.data.id]; delete cola[e.data.id]; cb && cb(e.data.res); };
   const m = (cmd, ...args) => new Promise((ok) => { const id = ++k; cola[id] = ok; w.postMessage({ id, cmd, args }); });
   try {
