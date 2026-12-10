@@ -1,8 +1,10 @@
 // Corre el motor en segundo plano para que la pagina no se congele mientras piensa
-importScripts("motor.js");
+// la versión viene en el link del worker (?v=...): así el navegador no usa archivos viejos guardados
+const V = new URLSearchParams(self.location.search).get("v") || "";
+importScripts("motor.js?v=" + V);
 let motor = null;
 const listo = (async () => {
-  const bytes = await (await fetch("mkchess.wasm")).arrayBuffer();
+  const bytes = await (await fetch("mkchess.wasm?v=" + V)).arrayBuffer();
   motor = await cargarMotor(bytes);
   try {
     const r = await fetch("weights.txt", { cache: "no-store" });

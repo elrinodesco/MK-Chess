@@ -32,6 +32,9 @@ jobs:
           cp weights.txt data/elo.json site/
           cp red.nnue site/ 2>/dev/null || true   # red neuronal del motor
           cp data/elo_externo.json site/ 2>/dev/null || true
+          # cada publicación lleva su versión en los links (?v=commit): así el navegador
+          # nunca mezcla archivos nuevos con archivos viejos que tenía guardados
+          sed -i "s/__VERSION__/${GITHUB_SHA::10}/g" site/*.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

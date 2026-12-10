@@ -16,7 +16,7 @@ function lienzo(w, h) {
 
 async function cargarModeloPiezas() {
   if (!MODELO) {
-    const m = await (await fetch("modelo_piezas.json")).json();
+    const m = await (await fetch("modelo_piezas.json?v=" + (typeof VERSION !== "undefined" ? VERSION : ""))).json();
     MODELO = {};
     for (const k in m) MODELO[k] = Float32Array.from(m[k]);
   }

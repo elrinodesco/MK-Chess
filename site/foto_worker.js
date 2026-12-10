@@ -1,5 +1,5 @@
 // MK Chess - reconoce la foto en segundo plano, asi la pagina no se traba mientras tanto
-importScripts("foto.js");
+importScripts("foto.js?v=" + (new URLSearchParams(self.location.search).get("v") || ""));
 onmessage = async (e) => {
   const { id, ancho, alto, pix } = e.data;
   try {
