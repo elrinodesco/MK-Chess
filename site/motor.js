@@ -64,6 +64,12 @@ async function cargarMotor(bytes) {
       const [p, d, u, ...sn] = t.split(" ");
       return { puntos: +p, profundidad: +d, uci: u.split(","), san: sn };
     }),
+    // modo humano: { jugada, puntos, profundidad, mejor (la del modo IA), candidatas }
+    pensarHumano: (ms) => {
+      const sem = crypto.getRandomValues(new Uint32Array(2));
+      const jugada = leer(e.think_human(ms, sem[0], sem[1] | 1));
+      return { jugada, puntos: e.last_score(), profundidad: e.last_depth(), mejor: leer(e.human_best()), candidatas: e.human_candidates() };
+    },
     pensar: (ms, prof = 0) => ({ jugada: leer(e.think(ms, prof)), puntos: e.last_score(), profundidad: e.last_depth() }),
   };
 }

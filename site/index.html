@@ -202,6 +202,7 @@
   .seg button img { width: 34px; height: 34px; }
   .seg button.on { border-color: var(--accent); background: var(--panel2); }
   .seg button[hidden] { display: none; }
+  .seg button .sub2 { font-weight: 400; font-size: 12px; color: var(--muted); }
   .azar { position: relative; width: 34px; height: 34px; }
   .azar img { position: absolute; inset: 0; } .azar img + img { clip-path: inset(0 0 0 50%); }
   .fila.fin { justify-content: flex-end; margin-top: 18px; }
@@ -426,6 +427,17 @@
 <div id="fantasma"></div>
 <input type="file" id="fotoArchivo" accept="image/*" hidden>
 
+<dialog id="dlgFoto" aria-labelledby="tituloFoto">
+  <h2 id="tituloFoto">Foto del tablero</h2>
+  <p class="nota" style="margin-bottom:14px">Puede ser una captura de pantalla o una foto. MK Chess busca el tablero, reconoce las piezas y lo abre en el editor para que lo revises.</p>
+  <div class="dos" style="grid-template-columns:1fr">
+    <button type="button" class="btn am grande" id="fotoPegar"><svg class="ic"><use href="#i-copiar"/></svg>Pegar foto copiada</button>
+    <button type="button" class="btn grande" id="fotoElegir"><svg class="ic"><use href="#i-foto"/></svg>Elegir foto o sacar una</button>
+  </div>
+  <p class="aviso" id="fotoPegarError" style="margin-top:12px"></p>
+  <p class="nota" id="fotoPegarAyuda" style="margin-top:12px">En el iPhone: copiá la imagen (mantené apretada la foto o la captura y tocá <b>Copiar</b>), volvé acá y tocá <b>Pegar foto copiada</b>. Si aparece un cartelito que dice <b>Pegar</b>, tocalo.<br>En la compu también podés apretar <b>Ctrl+V</b> en cualquier parte de la página.</p>
+  <div class="fila fin"><button type="button" class="btn" id="fotoCerrar">Cancelar</button></div>
+</dialog>
 <dialog id="dlgNueva" aria-labelledby="tituloNueva">
   <h2 id="tituloNueva">Nueva partida</h2>
   <div class="etq">Tu nombre</div>
@@ -438,6 +450,12 @@
     <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Simular sola</button>
   </div>
   <p class="nota" id="notaAuto" hidden style="margin-top:8px">El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
+  <div class="etq">Cómo mueve el motor</div>
+  <div class="seg" id="segEstilo">
+    <button type="button" data-v="ia" class="on">Movimiento IA<span class="sub2">la jugada más fuerte</span></button>
+    <button type="button" data-v="humano">Movimiento humano<span class="sub2">como un humano fuerte</span></button>
+  </div>
+  <p class="nota" id="notaEstilo" style="margin-top:8px"></p>
   <div class="etq">Tiempo que piensa el motor por jugada</div>
   <select id="tiempo" aria-label="Tiempo del motor">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>

@@ -31,6 +31,7 @@ Sirve para ver si el motor mejora, pero no es comparable con el ELO FIDE ni con 
 ./mkchess selfplay datos.txt <partidas> <nodos> <semilla> [pesos] [segundos]
 ./mkchess tune nuevos.txt <pesos_actuales> <epocas> datos*.txt
 ./mkchess match nuevos.txt weights.txt <pares> <nodos> <semilla> [elo0 elo1] [segundos]
+./mkchess humano <partidas> <ms> [semilla]   # mide el modo "movimiento humano" contra el modo IA
 ./scripts/perft.sh     # verifica el generador de jugadas
 make wasm              # versión para el navegador (site/mkchess.wasm)
 ```
@@ -60,3 +61,24 @@ juegos de piezas de código abierto del proyecto lichess (`public/piece`), con c
 tamaños, desplazamientos, resaltados y desenfoques aleatorios. Tres juegos de piezas se dejan
 afuera del entrenamiento para medir cómo funciona con estilos que nunca vio.
 Las casillas dudosas se marcan en rojo para corregirlas a mano antes de usar la posición.
+
+## Movimiento IA y movimiento humano
+
+Al empezar una partida (o una simulación) se elige cómo mueve el motor:
+
+- **Movimiento IA**: juega siempre la jugada que su búsqueda encuentra como la más fuerte.
+- **Movimiento humano** (`src/humano.cpp`): hace la misma búsqueda que el modo IA y además mira
+  las otras 3 mejores jugadas y lo que se ve a 2 jugadas de profundidad ("a simple vista").
+  Entre las jugadas que pierden muy poco frente a la mejor, sortea con más peso las que un humano
+  fuerte jugaría: las que se ven a simple vista, las recapturas, enrocar y desarrollar en la
+  apertura, y cambiar piezas cuando va ganando. Nunca cambia un mate ni pasa de ganar a no ganar,
+  y la elegida se verifica con otra búsqueda: si no aguanta, juega la del modo IA.
+  Es parecido en espíritu a Maia (Lichess/Cornell), pero sin red entrenada con partidas humanas.
+  Cuánta fuerza pierde se mide con `./mkchess humano`.
+
+## Traer partidas de chess.com y Lichess
+
+En **Revisar** se pone el usuario de chess.com o Lichess y aparecen sus últimas 20 partidas
+(las APIs públicas de las dos páginas). El usuario queda guardado en el navegador y la lista
+aparece sola cada vez. Si el navegador no deja pedir directo a chess.com, se pide por el
+receptor de Cloudflare (`/chesscom` en `cloudflare/worker.js`).

@@ -79,6 +79,13 @@
   #dlgPgn h3 { margin: 0 0 6px; }
   #pgnTexto { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: 14px/1.4 ui-monospace, monospace; }
   #dlgPgn .aviso { color: #f0b93a; min-height: 1.2em; margin: 6px 0; }
+  #dlgPgn input, #dlgPgn select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+  #traerUsuario { flex: 1; min-width: 140px; }
+  #traerLista { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 45vh; overflow-y: auto; }
+  #traerLista button { text-align: left; display: flex; justify-content: space-between; gap: 8px; }
+  #traerLista .r { font-weight: 700; } #traerLista .g { color: #81b64c; } #traerLista .p { color: #e06c5a; }
+  #traerLista small { color: var(--muted); display: block; }
+  .sep { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 </style>
 </head>
 <body>
@@ -117,7 +124,7 @@
       <button id="bPgn">Descargar PGN</button>
       <button id="bCopiarPgn">Copiar PGN</button>
       <button id="bPng">Descargar imagen (PNG)</button>
-      <button id="bPegar">Pegar una partida (PGN)</button>
+      <button id="bPegar">Traer o pegar una partida</button>
     </div>
     <div class="fila">
       <button id="bJugarAca">Jugar desde esta posición</button>
@@ -129,7 +136,17 @@
 </main>
 <dialog id="dlgPgn">
   <form method="dialog">
-    <h3>Pegar una partida</h3>
+    <h3>Traer tus partidas de chess.com o Lichess</h3>
+    <p class="nota">Poné tu usuario y elegí la partida. Queda guardado en este navegador: la próxima vez que abras <b>Revisar</b> aparecen solas tus últimas partidas.</p>
+    <div class="fila">
+      <select id="traerSitio" aria-label="Sitio"><option value="chesscom">chess.com</option><option value="lichess">Lichess</option></select>
+      <input type="text" id="traerUsuario" placeholder="Tu usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40">
+      <button type="button" id="traerBuscar" class="prim">Buscar</button>
+    </div>
+    <div id="traerAviso" class="aviso"></div>
+    <div id="traerLista"></div>
+    <hr class="sep">
+    <h3>O pegá una partida</h3>
     <p class="nota">Pegá el PGN (las jugadas, por ejemplo <code>1. e4 e5 2. Nf3 Nc6</code>), de chess.com, lichess o de donde sea, y MK Chess la revisa.</p>
     <textarea id="pgnTexto" rows="9" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
     <div id="pgnAviso" class="aviso"></div>
@@ -564,7 +581,92 @@ async function leerPgn(texto) {
       fecha: d ? new Date(+d[1], +d[2] - 1, +d[3], 12).toISOString() : undefined, fenInicial: fen };
   } finally { w.terminate(); }
 }
-$("bPegar").onclick = () => { $("pgnAviso").textContent = ""; $("dlgPgn").showModal(); $("pgnTexto").focus(); };
+// ---------- traer partidas de chess.com o Lichess (las dos páginas dan las partidas públicas de cualquier usuario)
+const CUENTA = "mkchess_cuenta";
+function cuentaGuardada() { try { return JSON.parse(localStorage.getItem(CUENTA)) || null; } catch (e) { return null; } }
+async function jsonDe(url) {
+  const r = await fetch(url, { headers: { Accept: "application/json" } });
+  if (r.status === 404) throw new Error("no existe ese usuario");
+  if (!r.ok) throw new Error("la página contestó con error " + r.status);
+  return r.json();
+}
+// chess.com: primero directo; si el navegador no lo deja, por nuestro receptor de Cloudflare
+async function chesscom(ruta) {
+  try { return await jsonDe("https://api.chess.com/pub/" + ruta); }
+  catch (e) {
+    if (e.message === "no existe ese usuario") throw e;
+    const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
+    if (!c.servidor) throw e;
+    return jsonDe(c.servidor + "/chesscom?ruta=" + encodeURIComponent(ruta));
+  }
+}
+async function partidasChesscom(u) {
+  const a = (await chesscom("player/" + u + "/games/archives")).archives || [];
+  const out = [];
+  for (let i = a.length - 1; i >= 0 && out.length < 20 && i >= a.length - 3; i--) {
+    const mes = a[i].split("/games/")[1];
+    const g = (await chesscom("player/" + u + "/games/" + mes)).games || [];
+    for (const x of g.reverse()) if (x.pgn && (x.rules || "chess") === "chess") out.push({
+      blancas: x.white.username, negras: x.black.username, eloB: x.white.rating, eloN: x.black.rating,
+      res: x.white.result === "win" ? "1-0" : x.black.result === "win" ? "0-1" : "1/2-1/2",
+      ritmo: x.time_class, fecha: x.end_time * 1000, pgn: x.pgn });
+  }
+  return out.slice(0, 20);
+}
+async function partidasLichess(u) {
+  const r = await fetch("https://lichess.org/api/games/user/" + encodeURIComponent(u) + "?max=20&pgnInJson=true&clocks=false&evals=false&literate=false",
+    { headers: { Accept: "application/x-ndjson" } });
+  if (r.status === 404) throw new Error("no existe ese usuario");
+  if (!r.ok) throw new Error("la página contestó con error " + r.status);
+  const nom = (p) => (p.user && p.user.name) || (p.aiLevel ? "Stockfish nivel " + p.aiLevel : "Anónimo");
+  return (await r.text()).split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.pgn && x.variant === "standard").map((x) => ({
+    blancas: nom(x.players.white), negras: nom(x.players.black), eloB: x.players.white.rating, eloN: x.players.black.rating,
+    res: x.winner === "white" ? "1-0" : x.winner === "black" ? "0-1" : "1/2-1/2",
+    ritmo: x.speed, fecha: x.lastMoveAt || x.createdAt, pgn: x.pgn }));
+}
+const RITMO = { bullet: "Bala", blitz: "Blitz", rapid: "Rápida", classical: "Clásica", daily: "Diaria", correspondence: "Por correspondencia", ultraBullet: "Ultrabala" };
+let traidas = [];
+async function buscarPartidas() {
+  const sitio = $("traerSitio").value, u = $("traerUsuario").value.trim();
+  if (!/^[A-Za-z0-9_-]{2,40}$/.test(u)) { $("traerAviso").textContent = "Escribí tu usuario (solo letras, números, - y _)."; return; }
+  try { localStorage.setItem(CUENTA, JSON.stringify({ sitio, usuario: u })); } catch (e) {}
+  $("traerBuscar").disabled = true; $("traerAviso").textContent = "Buscando tus partidas…"; $("traerLista").innerHTML = "";
+  try {
+    traidas = sitio === "lichess" ? await partidasLichess(u) : await partidasChesscom(u.toLowerCase());
+    if (!traidas.length) { $("traerAviso").textContent = "No encontré partidas de ese usuario."; return; }
+    $("traerAviso").textContent = "Tocá una partida para revisarla:";
+    const yo = u.toLowerCase();
+    $("traerLista").innerHTML = traidas.map((g, i) => {
+      const soyB = g.blancas.toLowerCase() === yo, soyN = g.negras.toLowerCase() === yo;
+      const gano = (soyB && g.res === "1-0") || (soyN && g.res === "0-1"), perdio = (soyB && g.res === "0-1") || (soyN && g.res === "1-0");
+      const f = new Date(g.fecha).toLocaleDateString("es", { day: "numeric", month: "short" });
+      return `<button type="button" data-i="${i}"><span>${esc(g.blancas)}${g.eloB ? " (" + g.eloB + ")" : ""} – ${esc(g.negras)}${g.eloN ? " (" + g.eloN + ")" : ""}` +
+        `<small>${esc(RITMO[g.ritmo] || g.ritmo || "")} · ${f}</small></span><span class="r ${gano ? "g" : perdio ? "p" : ""}">${g.res.replace("1/2-1/2", "½-½")}</span></button>`;
+    }).join("");
+  } catch (e) {
+    $("traerAviso").textContent = "No pude traer las partidas: " + (e.message === "Failed to fetch" ? "no hubo conexión con " + (sitio === "lichess" ? "Lichess" : "chess.com") : e.message) + ".";
+  } finally { $("traerBuscar").disabled = false; }
+}
+$("traerBuscar").onclick = buscarPartidas;
+$("traerUsuario").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); buscarPartidas(); } };
+$("traerLista").onclick = async (e) => {
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  const g = traidas[+b.dataset.i], yo = $("traerUsuario").value.trim().toLowerCase();
+  $("traerAviso").textContent = "Leyendo la partida…";
+  try {
+    const p = await leerPgn(g.pgn);
+    if (g.negras.toLowerCase() === yo) Object.assign(p, { color: "b", nombre: g.negras, rival: g.blancas });
+    p.fecha = new Date(g.fecha).toISOString();
+    location.href = Partidas.linkCompartir(p);
+  } catch (err) { $("traerAviso").textContent = "No pude leer la partida: " + err.message + "."; }
+};
+function abrirPegar() {
+  $("pgnAviso").textContent = ""; $("dlgPgn").showModal();
+  const c = cuentaGuardada();
+  if (c && c.usuario) { $("traerSitio").value = c.sitio === "lichess" ? "lichess" : "chesscom"; $("traerUsuario").value = c.usuario; buscarPartidas(); }
+  else $("traerUsuario").focus();
+}
+$("bPegar").onclick = abrirPegar;
 $("pgnCancelar").onclick = () => $("dlgPgn").close();
 $("pgnRevisar").onclick = async () => {
   const btn = $("pgnRevisar"); btn.disabled = true; $("pgnAviso").textContent = "Leyendo la partida…";

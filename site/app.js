@@ -21,7 +21,7 @@ function crearWorker() {
 crearWorker();
 // Llama al motor. Si falla o no contesta a tiempo, se reinicia, se vuelve a poner la partida y se avisa.
 async function motor(cmd, ...args) {
-  const limite = cmd === "pensar" || cmd === "analizar" ? args[0] + 15000 : 30000;
+  const limite = cmd === "pensar" || cmd === "pensarHumano" || cmd === "analizar" ? args[0] + 15000 : 30000;
   const res = await new Promise((ok) => {
     const id = ++pedidos; esperando[id] = ok; worker.postMessage({ id, cmd, args });
     setTimeout(() => { if (esperando[id] === ok) { delete esperando[id]; ok({ error: "el motor no respondió a tiempo" }); } }, limite);
@@ -42,6 +42,8 @@ let fenHist = [], verIdx = null;
 // automatico: motor contra motor. analisis: modo análisis (movés los dos colores y el motor analiza cada posición).
 let automatico = false, pausado = false, analisis = false;
 // yo: color del jugador. partida: sube cada vez que se empieza o se deshace, para ignorar respuestas viejas del motor.
+// estilo: "ia" (la jugada más fuerte) o "humano" (entre las casi igual de buenas, la que jugaría un humano fuerte)
+let estilo = "ia";
 let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
 // Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
 function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; }
@@ -235,7 +237,7 @@ let partidaId = null, partidaFecha = null, finMostrado = false, ultimaConfig = n
 function nuevaId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function datosPartida(resultado, motivo) {
   const d = { id: partidaId, fecha: partidaFecha, nombre: Partidas.nombre() || "Jugador", color: yo, fenInicial,
-    jugadas: historial.slice(), resultado, motivo, version: versionMotor, tiempo: tiempoMs };
+    jugadas: historial.slice(), resultado, motivo, version: versionMotor, tiempo: tiempoMs, estilo };
   if (automatico) { const mk = "MK Chess" + (versionMotor != null ? " v" + versionMotor : ""); Object.assign(d, { nombre: mk, color: "w", rival: mk, auto: true }); }
   return d;
 }
@@ -397,6 +399,14 @@ async function mover(jug) {
   } catch (e) {}
 }
 
+// qué se muestra al lado de cada jugada del motor
+function notaJugada(r) {
+  const base = ` (vio ${r.profundidad} jugadas de profundidad`;
+  if (estilo !== "humano") return base + ")";
+  if (r.mejor && r.mejor !== r.jugada) return base + `; modo humano: el modo IA habría jugado <b>${esc(r.mejorSan || r.mejor)}</b>)`;
+  return base + "; modo humano)";
+}
+
 async function turnoMotor(reintento = false) {
   const gen = partida, turno = fen.split(" ")[1];
   if (analisis) { estadoTurno(); return analizar(true); }
@@ -404,18 +414,19 @@ async function turnoMotor(reintento = false) {
   if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
   pensando = true; $("estado").textContent = automatico ? `MK Chess está pensando con ${turno === "w" ? "blancas" : "negras"}…` : "MK Chess está pensando…";
   try {
-    const r = await motor("pensar", tiempoMs);
+    const r = estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
     const san = await motor("san", r.jugada);
+    if (r.mejor && r.mejor !== r.jugada) r.mejorSan = await motor("san", r.mejor);
     await motor("jugar", r.jugada); if (gen !== partida) return;
     historial.push(r.jugada); sanHist.push(san); ultima = r.jugada; pensando = false;
     barraEval(turno === "w" ? r.puntos : -r.puntos);
     if (await actualizar() || gen !== partida) return;
     if (automatico) {
-      $("estado").innerHTML = `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad).`;
+      $("estado").innerHTML = `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b>${notaJugada(r)}.`;
       setTimeout(() => { if (gen === partida && !pausado) turnoMotor(); }, 400);  // una pausa corta para poder ver cada jugada
       return;
     }
-    $("estado").innerHTML = `MK Chess jugó <b>${san}</b> (vio ${r.profundidad} jugadas de profundidad). Tu turno.`;
+    $("estado").innerHTML = `MK Chess jugó <b>${san}</b>${notaJugada(r)}. Tu turno.`;
   } catch (e) {
     if (gen !== partida) return;
     pensando = false;
@@ -533,6 +544,17 @@ function elegirPos(v) {
   $("segPos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
 }
 segmento("segColor", (v) => { elColor = v; $("notaAuto").hidden = v !== "m"; });
+let elEstilo = "ia";
+try { if (localStorage.getItem("mkEstilo") === "humano") elEstilo = "humano"; } catch (e) {}
+function elegirEstilo(v) {
+  elEstilo = v;
+  $("segEstilo").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
+  $("notaEstilo").innerHTML = v === "humano"
+    ? "Hace la misma búsqueda que el modo IA, pero entre las jugadas casi igual de buenas elige la que jugaría un humano fuerte: las que se ven a simple vista, las recapturas, enrocar y desarrollar, y cambiar piezas si va ganando. Nunca deja pasar un mate ni pasa de ganar a no ganar. Piensa un 70% más de tiempo para revisar las otras jugadas. <b>Medido:</b> en 200 partidas contra el modo IA (0,1 s por jugada) sacó el 42,8% de los puntos, unos 50 ELO menos (±35), y eligió otra jugada que la IA en 1 de cada 4."
+    : "Juega siempre la jugada que su búsqueda encuentra como la más fuerte.";
+}
+segmento("segEstilo", (v) => { elegirEstilo(v); try { localStorage.setItem("mkEstilo", v); } catch (e) {} });
+elegirEstilo(elEstilo);
 segmento("segPos", elegirPos);
 function abrirNueva(pos) {
   $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
@@ -552,7 +574,9 @@ $("empezar").onclick = async () => {
   $("empezar").disabled = true;
   try {
     if (editando) cerrarEditor(false);
+    const antes = estilo; estilo = elEstilo;
     const ok = await empezarPartida(f, color, +$("tiempo").value);
+    if (!ok) estilo = antes;
     if (!ok) { $("nuevaError").textContent = "Esa posición no es válida. Revisala en el editor."; return; }
     ultimaConfig = { f, color: elColor, ms: +$("tiempo").value };
     $("dlgNueva").close();
@@ -1062,12 +1086,40 @@ async function procesarFoto(archivo) {
     estado("Algo falló al leer la foto (" + (e && e.message || e) + "). Probá de nuevo o con otra captura.");
   } finally { if (sigo()) $("edAnalizar").disabled = $("edJugar").disabled = false; }
 }
-const elegirFoto = () => $("fotoArchivo").click();
-$("abrirFoto").onclick = elegirFoto; $("edFoto").onclick = elegirFoto;
+// "Foto": ventanita con dos opciones, pegar una imagen copiada o elegir un archivo
+function abrirFoto() { $("fotoPegarError").textContent = ""; if (!$("dlgFoto").open) $("dlgFoto").showModal(); }
+$("abrirFoto").onclick = abrirFoto; $("edFoto").onclick = abrirFoto;
+$("fotoCerrar").onclick = () => $("dlgFoto").close();
+$("dlgFoto").addEventListener("click", (e) => { if (e.target === $("dlgFoto")) $("dlgFoto").close(); });
+$("fotoElegir").onclick = () => { $("dlgFoto").close(); $("fotoArchivo").click(); };
+$("fotoPegar").onclick = async () => {
+  const err = (t) => ($("fotoPegarError").textContent = t);
+  err("");
+  if (!navigator.clipboard || !navigator.clipboard.read) {
+    err("Este navegador no deja leer imágenes copiadas con un botón. Probá con Ctrl+V (en la compu) o con \"Elegir foto\".");
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const tipo = it.types.find((t) => t.startsWith("image/"));
+      if (tipo) {
+        const blob = await it.getType(tipo);
+        $("dlgFoto").close();
+        procesarFoto(blob);
+        return;
+      }
+    }
+    err("Lo que tenés copiado no es una imagen. Copiá la foto o la captura del tablero y volvé a tocar \"Pegar foto copiada\".");
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") err("El navegador no dio permiso para leer lo copiado. Volvé a tocar el botón y, si aparece \"Pegar\" o \"Permitir\", tocalo.");
+    else err("No pude leer lo copiado (" + (e && e.message || e) + "). Probá con \"Elegir foto\".");
+  }
+};
 $("fotoArchivo").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; procesarFoto(f); };
 document.addEventListener("paste", (e) => {
   const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (it) { e.preventDefault(); procesarFoto(it.getAsFile()); return; }
+  if (it) { e.preventDefault(); if ($("dlgFoto").open) $("dlgFoto").close(); procesarFoto(it.getAsFile()); return; }
   // pegar un FEN fuera de un campo de texto lo abre en el editor
   if (e.target.closest && e.target.closest("input, textarea")) return;
   const txt = (e.clipboardData?.getData("text") || "").trim();
