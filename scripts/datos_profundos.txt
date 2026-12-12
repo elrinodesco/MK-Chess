@@ -6,4 +6,4 @@
 nodos=60000
 maquinas=8
 segundos=18000
-tanda=1
+tanda=2
