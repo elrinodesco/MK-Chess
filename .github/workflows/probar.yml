@@ -21,8 +21,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: prueba }
       - id: base   # contra qué rama se compara (por defecto main; una prueba puede elegir otra en scripts/base_prueba.txt)
-        # primera línea: rama o commit base. Si aparece la línea "red=prueba", la base juega con la misma red
-        # que la prueba (sirve para medir solo cambios de búsqueda)
+        # primera línea: rama o commit base. Con la línea "red=prueba" la base juega con la red de la prueba,
+        # y con "red=base" la prueba juega con la red de la base (sirve para medir solo cambios de búsqueda)
         run: |
           echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
           echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
@@ -36,6 +36,7 @@ jobs:
             [ -f $d/red.nnue ] && cp $d/red.nnue motores/$d/ || true   # si hay red neuronal, se usa
           done
           if [ "${{ steps.base.outputs.red }}" = "prueba" ]; then cp prueba/red.nnue motores/base/red.nnue; fi
+          if [ "${{ steps.base.outputs.red }}" = "base" ]; then cp base/red.nnue motores/prueba/red.nnue; fi
           ls -la motores/*/
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
           cp prueba/scripts/sprt.py motores/

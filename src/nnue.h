@@ -15,7 +15,7 @@
 
 namespace NNUE {
 
-constexpr int H = 512;
+constexpr int H = 512;     // neuronas por lado como máximo (cada red dice cuántas usa)
 constexpr int QA = 255;    // escala de la capa oculta
 constexpr int QB = 64;     // escala de la salida
 constexpr int SCALE = 400; // salida de la red -> centipeones
@@ -42,7 +42,9 @@ struct Net {
     alignas(64) int16_t b1[H];
     alignas(64) int16_t w2[NB][2][H];
     int32_t b2[NB];
+    int h = H;                // neuronas por lado que usa esta red
     int kb = 1;               // cuántos cubos de rey
+    bool espejo = true;       // reflejar el tablero con el rey en e-h (las redes viejas no)
     int act = 0;              // 0 = CReLU, 1 = SCReLU (cuadrado)
     uint8_t mapa[32] = {0};   // casilla del rey (fila*4 + columna a-d, desde su lado) -> cubo
 };
