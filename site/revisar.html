@@ -45,12 +45,18 @@
   .ins.brillante { background: var(--brillante); } .ins.genial { background: var(--genial); } .ins.mejor { background: var(--mejor); }
   .ins.excelente { background: var(--excelente); } .ins.buena { background: var(--buena); } .ins.imprecision { background: var(--imprecision); }
   .ins.error { background: var(--error); } .ins.omision { background: var(--omision); } .ins.grave { background: var(--grave); }
-  .controles { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: 6px; margin-top: 10px; }
+  .controles { display: grid; grid-template-columns: repeat(5, 1fr) auto auto auto; gap: 6px; margin-top: 10px; align-items: center; }
   button { font: inherit; color: var(--text); background: #252c37; border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px; cursor: pointer; }
   button:hover { border-color: var(--accent); } button:disabled { opacity: .45; cursor: default; }
   button.prim { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 600; }
   .controles button { font-size: 20px; padding: 6px 0; line-height: 1.2; }
-  .controles #girar { font-size: 15px; padding: 6px 12px; }
+  .controles #girar { padding: 6px 10px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 14px; }
+  .controles .chico { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .chico .ic { width: 17px; height: 17px; }
+  .apagado { color: var(--muted); }
+  body.sinEval #evalbar { display: none; }
+  @media (max-width: 420px) { #girar span { display: none; } }
   #coach { display: flex; gap: 10px; align-items: flex-start; background: #232a34; border-radius: 8px; padding: 12px; min-height: 64px; }
   #coach .ins { width: 30px; height: 30px; font-size: 14px; }
   #coach .txt { flex: 1; } #coach .txt b { font-size: 16px; } #coach .ev { font-weight: 700; font-variant-numeric: tabular-nums; background: #12151a; border-radius: 5px; padding: 2px 7px; font-size: 14px; }
@@ -97,6 +103,12 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-girar" viewBox="0 0 24 24"><path d="M7 3v17M3 7l4-4 4 4M17 21V4M13 17l4 4 4-4"/></symbol>
+  <symbol id="i-barra" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M8 13h8"/></symbol>
+  <symbol id="i-sonido" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol>
+  <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
+</svg>
 <header><h1>MK Chess</h1><a href="./">← Volver a jugar</a><a href="informe.html">Informe de tu juego</a><a href="ejercicios.html">Ejercicios</a><a href="laboratorio.html">Laboratorio</a></header>
 <main>
   <section class="panel">
@@ -112,7 +124,9 @@
       <button id="bPlay" title="Reproducir / pausar (espacio)" aria-label="Reproducir">▶</button>
       <button id="bAdelante" title="Siguiente (→)" aria-label="Siguiente">▶︎|</button>
       <button id="bFinal" title="Final (Fin)" aria-label="Final">⏭</button>
-      <button id="girar" title="Girar tablero">Girar</button>
+      <button id="girar" title="Girar el tablero" aria-label="Girar el tablero"><svg class="ic"><use href="#i-girar"/></svg><span>Girar</span></button>
+      <button id="bEval" class="chico" title="Ocultar la barra de quién va ganando" aria-label="Barra de evaluación"><svg class="ic"><use href="#i-barra"/></svg></button>
+      <button id="bSonido" class="chico" title="Sonido de las piezas" aria-label="Sonido"><svg class="ic"><use href="#i-sonido"/></svg></button>
     </div>
   </section>
   <section class="panel" id="elegir" hidden>
@@ -177,6 +191,7 @@
 </dialog>
 <script>const VERSION = "__VERSION__";  // la página publicada pone acá el commit</script>
 <script src="partidas.js?v=__VERSION__"></script>
+<script src="sonidos.js?v=__VERSION__"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -395,7 +410,11 @@ $("grafico").addEventListener("click", (e) => { const r = $("grafico").getBoundi
 function abrirPosicion(modo) { if (A && A.fens[ply]) location.href = "./?modo=" + modo + "&fen=" + encodeURIComponent(A.fens[ply]); }
 $("bJugarAca").onclick = () => abrirPosicion("jugar");
 $("bSimularAca").onclick = () => abrirPosicion("simular");
-function ir(k) { ply = Math.max(0, Math.min(A.jugadas.length, k)); dibujar(); }
+function ir(k) {
+  k = Math.max(0, Math.min(A.jugadas.length, k));
+  if (k === ply + 1) Sonido.jugada(A.sans[ply], true);  // avanzar de a una jugada suena como en chess.com
+  ply = k; dibujar();
+}
 function pausar() { if (reproduciendo) { clearInterval(reproduciendo); reproduciendo = null; } $("bPlay").textContent = "▶"; $("bPlay").setAttribute("aria-label", "Reproducir"); }
 function reproducir() {
   if (ply >= A.jugadas.length) ir(0);
@@ -407,7 +426,19 @@ $("bAtras").onclick = () => { pausar(); ir(ply - 1); };
 $("bAdelante").onclick = () => { pausar(); ir(ply + 1); };
 $("bFinal").onclick = () => { pausar(); ir(A.jugadas.length); };
 $("bPlay").onclick = () => (reproduciendo ? pausar() : reproducir());
-$("girar").onclick = () => { girado = !girado; dibujar(); };
+$("girar").onclick = () => { girado = !girado; if (A) dibujar(); else tableroInicial(); };
+// botones chicos: barra de evaluación y sonido (se acuerdan en este navegador, igual que en la página de jugar)
+function pintarOpciones() {
+  let sinEval = false; try { sinEval = localStorage.getItem("mkchess_evalbar") === "0"; } catch (e) {}
+  document.body.classList.toggle("sinEval", sinEval);
+  $("bEval").classList.toggle("apagado", sinEval); $("bEval").title = sinEval ? "Mostrar la barra de quién va ganando" : "Ocultar la barra de quién va ganando";
+  const son = Sonido.activo();
+  $("bSonido").classList.toggle("apagado", !son); $("bSonido").title = son ? "Apagar el sonido de las piezas" : "Prender el sonido de las piezas";
+  $("bSonido").querySelector("use").setAttribute("href", son ? "#i-sonido" : "#i-mudo");
+}
+$("bEval").onclick = () => { try { localStorage.setItem("mkchess_evalbar", document.body.classList.contains("sinEval") ? "1" : "0"); } catch (e) {} pintarOpciones(); };
+$("bSonido").onclick = () => { Sonido.encender(!Sonido.activo()); pintarOpciones(); };
+pintarOpciones();
 document.addEventListener("keydown", (e) => {
   if (!A || e.target.tagName === "INPUT") return;
   if (e.key === "ArrowLeft") { e.preventDefault(); $("bAtras").click(); }
@@ -706,18 +737,21 @@ $("pgnRevisar").onclick = async () => {
 // pantalla de "Revisar" sin partida: tablero en la posición inicial y de dónde traer la partida
 function pantallaElegir() {
   $("revision").hidden = true; $("elegir").hidden = false;
-  $("barraArriba").innerHTML = `<div class="av"><img src="piezas/bK.svg" alt=""></div><div class="nom">Negras</div>`;
-  $("barraAbajo").innerHTML = `<div class="av"><img src="piezas/wK.svg" alt=""></div><div class="nom">Blancas</div>`;
+  tableroInicial();
+  document.querySelectorAll(".controles button").forEach((b) => (b.disabled = !["girar", "bEval", "bSonido"].includes(b.id)));
+}
+function tableroInicial() {
+  const neg = `<div class="av"><img src="piezas/bK.svg" alt=""></div><div class="nom">Negras</div>`, bla = `<div class="av"><img src="piezas/wK.svg" alt=""></div><div class="nom">Blancas</div>`;
+  $("barraArriba").innerHTML = girado ? bla : neg; $("barraAbajo").innerHTML = girado ? neg : bla;
   const { tablero } = parseFen(Partidas.INICIAL), t = $("tablero"); t.innerHTML = "";
   for (let i = 0; i < 64; i++) {
-    const r = 7 - (i >> 3), f = i & 7, sq = "abcdefgh"[f] + (r + 1);
+    const r = girado ? i >> 3 : 7 - (i >> 3), f = girado ? 7 - (i & 7) : i & 7, sq = "abcdefgh"[f] + (r + 1);
     const d = document.createElement("div"); d.className = "c " + ((r + f) % 2 ? "l" : "d");
     if (tablero[sq]) d.appendChild(imgPieza(tablero[sq]));
     if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
     if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
     t.appendChild(d);
   }
-  document.querySelectorAll(".controles button").forEach((b) => (b.disabled = true));
 }
 function abrirSitio(sitio) {
   $("pgnAviso").textContent = ""; $("traerLista").innerHTML = ""; $("traerAviso").textContent = "";
