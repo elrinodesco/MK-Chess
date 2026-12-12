@@ -42,7 +42,16 @@
   .ib:disabled { opacity: .35; cursor: default; }
   .ib.on { background: var(--accent); color: #2a1f00; box-shadow: 0 3px 0 var(--accent-d); }
   .nav .ib { width: 64px; }
-  .nav .medio { display: flex; gap: 8px; }
+  .nav .medio { display: flex; gap: 8px; align-items: center; }
+  .ib.chico { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 2px 0 var(--sombra); }
+  .ib.chico .ic { width: 18px; height: 18px; }
+  .herr .ib.chico { margin-left: 5px; }
+  .nav .ib.chico { width: 34px; }
+  .ib.apagado { color: var(--muted); }
+  /* barra de evaluación oculta: el tablero ocupa ese lugar */
+  body.sinEval #evalbar { display: none; }
+  body.sinEval .zona { grid-template-columns: 0 minmax(0, 1fr) 44px; column-gap: 0; }
+  body.sinEval .herr { margin-left: 8px; }
 
   #tablero { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; box-shadow: 0 6px 0 var(--sombra); }
   #tablero * { touch-action: none; }
@@ -233,6 +242,7 @@
     #lado button, #lado a { width: auto; flex: 1; max-width: 76px; height: 50px; }
     .zona { grid-template-columns: 10px minmax(0, 1fr); grid-template-areas: ". arriba" "eval tablero" ". abajo" "nav nav"; column-gap: 6px; }
     .herr { display: none; }
+    body.sinEval .zona { grid-template-columns: 0 minmax(0, 1fr); }
     .nav { margin-top: 4px; }
     .nav .ib { width: 52px; }
     .lateral { padding: 12px; border-radius: 14px; }
@@ -252,6 +262,9 @@
   <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></symbol>
   <symbol id="i-corazon" viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.5A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/></symbol>
   <symbol id="i-girar" viewBox="0 0 24 24"><path d="M7 3v17M3 7l4-4 4 4M17 21V4M13 17l4 4 4-4"/></symbol>
+  <symbol id="i-barra" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M8 13h8"/></symbol>
+  <symbol id="i-sonido" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol>
+  <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
   <symbol id="i-mas" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-atras" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
   <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6"/><path d="M20 3v5.6h-5.6"/></symbol>
@@ -294,6 +307,8 @@
       <button type="button" class="ib soloJuego" id="hDeshacer" title="Deshacer"><svg class="ic"><use href="#i-atras"/></svg></button>
       <button type="button" class="ib soloEditor" id="hInicial" title="Posición inicial"><svg class="ic"><use href="#i-inicio"/></svg></button>
       <button type="button" class="ib soloEditor" id="hVaciar" title="Vaciar el tablero"><svg class="ic"><use href="#i-tacho"/></svg></button>
+      <button type="button" class="ib chico" id="hEval" title="Mostrar u ocultar la barra de quién va ganando" aria-label="Barra de evaluación"><svg class="ic"><use href="#i-barra"/></svg></button>
+      <button type="button" class="ib chico" id="hSonido" title="Sonido de las piezas" aria-label="Sonido"><svg class="ic"><use href="#i-sonido"/></svg></button>
     </div>
     <div class="jugador" id="barraAbajo"></div>
     <div class="nav">
@@ -303,6 +318,8 @@
         <button type="button" class="ib soloJuego" id="mDeshacer" title="Deshacer"><svg class="ic"><use href="#i-atras"/></svg></button>
         <button type="button" class="ib soloEditor" id="mInicial" title="Posición inicial"><svg class="ic"><use href="#i-inicio"/></svg></button>
         <button type="button" class="ib soloEditor" id="mVaciar" title="Vaciar el tablero"><svg class="ic"><use href="#i-tacho"/></svg></button>
+        <button type="button" class="ib chico" id="mEval" title="Mostrar u ocultar la barra de quién va ganando" aria-label="Barra de evaluación"><svg class="ic"><use href="#i-barra"/></svg></button>
+        <button type="button" class="ib chico" id="mSonido" title="Sonido de las piezas" aria-label="Sonido"><svg class="ic"><use href="#i-sonido"/></svg></button>
       </div>
       <button type="button" class="ib" id="navAdelante" title="Jugada siguiente"><svg class="ic"><use href="#i-der"/></svg></button>
     </div>
@@ -513,6 +530,7 @@
 <script>const VERSION = "__VERSION__";  // la página publicada pone acá el commit</script>
 <script src="partidas.js?v=__VERSION__"></script>
 <script src="foto.js?v=__VERSION__"></script>
+<script src="sonidos.js?v=__VERSION__"></script>
 <script src="app.js?v=__VERSION__"></script>
 </body>
 </html>

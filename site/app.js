@@ -206,6 +206,7 @@ function irA(i) {
   if (editando || eligiendo) return;
   const n = historial.length;
   i = Math.max(0, Math.min(n, i));
+  if (i === posActual() + 1) Sonido.jugada(sanHist[i - 1], true);  // avanzar de a una jugada suena como en chess.com
   verIdx = i === n ? null : i; sel = null;
   dibujar();
   const vf = fenVista();
@@ -269,6 +270,7 @@ function terminar(resultado, motivo) {
   enviarParaAprender();
   if (finMostrado) return;
   finMostrado = true;
+  setTimeout(() => Sonido.tocar("terminar"), 280);
   const n = Partidas.nombre() || "Vos";
   const gana = resultado === "1-0" ? "w" : resultado === "0-1" ? "b" : null;
   $("finTitulo").textContent = gana === null ? "Tablas" : automatico ? (gana === "w" ? "Ganaron las blancas" : "Ganaron las negras") : gana === yo ? `¡Ganó ${n}!` : "Ganó MK Chess";
@@ -384,7 +386,7 @@ async function soltar(e, cancelado) {
   const sq = cancelado ? null : casillaEn(e.clientX, e.clientY);
   if (a.tipo !== "juego") return editorSoltar(a, sq);
   if (!a.movio) return;
-  if (!sq || !(await intentar(a.desde, sq))) { if (sq !== a.desde) sel = null; dibujar(false); }
+  if (!sq || !(await intentar(a.desde, sq))) { if (sq && sq !== a.desde) Sonido.tocar("ilegal"); if (sq !== a.desde) sel = null; dibujar(false); }
 }
 window.addEventListener("pointerup", (e) => soltar(e, false));
 window.addEventListener("pointercancel", (e) => soltar(e, true));
@@ -397,6 +399,7 @@ async function mover(jug) {
   try {
     const san = await motor("san", jug);
     await motor("jugar", jug); if (gen !== partida) return;
+    Sonido.jugada(san, true);
     historial.push(jug); sanHist.push(san); ultima = jug;
     if (await actualizar() || gen !== partida) return;
     await turnoMotor();
@@ -423,6 +426,7 @@ async function turnoMotor(reintento = false) {
     const san = await motor("san", r.jugada);
     if (r.mejor && r.mejor !== r.jugada) r.mejorSan = await motor("san", r.mejor);
     await motor("jugar", r.jugada); if (gen !== partida) return;
+    Sonido.jugada(san, automatico && turno === "w");
     historial.push(r.jugada); sanHist.push(san); ultima = r.jugada; pensando = false;
     barraEval(turno === "w" ? r.puntos : -r.puntos);
     if (await actualizar() || gen !== partida) return;
@@ -533,6 +537,7 @@ async function empezarPartida(f, color, ms) {
   numInicial = +(f.split(" ")[5] || 1); turnoInicial = f.split(" ")[1] || "w";
   barraEval(0);
   if (await actualizar() || gen !== partida) return true;
+  Sonido.tocar("empezar");
   turnoMotor();
   return true;
 }
@@ -685,6 +690,26 @@ $("pausa").onclick = async () => {
 };
 function girar() { girado = !girado; sel = null; dibujar(); barraEval(ultimaEval); }
 $("hGirar").onclick = girar; $("mGirar").onclick = girar;
+
+// ---------------- botones chicos: barra de evaluación y sonido (se acuerda en este navegador)
+function pintarOpciones() {
+  let sinEval = false; try { sinEval = localStorage.getItem("mkchess_evalbar") === "0"; } catch (e) {}
+  document.body.classList.toggle("sinEval", sinEval);
+  for (const id of ["hEval", "mEval"]) { $(id).classList.toggle("apagado", sinEval); $(id).title = sinEval ? "Mostrar la barra de quién va ganando" : "Ocultar la barra de quién va ganando"; }
+  const son = Sonido.activo();
+  for (const id of ["hSonido", "mSonido"]) {
+    $(id).classList.toggle("apagado", !son); $(id).title = son ? "Apagar el sonido de las piezas" : "Prender el sonido de las piezas";
+    $(id).querySelector("use").setAttribute("href", son ? "#i-sonido" : "#i-mudo");
+  }
+}
+function alternarEval() {
+  try { localStorage.setItem("mkchess_evalbar", document.body.classList.contains("sinEval") ? "1" : "0"); } catch (e) {}
+  pintarOpciones();
+}
+function alternarSonido() { Sonido.encender(!Sonido.activo()); pintarOpciones(); }
+$("hEval").onclick = alternarEval; $("mEval").onclick = alternarEval;
+$("hSonido").onclick = alternarSonido; $("mSonido").onclick = alternarSonido;
+pintarOpciones();
 
 async function copiar(texto, aviso) {
   try { await navigator.clipboard.writeText(texto); aviso("Copiado."); }

@@ -82,6 +82,7 @@
 <script src="ajedrez.js?v=__VERSION__"></script>
 <script src="tablero.js?v=__VERSION__"></script>
 <script src="partidas.js?v=__VERSION__"></script>
+<script src="sonidos.js?v=__VERSION__"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -234,6 +235,8 @@ function siguientePropio() {
 }
 function mover(u, marca) {
   const P = Ajedrez.leerFen(T.fen), N = Ajedrez.jugar(P, u);
+  if (marca && marca.c === "mal") { Sonido.jugada(Ajedrez.san(P, u)); setTimeout(() => Sonido.tocar("ilegal"), 160); }
+  else Sonido.jugada(Ajedrez.san(P, u), !!marca);
   const o = { girado: E.yo === "b", ultima: u };
   if (marca) o.marcas = { [u.slice(2, 4)]: marca };
   T.poner(Ajedrez.fen(N), o);
