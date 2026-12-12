@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: ejercicios-${{ github.ref }}
@@ -35,7 +36,11 @@ jobs:
           if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
           git commit -m "Ejercicios de Lichess actualizados $(date -u +%Y-%m-%d)"
           for i in 1 2 3 4 5; do
-            git push origin HEAD:${GITHUB_REF_NAME} && exit 0
+            git push origin HEAD:${GITHUB_REF_NAME} && break
+            [ $i = 5 ] && exit 1
             sleep $((i * 10)); git pull --rebase origin ${GITHUB_REF_NAME}
           done
-          exit 1
+          # lo que sube este workflow no dispara la página sola: hay que pedirla
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then gh workflow run pagina.yml --ref main || true; fi
+        env:
+          GH_TOKEN: ${{ github.token }}

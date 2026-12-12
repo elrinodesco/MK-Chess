@@ -97,7 +97,7 @@
 </style>
 </head>
 <body>
-<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a><a href="informe.html">Informe de tu juego</a><a href="ejercicios.html">Ejercicios</a></header>
+<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a><a href="informe.html">Informe de tu juego</a><a href="ejercicios.html">Ejercicios</a><a href="laboratorio.html">Laboratorio</a></header>
 <main>
   <section class="panel">
     <div class="jugador" id="barraArriba"></div>
@@ -604,7 +604,7 @@ async function leerPgn(texto) {
 const CUENTA = "mkchess_cuenta";
 function cuentaGuardada() { try { return JSON.parse(localStorage.getItem(CUENTA)) || null; } catch (e) { return null; } }
 async function jsonDe(url) {
-  const r = await fetch(url, { headers: { Accept: "application/json" } });
+  const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });  // sin copia guardada del navegador
   if (r.status === 404) throw new Error("no existe ese usuario");
   if (!r.ok) throw new Error("la página contestó con error " + r.status);
   return r.json();
@@ -634,7 +634,7 @@ async function partidasChesscom(u) {
 }
 async function partidasLichess(u) {
   const r = await fetch("https://lichess.org/api/games/user/" + encodeURIComponent(u) + "?max=20&pgnInJson=true&clocks=false&evals=false&literate=false",
-    { headers: { Accept: "application/x-ndjson" } });
+    { headers: { Accept: "application/x-ndjson" }, cache: "no-store" });
   if (r.status === 404) throw new Error("no existe ese usuario");
   if (!r.ok) throw new Error("la página contestó con error " + r.status);
   const nom = (p) => (p.user && p.user.name) || (p.aiLevel ? "Stockfish nivel " + p.aiLevel : "Anónimo");
