@@ -426,6 +426,17 @@
 <div id="fantasma"></div>
 <input type="file" id="fotoArchivo" accept="image/*" hidden>
 
+<dialog id="dlgFoto" aria-labelledby="tituloFoto">
+  <h2 id="tituloFoto">Foto del tablero</h2>
+  <p class="nota" style="margin-bottom:14px">Puede ser una captura de pantalla o una foto. MK Chess busca el tablero, reconoce las piezas y lo abre en el editor para que lo revises.</p>
+  <div class="dos" style="grid-template-columns:1fr">
+    <button type="button" class="btn am grande" id="fotoPegar"><svg class="ic"><use href="#i-copiar"/></svg>Pegar foto copiada</button>
+    <button type="button" class="btn grande" id="fotoElegir"><svg class="ic"><use href="#i-foto"/></svg>Elegir foto o sacar una</button>
+  </div>
+  <p class="aviso" id="fotoPegarError" style="margin-top:12px"></p>
+  <p class="nota" id="fotoPegarAyuda" style="margin-top:12px">En el iPhone: copiá la imagen (mantené apretada la foto o la captura y tocá <b>Copiar</b>), volvé acá y tocá <b>Pegar foto copiada</b>. Si aparece un cartelito que dice <b>Pegar</b>, tocalo.<br>En la compu también podés apretar <b>Ctrl+V</b> en cualquier parte de la página.</p>
+  <div class="fila fin"><button type="button" class="btn" id="fotoCerrar">Cancelar</button></div>
+</dialog>
 <dialog id="dlgNueva" aria-labelledby="tituloNueva">
   <h2 id="tituloNueva">Nueva partida</h2>
   <div class="etq">Tu nombre</div>

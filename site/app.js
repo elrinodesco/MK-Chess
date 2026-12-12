@@ -1062,12 +1062,40 @@ async function procesarFoto(archivo) {
     estado("Algo falló al leer la foto (" + (e && e.message || e) + "). Probá de nuevo o con otra captura.");
   } finally { if (sigo()) $("edAnalizar").disabled = $("edJugar").disabled = false; }
 }
-const elegirFoto = () => $("fotoArchivo").click();
-$("abrirFoto").onclick = elegirFoto; $("edFoto").onclick = elegirFoto;
+// "Foto": ventanita con dos opciones, pegar una imagen copiada o elegir un archivo
+function abrirFoto() { $("fotoPegarError").textContent = ""; if (!$("dlgFoto").open) $("dlgFoto").showModal(); }
+$("abrirFoto").onclick = abrirFoto; $("edFoto").onclick = abrirFoto;
+$("fotoCerrar").onclick = () => $("dlgFoto").close();
+$("dlgFoto").addEventListener("click", (e) => { if (e.target === $("dlgFoto")) $("dlgFoto").close(); });
+$("fotoElegir").onclick = () => { $("dlgFoto").close(); $("fotoArchivo").click(); };
+$("fotoPegar").onclick = async () => {
+  const err = (t) => ($("fotoPegarError").textContent = t);
+  err("");
+  if (!navigator.clipboard || !navigator.clipboard.read) {
+    err("Este navegador no deja leer imágenes copiadas con un botón. Probá con Ctrl+V (en la compu) o con \"Elegir foto\".");
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const tipo = it.types.find((t) => t.startsWith("image/"));
+      if (tipo) {
+        const blob = await it.getType(tipo);
+        $("dlgFoto").close();
+        procesarFoto(blob);
+        return;
+      }
+    }
+    err("Lo que tenés copiado no es una imagen. Copiá la foto o la captura del tablero y volvé a tocar \"Pegar foto copiada\".");
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") err("El navegador no dio permiso para leer lo copiado. Volvé a tocar el botón y, si aparece \"Pegar\" o \"Permitir\", tocalo.");
+    else err("No pude leer lo copiado (" + (e && e.message || e) + "). Probá con \"Elegir foto\".");
+  }
+};
 $("fotoArchivo").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; procesarFoto(f); };
 document.addEventListener("paste", (e) => {
   const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (it) { e.preventDefault(); procesarFoto(it.getAsFile()); return; }
+  if (it) { e.preventDefault(); if ($("dlgFoto").open) $("dlgFoto").close(); procesarFoto(it.getAsFile()); return; }
   // pegar un FEN fuera de un campo de texto lo abre en el editor
   if (e.target.closest && e.target.closest("input, textarea")) return;
   const txt = (e.clipboardData?.getData("text") || "").trim();
