@@ -1194,7 +1194,9 @@ document.addEventListener("paste", (e) => {
       abrirEditor(f);
       fenEditor = fenDelEditor();
       abrirNueva("editor");
-      const modo = q.get("modo") === "simular" ? "m" : (f.split(" ")[1] === "b" ? "b" : "w");
+      const modo = q.get("modo") === "simular" ? "m" : /^[wb]$/.test(q.get("color") || "") ? q.get("color") : (f.split(" ")[1] === "b" ? "b" : "w");
+      // ELO pedido desde un ejercicio (el del rival de esa partida); se puede cambiar con la barra antes de empezar
+      if (/^\d+$/.test(q.get("elo") || "")) { const e = +q.get("elo"); ponerElo(e, false); setTimeout(() => ponerElo(e, false), 1500); }
       $("segColor").querySelector(`button[data-v="${modo}"]`).click();
     }
   }

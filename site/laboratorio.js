@@ -332,7 +332,7 @@ function verError(k) {
 function practicarError(k) {
   const { g, E, j } = ERRORES[k], L = E.L, P = Ajedrez.leerFen(L.fens[j.i]);
   empezarEjercicio({ fen: L.fens[j.i], sol: [j.pv[0]], previa: null, ultima: j.i > 0 ? L.jugadas[j.i - 1] : null, flexible: true, mejorPuntos: j.puntos,
-    texto: `Tu partida contra ${esc(g.rivNom)}: jugaste <b>${esc(L.sans[j.i])}</b>. Encontrá algo mejor.`, yo: P.turno });
+    texto: `Tu partida contra ${esc(g.rivNom)}: jugaste <b>${esc(L.sans[j.i])}</b>. Encontrá algo mejor.`, yo: P.turno, seguir: { rivElo: g.rivElo, rival: g.rivNom } });
 }
 
 // ---------------- 2) analizar tus partidas
@@ -621,10 +621,16 @@ async function alMover(u) {
   T.activo(false); estadoEj("¡Bien! Seguí…", "ok");
   setTimeout(() => { const r = EJ.sol[EJ.i]; mover(r); EJ.ultima = r; EJ.i++; T.activo(true); estadoEj("¡Bien! Encontrá la próxima jugada.", "ok"); }, 450);
 }
+// después de practicar un error tuyo: seguir esa partida contra MK Chess, con el ELO de tu rival o eligiéndolo
+function seguirHtml() {
+  if (!EJ || !EJ.seguir) return "";
+  const base = `./?fen=${encodeURIComponent(T.fen)}&color=${EJ.yo}`, r = EJ.seguir.rivElo;
+  return `<div class="fila" style="margin-top:8px">${r ? `<a class="btn am" href="${base}&elo=${r}">Seguir esta partida contra ELO ${r} (el de ${esc(EJ.seguir.rival)})</a>` : ""}<a class="btn${r ? "" : " am"}" href="${base}">Seguir y elegir el ELO</a></div>`;
+}
 function terminado(otra) {
   EJ.fin = true; T.activo(false);
   if (EJ.id) registrarLichess(!EJ.fallado);
-  estadoEj(EJ.fallado ? "Resuelto, pero con un error antes." : otra ? "¡Correcto! Tu jugada también sirve." : "¡Correcto!", "ok");
+  estadoEj((EJ.fallado ? "Resuelto, pero con un error antes." : otra ? "¡Correcto! Tu jugada también sirve." : "¡Correcto!") + seguirHtml(), "ok");
 }
 // los ejercicios de la base cuentan para tu puntuación de Ejercicios (la misma cuenta que en esa página)
 function registrarLichess(gano) {
@@ -648,7 +654,7 @@ $("bSolucion").onclick = async () => {
   if (EJ.id) registrarLichess(false);
   const yo = EJ;
   while (yo.i < yo.sol.length && EJ === yo) { const u = yo.sol[yo.i]; mover(u, yo.i % 2 === 0 ? { c: "ok", t: "✓" } : null); yo.ultima = u; yo.i++; await espera(750); }
-  if (EJ === yo) estadoEj("Esta era la solución.");
+  if (EJ === yo) estadoEj("Esta era la solución." + seguirHtml());
 };
 
 // ---------------- inicio

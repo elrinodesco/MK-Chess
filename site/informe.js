@@ -208,7 +208,7 @@ function errores(G, E) {
     return `<div class="error">${tableroChico(L.fens[j.i], e.g.color === "b", j.i > 0 ? L.jugadas[j.i - 1] : null)}
       <div class="txt"><b>${esc(textoJugada(L, j.i))}??</b> contra ${esc(e.g.rivNom)} · ${fechaCorta(e.g.fecha)}<br>
       Tu chance de ganar pasó de ${pct(j.pMejor)} a ${pct(j.pJug)}. La mejor era <b>${esc(mejorSan)}</b>.<span class="m">${reloj}</span></div>
-      <div class="fila"><a class="btn" href="${linkPartida(e.g, j.i)}">Ver en la partida</a><a class="btn am" href="ejercicios.html?tema=propios">Practicar</a></div></div>`;
+      <div class="fila"><a class="btn" href="${linkPartida(e.g, j.i)}">Ver en la partida</a><a class="btn am" href="ejercicios.html?tema=propios&id=${encodeURIComponent(e.g.key + "_" + j.i)}">Practicar</a></div></div>`;
   }).join("") + `</div>` + (lista.length > 40 ? `<p class="nota">Se muestran los 40 más recientes de ${lista.length}.</p>` : "");
   return h + sobre(E, G);
 }
@@ -344,7 +344,7 @@ function guardarPropios(E) {
     if (!j.mia || j.perdida < 0.1 || !j.pv.length || j.pMejor < 0.3) continue;
     const L = e.L, P = Ajedrez.leerFen(L.fens[j.i]);
     l.push({ id: e.g.key + "_" + j.i, fen: L.fens[j.i], mejor: j.pv[0], mejorSan: Ajedrez.san(P, j.pv[0]), puntos: j.puntos, jugadaSan: L.sans[j.i], clase: j.c,
-      temas: Ajedrez.temas(L.fens[j.i], j.pv, j.puntos), partida: `contra ${e.g.rivNom} · ${fechaCorta(e.g.fecha)}`, nro: nroJugada(L, j.i), previa: j.i > 0 ? L.jugadas[j.i - 1] : null, fecha: e.g.fecha });
+      temas: Ajedrez.temas(L.fens[j.i], j.pv, j.puntos), partida: `contra ${e.g.rivNom} · ${fechaCorta(e.g.fecha)}`, nro: nroJugada(L, j.i), previa: j.i > 0 ? L.jugadas[j.i - 1] : null, fecha: e.g.fecha, rivElo: e.g.rivElo || null, rival: e.g.rivNom });
   }
   l.sort((a, b) => b.fecha - a.fecha);
   let viejos = []; try { viejos = JSON.parse(localStorage.getItem("mkchess_propios") || "[]"); } catch (e) {}

@@ -223,7 +223,8 @@ function siguientePropio() {
   const l = propios(), hechos = D.hechos;
   if (!l.length) { estado(`<b>Todavía no hay ejercicios de tus partidas.</b><br>Abrí el <a href="informe.html" style="color:var(--accent)">Informe</a>, poné tu usuario de chess.com o Lichess y analizá tus partidas: cada error que encuentre MK Chess se convierte en un ejercicio.`); return; }
   const pend = l.filter((x) => !(("p_" + x.id) in hechos)), pool = pend.length ? pend : l;
-  const x = pool[Math.floor(Math.random() * pool.length)];
+  const pedido = idPedido && l.find((y) => y.id === idPedido); idPedido = null;   // el error que tocaste en el Informe
+  const x = pedido || pool[Math.floor(Math.random() * pool.length)];
   const pos = Ajedrez.leerFen(x.fen);
   E = { id: "p_" + x.id, fen: x.fen, mov: [x.mejor], i: 0, propio: x, fallado: false, fin: false, yo: pos.turno };
   T.poner(x.fen, { girado: pos.turno === "b", ultima: x.previa });
@@ -282,13 +283,21 @@ async function alMover(u) {
   estado("<b>¡Bien!</b> Seguí…", "ok");
   setTimeout(() => { const r = E.mov[E.i]; mover(r); E.ultimaRival = r; E.i++; T.activo(true); estado("<b>¡Bien! Seguí.</b><br>Encontrá la próxima jugada.", "ok"); }, 450);
 }
+// después de un ejercicio de tus partidas: seguir jugando desde ahí contra MK Chess
+let idPedido = new URLSearchParams(location.search).get("id");
+function seguirHtml() {
+  if (!E || !E.propio) return "";
+  const base = `./?fen=${encodeURIComponent(T.fen)}&color=${E.yo}`, r = E.propio.rivElo;
+  return `<div class="fila" style="margin-top:10px">${r ? `<a class="btn am" href="${base}&elo=${r}">Seguir esta partida contra ELO ${r} (el de ${esc(E.propio.rival || "tu rival")})</a>` : ""}` +
+    `<a class="btn${r ? "" : " am"}" href="${base}">Seguir esta partida y elegir el ELO</a></div>`;
+}
 function resuelto(otraBuena) {
   E.fin = true; T.activo(false);
-  if (E.fallado) { estado("<b>Resuelto, pero con un error antes.</b><br>Tocá Siguiente ejercicio.", "ok"); return; }
-  if (E.pista) { registrar(true); estado("<b>Resuelto con pista.</b> La puntuación no cambia cuando usás la pista.<br>Tocá Siguiente ejercicio.", "ok"); return; }
+  if (E.fallado) { estado("<b>Resuelto, pero con un error antes.</b><br>Tocá Siguiente ejercicio." + seguirHtml(), "ok"); return; }
+  if (E.pista) { registrar(true); estado("<b>Resuelto con pista.</b> La puntuación no cambia cuando usás la pista.<br>Tocá Siguiente ejercicio." + seguirHtml(), "ok"); return; }
   const d = actualizarRating(true); registrar(true);
   const extra = otraBuena ? `<br>Tu jugada también sirve. La que eligió MK Chess era <b>${esc(E.propio.mejorSan)}</b>.` : "";
-  estado(`<b>¡Correcto!</b> ${d ? `(${signo(d)} puntos)` : ""}${extra}<br>Tocá Siguiente ejercicio.`, "ok");
+  estado(`<b>¡Correcto!</b> ${d ? `(${signo(d)} puntos)` : ""}${extra}<br>Tocá Siguiente ejercicio.` + seguirHtml(), "ok");
 }
 $("bSiguiente").onclick = siguiente;
 $("bPista").onclick = () => {
@@ -305,7 +314,7 @@ $("bSolucion").onclick = async () => {
   if (!E.fallado) { E.fallado = true; const d = actualizarRating(false); registrar(false); }
   E.fin = true;
   while (E.i < E.mov.length) { const u = E.mov[E.i]; T.flechas([]); mover(u, E.i % 2 === (E.propio ? 0 : 1) ? { c: "ok", t: "✓" } : null); E.i++; await new Promise((r) => setTimeout(r, 750)); }
-  estado(`<b>Esta era la solución.</b>${E.propio ? ` La mejor era <b>${esc(E.propio.mejorSan)}</b>.` : ""}<br>Tocá Siguiente ejercicio.`);
+  estado(`<b>Esta era la solución.</b>${E.propio ? ` La mejor era <b>${esc(E.propio.mejorSan)}</b>.` : ""}<br>Tocá Siguiente ejercicio.` + seguirHtml());
 };
 
 (async () => {
