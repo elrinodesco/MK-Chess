@@ -19,7 +19,20 @@
   #zonaDif { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
   #zonaDif input { flex: 1; accent-color: var(--accent); padding: 0; }
   #difTxt { min-width: 150px; font-size: 14px; color: var(--muted); }
-  .seccion { margin-top: 16px; } .seccion h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  #zonaDif[hidden] { display: none; }
+  #secciones { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .carpeta { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .carpeta.abierta { border-color: var(--panel3); }
+  .carpeta > button.cab { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .carpeta > button.cab:hover { background: var(--panel); }
+  .carpeta .ico { font-size: 22px; width: 28px; text-align: center; flex: none; }
+  .carpeta .tit { flex: 1; min-width: 0; } .carpeta .tit b { display: block; font-size: 15.5px; }
+  .carpeta .tit small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .carpeta .tit small em { color: var(--accent); font-style: normal; font-weight: 700; }
+  .carpeta .flecha { color: var(--muted); font-size: 14px; transition: transform .2s; flex: none; }
+  .carpeta.abierta .flecha { transform: rotate(90deg); }
+  .carpeta .temas { display: none; padding: 0 12px 12px; }
+  .carpeta.abierta .temas { display: grid; }
   .temas { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
   .tema { all: unset; cursor: pointer; background: var(--panel); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; border: 2px solid transparent; }
   .tema:hover { background: var(--panel2); } .tema.on { border-color: var(--accent); }
@@ -35,6 +48,7 @@
   <a class="nav" href="./">Jugar</a>
   <a class="nav" href="informe.html">Informe</a>
   <a class="nav on" href="ejercicios.html">Ejercicios</a>
+  <a class="nav" href="laboratorio.html">Laboratorio</a>
   <a class="nav" href="revisar.html?pegar">Revisar</a>
 </header>
 <main>
@@ -136,15 +150,26 @@ $("dif").oninput = () => { D.dif = +$("dif").value; $("difTxt").textContent = te
 $("dif").onchange = () => { guardar(); siguiente(); };
 
 let indice = null;
+const ICONOS = { "Recomendado": "⭐", "Tus partidas": "♟️", "Fases": "⏳", "Por aperturas": "📖", "Temas": "🎯", "Avanzado": "🧠", "Mates": "👑", "Temas de mate": "♚",
+  "Movimientos especiales": "✨", "Objetivos": "🏁", "Duración": "⏱️", "Origen": "🏆" };
+const abiertas = new Set();   // carpetas abiertas (todas cerradas al entrar, para que no ocupe lugar)
 function pintarTemas() {
   const props = propios();
-  $("secciones").innerHTML = SECCIONES.map(([tit, l]) => `<div class="seccion"><h3>${tit}</h3><div class="temas">` + l.map(([s, n, d]) => {
-    const st = D.porTema[s], cant = s === "propios" ? props.length : indice && indice.temas[s] ? indice.temas[s].aca : null;
-    const info = (cant != null ? `${cant.toLocaleString("es-AR")} ejercicios` : "") + (st ? ` · ${st.ok} bien, ${st.mal} mal` : "");
-    return `<button type="button" class="tema${s === D.tema ? " on" : ""}" data-t="${s}"><b>${esc(n)}</b>${d ? `<small>${esc(d)}</small>` : ""}<span class="est">${info}</span></button>`;
-  }).join("") + "</div></div>").join("");
+  $("secciones").innerHTML = SECCIONES.map(([tit, l]) => {
+    const elegido = l.find(([s]) => s === D.tema), ab = abiertas.has(tit);
+    const resumen = elegido ? `<em>Elegido: ${esc(elegido[1])}</em>` : l.length === 1 ? esc(l[0][1]) : `${l.length} temas: ${esc(l.slice(0, 3).map((x) => x[1]).join(", "))}…`;
+    return `<div class="carpeta${ab ? " abierta" : ""}"><button type="button" class="cab" data-c="${esc(tit)}" aria-expanded="${ab}">` +
+      `<span class="ico">${ICONOS[tit] || "📁"}</span><span class="tit"><b>${esc(tit)}</b><small>${resumen}</small></span><span class="flecha">▶</span></button>` +
+      `<div class="temas">` + l.map(([s, n, d]) => {
+        const st = D.porTema[s], cant = s === "propios" ? props.length : indice && indice.temas[s] ? indice.temas[s].aca : null;
+        const info = (cant != null ? `${cant.toLocaleString("es-AR")} ejercicios` : "") + (st ? ` · ${st.ok} bien, ${st.mal} mal` : "");
+        return `<button type="button" class="tema${s === D.tema ? " on" : ""}" data-t="${s}"><b>${esc(n)}</b>${d ? `<small>${esc(d)}</small>` : ""}<span class="est">${info}</span></button>`;
+      }).join("") + "</div></div>";
+  }).join("");
 }
-$("secciones").onclick = (e) => { const b = e.target.closest(".tema"); if (!b) return; D.tema = b.dataset.t; guardar(); pintarTemas(); siguiente(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+$("secciones").onclick = (e) => {
+  const c = e.target.closest(".cab"); if (c) { const k = c.dataset.c; abiertas.has(k) ? abiertas.delete(k) : abiertas.add(k); pintarTemas(); return; }
+  const b = e.target.closest(".tema"); if (!b) return; D.tema = b.dataset.t; guardar(); pintarTemas(); siguiente(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
 // ---------- motor (solo para los ejercicios de tus partidas: verifica si otra jugada también sirve)
 let worker = null, pedidos = 0; const esperando = {};
@@ -198,7 +223,8 @@ function siguientePropio() {
   const l = propios(), hechos = D.hechos;
   if (!l.length) { estado(`<b>Todavía no hay ejercicios de tus partidas.</b><br>Abrí el <a href="informe.html" style="color:var(--accent)">Informe</a>, poné tu usuario de chess.com o Lichess y analizá tus partidas: cada error que encuentre MK Chess se convierte en un ejercicio.`); return; }
   const pend = l.filter((x) => !(("p_" + x.id) in hechos)), pool = pend.length ? pend : l;
-  const x = pool[Math.floor(Math.random() * pool.length)];
+  const pedido = idPedido && l.find((y) => y.id === idPedido); idPedido = null;   // el error que tocaste en el Informe
+  const x = pedido || pool[Math.floor(Math.random() * pool.length)];
   const pos = Ajedrez.leerFen(x.fen);
   E = { id: "p_" + x.id, fen: x.fen, mov: [x.mejor], i: 0, propio: x, fallado: false, fin: false, yo: pos.turno };
   T.poner(x.fen, { girado: pos.turno === "b", ultima: x.previa });
@@ -257,13 +283,21 @@ async function alMover(u) {
   estado("<b>¡Bien!</b> Seguí…", "ok");
   setTimeout(() => { const r = E.mov[E.i]; mover(r); E.ultimaRival = r; E.i++; T.activo(true); estado("<b>¡Bien! Seguí.</b><br>Encontrá la próxima jugada.", "ok"); }, 450);
 }
+// después de un ejercicio de tus partidas: seguir jugando desde ahí contra MK Chess
+let idPedido = new URLSearchParams(location.search).get("id");
+function seguirHtml() {
+  if (!E || !E.propio) return "";
+  const base = `./?fen=${encodeURIComponent(T.fen)}&color=${E.yo}`, r = E.propio.rivElo;
+  return `<div class="fila" style="margin-top:10px">${r ? `<a class="btn am" href="${base}&elo=${r}">Seguir esta partida contra ELO ${r} (el de ${esc(E.propio.rival || "tu rival")})</a>` : ""}` +
+    `<a class="btn${r ? "" : " am"}" href="${base}">Seguir esta partida y elegir el ELO</a></div>`;
+}
 function resuelto(otraBuena) {
   E.fin = true; T.activo(false);
-  if (E.fallado) { estado("<b>Resuelto, pero con un error antes.</b><br>Tocá Siguiente ejercicio.", "ok"); return; }
-  if (E.pista) { registrar(true); estado("<b>Resuelto con pista.</b> La puntuación no cambia cuando usás la pista.<br>Tocá Siguiente ejercicio.", "ok"); return; }
+  if (E.fallado) { estado("<b>Resuelto, pero con un error antes.</b><br>Tocá Siguiente ejercicio." + seguirHtml(), "ok"); return; }
+  if (E.pista) { registrar(true); estado("<b>Resuelto con pista.</b> La puntuación no cambia cuando usás la pista.<br>Tocá Siguiente ejercicio." + seguirHtml(), "ok"); return; }
   const d = actualizarRating(true); registrar(true);
   const extra = otraBuena ? `<br>Tu jugada también sirve. La que eligió MK Chess era <b>${esc(E.propio.mejorSan)}</b>.` : "";
-  estado(`<b>¡Correcto!</b> ${d ? `(${signo(d)} puntos)` : ""}${extra}<br>Tocá Siguiente ejercicio.`, "ok");
+  estado(`<b>¡Correcto!</b> ${d ? `(${signo(d)} puntos)` : ""}${extra}<br>Tocá Siguiente ejercicio.` + seguirHtml(), "ok");
 }
 $("bSiguiente").onclick = siguiente;
 $("bPista").onclick = () => {
@@ -280,7 +314,7 @@ $("bSolucion").onclick = async () => {
   if (!E.fallado) { E.fallado = true; const d = actualizarRating(false); registrar(false); }
   E.fin = true;
   while (E.i < E.mov.length) { const u = E.mov[E.i]; T.flechas([]); mover(u, E.i % 2 === (E.propio ? 0 : 1) ? { c: "ok", t: "✓" } : null); E.i++; await new Promise((r) => setTimeout(r, 750)); }
-  estado(`<b>Esta era la solución.</b>${E.propio ? ` La mejor era <b>${esc(E.propio.mejorSan)}</b>.` : ""}<br>Tocá Siguiente ejercicio.`);
+  estado(`<b>Esta era la solución.</b>${E.propio ? ` La mejor era <b>${esc(E.propio.mejorSan)}</b>.` : ""}<br>Tocá Siguiente ejercicio.` + seguirHtml());
 };
 
 (async () => {

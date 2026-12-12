@@ -3,7 +3,7 @@
 
 Lee el CSV (descomprimido) por la entrada estándar:
   PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags
-y escribe site/ejercicios/<tema>.json (un archivo por tema, igual que los temas de lichess.org/training/themes)
+y escribe site/ejercicios/<tema>.json ([id, fen, jugadas, dificultad, temas, apertura]; un archivo por tema, igual que los temas de lichess.org/training/themes)
 y site/ejercicios/indice.json (cuántos ejercicios hay de cada tema).
 
 Por tema se guardan hasta POR_FRANJA ejercicios en cada franja de 100 puntos de dificultad (de 400 a 3000),
@@ -56,7 +56,7 @@ def main():
         if jugado < MIN_JUGADO or popular < MIN_POPULAR or desvio > MAX_DESVIO:
             continue
         f = franja(rating)
-        ej = [pid, fen, jugadas, rating, " ".join(t for t in ts if t in total)]
+        ej = [pid, fen, jugadas, rating, " ".join(t for t in ts if t in total), aperturas.split()[0] if aperturas else ""]
         for t in mios:
             vistos[t][f] += 1
             caja = elegidos[t][f]

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#161933">
+<title>Laboratorio - MK Chess</title>
+<link rel="stylesheet" href="comun.css?v=__VERSION__">
+<style>
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 10px; } }
+  #zonaTablero { position: sticky; top: 10px; }
+  @media (max-width: 860px) { #zonaTablero { position: static; order: 2; } #chat { order: 1; } }
+  @media (min-width: 861px) { #bChat { display: none; } }
+  #cap { font-size: 14px; margin-top: 10px; min-height: 40px; }
+  #linea { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.7; }
+  #linea b.on { background: var(--accent); color: #2a1f00; border-radius: 6px; padding: 1px 5px; }
+  #linea b { cursor: pointer; font-weight: 700; padding: 1px 3px; }
+  .ctrl { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .ctrl .btn { padding: 8px 12px; }
+  #chat { display: flex; flex-direction: column; min-height: 70vh; }
+  #mensajes { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 68vh; padding-right: 4px; }
+  @media (max-width: 860px) { #mensajes { max-height: none; } #chat { min-height: 0; } }
+  .msj { max-width: 92%; padding: 10px 13px; border-radius: 14px; font-size: 14.5px; }
+  .msj.yo { align-self: flex-end; background: var(--panel3); border-bottom-right-radius: 4px; }
+  .msj.mk { align-self: flex-start; background: var(--panel); border-bottom-left-radius: 4px; }
+  .msj.mk .quien { font-size: 12px; font-weight: 800; color: var(--accent); margin-bottom: 3px; }
+  .msj p { margin: 0 0 6px; } .msj p:last-child { margin: 0; }
+  .msj ul { margin: 4px 0 6px; padding-left: 20px; }
+  .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+  .tarj { background: var(--side); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .tarj .fila .btn { font-size: 12.5px; padding: 6px 9px; }
+  .tarj a.btn { text-decoration: none; }
+  .opciones { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .opcion { background: var(--side); border-radius: 10px; padding: 8px 10px; display: flex; gap: 10px; align-items: center; justify-content: space-between; cursor: pointer; }
+  .opcion:hover { background: var(--panel2); }
+  .opcion .pt { font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .punto { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  #escribir { display: flex; gap: 8px; margin-top: 12px; }
+  #escribir textarea { flex: 1; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; resize: none; height: 46px; }
+  #ejemplos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  #ejemplos button { all: unset; cursor: pointer; font-size: 12.5px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px; color: var(--muted); }
+  #ejemplos button:hover { color: var(--text); border-color: var(--accent); }
+  .barra { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-top: 6px; } .barra i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  a.lnk { color: var(--accent); }
+  #estadoEj { margin-top: 8px; font-size: 14px; } #estadoEj.ok { color: var(--good); } #estadoEj.mal { color: var(--bad); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="./" title="MK Chess">MK</a>
+  <a class="nav" href="./">Jugar</a>
+  <a class="nav" href="informe.html">Informe</a>
+  <a class="nav" href="ejercicios.html">Ejercicios</a>
+  <a class="nav on" href="laboratorio.html">Laboratorio</a>
+  <a class="nav" href="revisar.html?pegar">Revisar</a>
+</header>
+<main>
+  <section class="panel" id="zonaTablero">
+    <div id="tablero"></div>
+    <div id="cap" class="m">Acá MK Chess te muestra las posiciones, los errores y las jugadas que te explica.</div>
+    <div id="estadoEj"></div>
+    <div id="linea"></div>
+    <div class="ctrl">
+      <button class="btn" id="bAtras" title="Jugada anterior">◀</button>
+      <button class="btn" id="bAdelante" title="Jugada siguiente">▶</button>
+      <button class="btn" id="bGirar" title="Dar vuelta el tablero">⇅ Girar</button>
+      <button class="btn" id="bPista" hidden>Pista</button>
+      <button class="btn" id="bSolucion" hidden>Ver solución</button>
+      <button class="btn" id="bChat">↑ Volver al chat</button>
+    </div>
+  </section>
+  <section class="panel" id="chat">
+    <h2 style="margin-bottom:4px">Laboratorio</h2>
+    <p class="nota" style="margin:0 0 10px">Preguntale a MK Chess sobre tus partidas, pedile ejercicios o preguntale qué jugar contra una apertura. Todo lo calcula MK Chess en tu teléfono: es gratis y sin límite.</p>
+    <div id="mensajes" aria-live="polite"></div>
+    <div id="ejemplos"></div>
+    <form id="escribir">
+      <textarea id="texto" placeholder="Escribí tu pregunta…" maxlength="400" aria-label="Tu pregunta"></textarea>
+      <button class="btn am" id="bEnviar" type="submit">Enviar</button>
+    </form>
+  </section>
+</main>
+<script>const VERSION = "__VERSION__";</script>
+<script src="ajedrez.js?v=__VERSION__"></script>
+<script src="tablero.js?v=__VERSION__"></script>
+<script src="partidas.js?v=__VERSION__"></script>
+<script src="aperturas.js?v=__VERSION__"></script>
+<script src="fuentes.js?v=__VERSION__"></script>
+<script src="laboratorio.js?v=__VERSION__"></script>
+</body>
+</html>
