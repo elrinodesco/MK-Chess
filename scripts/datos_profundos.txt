@@ -1,0 +1,9 @@
+# Opciones de la tanda de datos profundos (.github/workflows/datos-profundos.yml).
+# Cambiar este archivo en una rama lanza una tanda nueva.
+# nodos: búsqueda por posición (las partidas de entrenamiento usan 5000)
+# maquinas: cuántas rondas se procesan a la vez (una por máquina; el entrenamiento normal usa las otras)
+# segundos: tiempo máximo por máquina
+nodos=60000
+maquinas=8
+segundos=18000
+tanda=1

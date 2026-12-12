@@ -24,6 +24,7 @@ int verificar(int argc, char** argv);
 int aperturas(int argc, char** argv);
 int etiquetar(int argc, char** argv);
 int redbin(int argc, char** argv);
+int reetiquetar(int argc, char** argv);
 }
 
 static const char* BENCH_FENS[] = {
@@ -195,6 +196,7 @@ int main(int argc, char** argv) {
         if (mode == "aperturas") return Learn::aperturas(argc, argv);
         if (mode == "etiquetar") return Learn::etiquetar(argc, argv);
         if (mode == "redbin") return Learn::redbin(argc, argv);
+        if (mode == "reetiquetar") return Learn::reetiquetar(argc, argv);
         if (mode == "pesos" && argc > 2) return Eval::save(argv[2]) ? 0 : 1;  // exporta los pesos por defecto
     }
     // si existe weights.txt junto al ejecutable/directorio actual, se usa

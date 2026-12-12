@@ -438,4 +438,84 @@ int redbin(int argc, char** argv) {
     return 0;
 }
 
+// Arma un FEN a partir de un registro de 72 bytes (formato redbin). El registro no guarda enroques ni
+// captura al paso: los enroques se suponen posibles si rey y torre están en su casilla inicial.
+static std::string fen_de_registro(const unsigned char* rec) {
+    int b[64];
+    for (int i = 0; i < 64; i++) b[i] = -1;
+    int n = std::min<int>(rec[0], 32);
+    for (int k = 0; k < n; k++) if (rec[8 + k] < 64 && rec[40 + k] < 12) b[rec[8 + k]] = rec[40 + k];
+    const char* letras = "PNBRQKpnbrqk";
+    std::string f;
+    for (int r = 7; r >= 0; r--) {
+        int vacias = 0;
+        for (int c = 0; c < 8; c++) {
+            int pz = b[r * 8 + c];
+            if (pz < 0) { vacias++; continue; }
+            if (vacias) f += char('0' + vacias), vacias = 0;
+            f += letras[pz];
+        }
+        if (vacias) f += char('0' + vacias);
+        if (r) f += '/';
+    }
+    f += rec[1] ? " b " : " w ";
+    std::string e;
+    if (b[4] == 5 && b[7] == 3) e += 'K';
+    if (b[4] == 5 && b[0] == 3) e += 'Q';
+    if (b[60] == 11 && b[63] == 9) e += 'k';
+    if (b[60] == 11 && b[56] == 9) e += 'q';
+    f += e.empty() ? "-" : e;
+    f += " - 0 1";
+    return f;
+}
+
+//   mkchess reetiquetar <pesos|-> <nodos> <entrada.bin> <salida.bin> <parte> <partes> [segundos]
+// Datos profundos: vuelve a evaluar posiciones ya guardadas (formato redbin) con una búsqueda mucho más
+// larga que la de las partidas (por ejemplo 60.000 nodos en vez de 5.000), para que la red aprenda de un
+// maestro más fuerte. Se mantiene el resultado de la partida. Se descartan las posiciones con jaque, las
+// que tienen mate a la vista y aquellas cuya mejor jugada es una captura o coronación (posiciones "no
+// tranquilas", donde la evaluación estática no tiene sentido). Cada proceso toma 1 de cada <partes>
+// posiciones, empezando por <parte>, así varias máquinas se reparten el archivo sin repetir.
+int reetiquetar(int argc, char** argv) {
+    if (argc < 8) { fprintf(stderr, "uso: reetiquetar <pesos|-> <nodos> <entrada.bin> <salida.bin> <parte> <partes> [segundos]\n"); return 1; }
+    load_weights(argv[2]);
+    uint64_t nodes = strtoull(argv[3], nullptr, 10);
+    FILE* in = fopen(argv[4], "rb");
+    FILE* out = fopen(argv[5], "wb");
+    if (!in || !out) { fprintf(stderr, "no pude abrir los archivos\n"); return 1; }
+    long parte = atol(argv[6]), partes = std::max(1L, atol(argv[7]));
+    double limite = argc > 8 ? atof(argv[8]) : 0;
+    Search::set_hash(16);
+    auto t0 = std::chrono::steady_clock::now();
+    long idx = 0, vistas = 0, escritas = 0, cambio_total = 0;
+    unsigned char rec[72];
+    while (fread(rec, 1, 72, in) == 72) {
+        if (idx++ % partes != parte) continue;
+        if (limite > 0 && seconds_since(t0) > limite) break;
+        vistas++;
+        Position pos;
+        if (!pos.set_fen(fen_de_registro(rec)) || pos.in_check()) continue;
+        MoveList list;
+        pos.legal_moves(list);
+        if (list.size == 0) continue;
+        SearchLimits lim;
+        lim.nodes = nodes;
+        SearchResult r = Search::think(pos, lim, false);
+        if (r.best == NO_MOVE || std::abs(r.score) >= MATE_BOUND || is_capture(r.best) || is_promo(r.best)) continue;
+        int16_t viejo;
+        memcpy(&viejo, rec + 2, 2);
+        int sc = std::max(-32000, std::min(32000, r.score));
+        cambio_total += std::abs(sc - viejo);
+        int16_t s16 = (int16_t)sc;
+        memcpy(rec + 2, &s16, 2);
+        fwrite(rec, 1, 72, out);
+        escritas++;
+    }
+    fclose(in);
+    fclose(out);
+    printf("REETIQUETAR vistas=%ld escritas=%ld cambio_medio=%.1f segundos=%.0f\n", vistas, escritas,
+           escritas ? double(cambio_total) / escritas : 0.0, seconds_since(t0));
+    return 0;
+}
+
 }  // namespace Learn

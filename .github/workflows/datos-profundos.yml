@@ -1,0 +1,76 @@
+# Datos profundos (paso 1 del plan para subir la fuerza): toma posiciones ya guardadas de las rondas de
+# entrenamiento (release datos-red, evaluadas con búsquedas cortas de 5.000 nodos) y las vuelve a evaluar
+# con una búsqueda mucho más larga. El resultado queda en el release datos-profundos, un archivo por ronda
+# (prof_<ronda>.bin.gz, mismo formato de 72 bytes), para entrenar redes con un "maestro" más fuerte.
+# Las opciones están en scripts/datos_profundos.txt; cambiar ese archivo en una rama lanza una tanda.
+name: Datos profundos
+
+on:
+  push:
+    branches: ["claude/**", "nnue/**"]
+    paths: ["scripts/datos_profundos.txt"]
+  workflow_dispatch:
+
+concurrency:
+  group: datos-profundos
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    outputs:
+      rondas: ${{ steps.r.outputs.rondas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MAQ=$(sed -n 's/^maquinas=//p' scripts/datos_profundos.txt); MAQ=${MAQ:-8}
+          gh release view datos-profundos >/dev/null 2>&1 || gh release create datos-profundos --target main \
+            --title "Datos profundos para entrenar la red" \
+            --notes "Posiciones de las rondas de entrenamiento vueltas a evaluar con búsquedas largas (formato de mkchess redbin, 72 bytes por posición)."
+          gh release view datos-profundos --json assets --jq '.assets[].name' | sed -n 's/^prof_\(.*\)\.bin\.gz$/\1/p' | sort > hechas.txt
+          # las rondas más nuevas que todavía no tienen su versión profunda, una por máquina
+          gh release view datos-red --json assets --jq '.assets[].name' | sed -n 's/^ronda_\(.*\)\.bin\.gz$/\1/p' \
+            | sort -n | grep -vxF -f hechas.txt | tail -$MAQ > elegidas.txt || true
+          cat elegidas.txt
+          echo "rondas=$(python3 -c "import json;print(json.dumps(open('elegidas.txt').read().split()))")" >> "$GITHUB_OUTPUT"
+
+  evaluar:
+    needs: preparar
+    if: needs.preparar.outputs.rondas != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        ronda: ${{ fromJson(needs.preparar.outputs.rondas) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - name: Bajar la ronda ${{ matrix.ronda }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download datos-red -p "ronda_${{ matrix.ronda }}.bin.gz" -D .
+          gunzip -f ronda_${{ matrix.ronda }}.bin.gz
+      - name: Volver a evaluar con búsquedas largas
+        run: |
+          NODOS=$(sed -n 's/^nodos=//p' scripts/datos_profundos.txt); NODOS=${NODOS:-60000}
+          SEG=$(sed -n 's/^segundos=//p' scripts/datos_profundos.txt); SEG=${SEG:-18000}
+          N=$(nproc)
+          for p in $(seq 0 $((N - 1))); do
+            ./mkchess reetiquetar weights.txt $NODOS ronda_${{ matrix.ronda }}.bin parte_$p.bin $p $N $SEG > log_$p.txt &
+          done
+          wait
+          cat log_*.txt
+          cat parte_*.bin | gzip -1 > prof_${{ matrix.ronda }}.bin.gz
+          ls -la prof_*.gz
+      - name: Guardar en el release datos-profundos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload datos-profundos prof_${{ matrix.ronda }}.bin.gz --clobber
