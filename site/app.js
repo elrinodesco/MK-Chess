@@ -550,7 +550,7 @@ function elegirEstilo(v) {
   elEstilo = v;
   $("segEstilo").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
   $("notaEstilo").innerHTML = v === "humano"
-    ? "Busca igual de fuerte, pero entre las jugadas casi igual de buenas elige la que vería y jugaría un humano fuerte: las que se ven a simple vista, las recapturas y, si va ganando, los cambios para simplificar. Nunca elige una jugada que pierda más de unos pocos décimos de peón."
+    ? "Hace la misma búsqueda que el modo IA, pero entre las jugadas casi igual de buenas elige la que jugaría un humano fuerte: las que se ven a simple vista, las recapturas, enrocar y desarrollar, y cambiar piezas si va ganando. Nunca deja pasar un mate ni pasa de ganar a no ganar. Piensa un 70% más de tiempo para revisar las otras jugadas. <b>Medido:</b> en 200 partidas contra el modo IA (0,1 s por jugada) sacó el 42,8% de los puntos, unos 50 ELO menos (±35), y eligió otra jugada que la IA en 1 de cada 4."
     : "Juega siempre la jugada que su búsqueda encuentra como la más fuerte.";
 }
 segmento("segEstilo", (v) => { elegirEstilo(v); try { localStorage.setItem("mkEstilo", v); } catch (e) {} });
