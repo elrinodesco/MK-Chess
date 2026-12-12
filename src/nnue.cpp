@@ -12,32 +12,34 @@ bool enabled = false;
 
 static Net red_principal;
 static const Net* cur = &red_principal;
-#define W1 (cur->w1)
-#define B1 (cur->b1)
-#define W2 (cur->w2)
-#define B2 (cur->b2)
 
 void usar(const Net* n) { cur = n ? n : &red_principal; }
 const Net* principal() { return &red_principal; }
 
-// Formato del archivo: "MKNN" + version(4) + H(4) + W1 + B1 + W2 + B2 (little endian)
-// version 1: una salida (W2 = 2xH, B2 = 1). version 3: NB salidas (W2 = NB x 2 x H, B2 = NB),
-// se usa la salida según cuántas piezas hay en el tablero.
+// Formato 4: "MKNN" + version(4) + H(4) + KB(4) + activacion(4) + mapa(32 bytes)
+//            + W1 (KB*768*H int16) + B1 (H int16) + W2 (NB*2*H int16) + B2 (NB int32), little endian.
 bool leer_red(const unsigned char* d, size_t n, Net& net) {
-    if (n < 12 || std::memcmp(d, "MKNN", 4) != 0) return false;
-    uint32_t ver, h;
+    if (n < 16 || std::memcmp(d, "MKNN", 4) != 0) return false;
+    uint32_t ver, h, kb, act;
     std::memcpy(&ver, d + 4, 4);
     std::memcpy(&h, d + 8, 4);
-    if ((ver != 1 && ver != 3) || h != H) return false;
-    int nb = ver == 3 ? NB : 1;
-    size_t need = 12 + sizeof(net.w1) + sizeof(net.b1) + nb * sizeof(net.w2[0]) + nb * sizeof(int32_t);
+    if (ver != 4 || h != H || n < 52) return false;
+    std::memcpy(&kb, d + 12, 4);
+    std::memcpy(&act, d + 16, 4);
+    if (kb < 1 || kb > KBMAX || act > 1) return false;
+    size_t filas = size_t(kb) * 768;
+    size_t need = 52 + filas * H * 2 + sizeof(net.b1) + sizeof(net.w2) + sizeof(net.b2);
     if (n < need) return false;
-    const unsigned char* p = d + 12;
-    std::memcpy(net.w1, p, sizeof(net.w1)); p += sizeof(net.w1);
+    std::memcpy(net.mapa, d + 20, 32);
+    for (int i = 0; i < 32; i++) if (net.mapa[i] >= kb) return false;
+    const unsigned char* p = d + 52;
+    net.w1.resize(filas * H);
+    std::memcpy(net.w1.data(), p, filas * H * 2); p += filas * H * 2;
     std::memcpy(net.b1, p, sizeof(net.b1)); p += sizeof(net.b1);
-    std::memcpy(net.w2, p, nb * sizeof(net.w2[0])); p += nb * sizeof(net.w2[0]);
-    std::memcpy(net.b2, p, nb * sizeof(int32_t));
-    net.nb = nb;
+    std::memcpy(net.w2, p, sizeof(net.w2)); p += sizeof(net.w2);
+    std::memcpy(net.b2, p, sizeof(net.b2));
+    net.kb = int(kb);
+    net.act = int(act);
     return true;
 }
 
@@ -65,22 +67,54 @@ bool load(const std::string& path) {
     return true;
 }
 
-void refresh(const int board[64], Acc& a) {
-    for (int c = 0; c < 2; c++) std::memcpy(a.v[c], B1, sizeof(B1));
+void cubo_rey(int persp, int ksq, int& kb, int& mir) {
+    int k = persp ? ksq ^ 56 : ksq;
+    int f = k & 7;
+    mir = f >= 4;
+    if (mir) f = 7 - f;
+    kb = cur->mapa[(k >> 3) * 4 + f];
+}
+
+static inline const int16_t* fila(const Acc& a, int persp, int piece, int sq) {
+    int c = piece / 6, pt = piece % 6;
+    int s = sq;
+    if (persp) s ^= 56;
+    if (a.mir[persp]) s ^= 7;
+    return &cur->w1[(size_t(a.kb[persp]) * 768 + ((c != persp) * 6 + pt) * 64 + s) * H];
+}
+
+void refresh_lado(const int board[64], Acc& a, int persp) {
+    int ksq = 0;
     for (int sq = 0; sq < 64; sq++)
-        if (board[sq] != 12) add(a, board[sq], sq);
+        if (board[sq] == (persp ? 11 : 5)) { ksq = sq; break; }
+    int kb, mir;
+    cubo_rey(persp, ksq, kb, mir);
+    a.kb[persp] = uint8_t(kb);
+    a.mir[persp] = uint8_t(mir);
+    int16_t* v = a.v[persp];
+    std::memcpy(v, cur->b1, sizeof(cur->b1));
+    for (int sq = 0; sq < 64; sq++) {
+        if (board[sq] == 12) continue;
+        const int16_t* w = fila(a, persp, board[sq], sq);
+        for (int i = 0; i < H; i++) v[i] += w[i];
+    }
+}
+
+void refresh(const int board[64], Acc& a) {
+    refresh_lado(board, a, 0);
+    refresh_lado(board, a, 1);
 }
 
 void add(Acc& a, int piece, int sq) {
-    const int16_t* w0 = W1[feature(0, piece, sq)];
-    const int16_t* w1 = W1[feature(1, piece, sq)];
+    const int16_t* w0 = fila(a, 0, piece, sq);
+    const int16_t* w1 = fila(a, 1, piece, sq);
     for (int i = 0; i < H; i++) a.v[0][i] += w0[i];
     for (int i = 0; i < H; i++) a.v[1][i] += w1[i];
 }
 
 void sub(Acc& a, int piece, int sq) {
-    const int16_t* w0 = W1[feature(0, piece, sq)];
-    const int16_t* w1 = W1[feature(1, piece, sq)];
+    const int16_t* w0 = fila(a, 0, piece, sq);
+    const int16_t* w1 = fila(a, 1, piece, sq);
     for (int i = 0; i < H; i++) a.v[0][i] -= w0[i];
     for (int i = 0; i < H; i++) a.v[1][i] -= w1[i];
 }
@@ -94,11 +128,25 @@ static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
     return s;
 }
 
+// SCReLU: (recorte entre 0 y QA)^2; el resultado queda en escala QA*QA*QB
+static inline int64_t screlu_dot(const int16_t* x, const int16_t* w) {
+    int64_t s = 0;
+    for (int i = 0; i < H; i++) {
+        int v = x[i] < 0 ? 0 : x[i] > QA ? QA : x[i];
+        s += int32_t(v * w[i]) * v;
+    }
+    return s;
+}
+
 int evaluate(const Acc& a, int stm, int piezas) {
-    int b = 0;
-    if (cur->nb == NB) { b = (piezas - 2) / 4; b = b < 0 ? 0 : b >= NB ? NB - 1 : b; }
-    int32_t s = crelu_dot(a.v[stm], W2[b][0]) + crelu_dot(a.v[stm ^ 1], W2[b][1]) + B2[b];
-    return int((int64_t)s * SCALE / (QA * QB));
+    int b = (piezas - 2) / 4;
+    b = b < 0 ? 0 : b >= NB ? NB - 1 : b;
+    int64_t s;
+    if (cur->act == 1)
+        s = (screlu_dot(a.v[stm], cur->w2[b][0]) + screlu_dot(a.v[stm ^ 1], cur->w2[b][1])) / QA + cur->b2[b];
+    else
+        s = int64_t(crelu_dot(a.v[stm], cur->w2[b][0])) + crelu_dot(a.v[stm ^ 1], cur->w2[b][1]) + cur->b2[b];
+    return int(s * SCALE / (QA * QB));
 }
 
 }  // namespace NNUE

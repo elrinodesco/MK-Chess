@@ -253,6 +253,13 @@ void Position::do_move(Move m) {
     key ^= Zobrist::side;
     history.push_back(st);
     acc_track = false;
+    // si el rey cambió de cubo (o de lado del tablero), esa mitad de la red se recalcula desde cero
+    if (acc_ready && ptype(p) == KING) {
+        int kb, mir;
+        NNUE::cubo_rey(us, king_sq(us), kb, mir);
+        NNUE::Acc& a = accs[acc_i];
+        if (kb != a.kb[us] || mir != a.mir[us]) NNUE::refresh_lado(board, a, us);
+    }
 }
 
 void Position::undo_move() {

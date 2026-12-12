@@ -19,7 +19,7 @@ permissions:
 jobs:
   entrenar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
       - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
@@ -29,7 +29,15 @@ jobs:
         run: |
           mkdir -p datos
           PATRON=$(sed -n 's/^datos=//p' scripts/red_experimento.txt 2>/dev/null); PATRON=${PATRON:-"*.bin.gz"}
-          gh release download datos-red -p "$PATRON" -D datos
+          # release: de dónde salen las posiciones (datos-red = partidas a 5.000 nodos; datos-profundos = las
+          # mismas posiciones vueltas a evaluar con búsquedas largas). ultimas: solo los N archivos más nuevos.
+          RELS=$(sed -n 's/^release=//p' scripts/red_experimento.txt 2>/dev/null | tr ',' ' '); RELS=${RELS:-datos-red}
+          ULT=$(sed -n 's/^ultimas=//p' scripts/red_experimento.txt 2>/dev/null); ULT=${ULT:-100000}
+          for REL in $RELS; do
+            for a in $(gh release view $REL --json assets --jq '.assets[].name' | grep '\.bin\.gz$' | sort -t_ -k2 -n | tail -$ULT); do
+              case "$a" in $PATRON) gh release download $REL -p "$a" -D datos ;; esac
+            done
+          done
           gunzip -f datos/*.gz
           ls -la datos
       - run: pip install -q numpy scipy

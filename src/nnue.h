@@ -1,32 +1,41 @@
 // MK Chess - red neuronal de evaluacion (NNUE: se actualiza de a poco en cada jugada)
 //
-// Arquitectura: 768 entradas (pieza x casilla, vistas desde cada bando) -> 2 x H neuronas
-// (una mitad desde el bando que mueve, otra desde el rival) -> 1 salida.
-// Los pesos se entrenan desde cero con las partidas del propio motor (scripts/entrenar_red.py).
+// Arquitectura (formato 4, paso 2 del plan): como la de Stockfish, cada pieza se mira junto con la
+// casilla del rey propio ("HalfKA"). El tablero se refleja para que el rey quede siempre en el lado
+// a-d, y la casilla del rey cae en uno de KB "cubos de rey" (mapa de 32 casillas guardado en la red).
+// Entradas: KB x 768 (cubo de rey x pieza x casilla), vistas desde cada bando -> 2 x H neuronas
+// (una mitad desde el bando que mueve, otra desde el rival) -> 8 salidas, se usa una según cuántas
+// piezas quedan en el tablero.
+// Los pesos se entrenan con las partidas del propio motor (scripts/entrenar_red.py).
 #pragma once
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace NNUE {
 
-constexpr int IN = 768;
-constexpr int H = 256;
+constexpr int H = 512;
 constexpr int QA = 255;    // escala de la capa oculta
 constexpr int QB = 64;     // escala de la salida
 constexpr int SCALE = 400; // salida de la red -> centipeones
-constexpr int NB = 8;      // salidas separadas según cuántas piezas quedan (formato 3)
+constexpr int NB = 8;      // salidas según cuántas piezas quedan
+constexpr int KBMAX = 32;  // cubos de rey como máximo
 
 struct alignas(64) Acc {
     int16_t v[2][H];
+    uint8_t kb[2];   // cubo de rey con el que se calculó cada mitad
+    uint8_t mir[2];  // 1 si esa mitad está reflejada (rey en las columnas e-h)
 };
 
-struct alignas(64) Net {
-    int16_t w1[IN][H];
-    int16_t b1[H];
-    int16_t w2[NB][2][H];
+struct Net {
+    std::vector<int16_t> w1;  // KB*768 filas de H
+    alignas(64) int16_t b1[H];
+    alignas(64) int16_t w2[NB][2][H];
     int32_t b2[NB];
-    int nb;   // 1 = una sola salida (formato 1), NB = una salida por cantidad de piezas (formato 3)
+    int kb = 1;               // cuántos cubos de rey
+    int act = 0;              // 0 = CReLU, 1 = SCReLU (cuadrado)
+    uint8_t mapa[32] = {0};   // casilla del rey (fila*4 + columna a-d, desde su lado) -> cubo
 };
 
 extern bool enabled;
@@ -37,13 +46,11 @@ bool load_file(const std::string& path, Net& net);        // carga una red apart
 void usar(const Net* n);                                  // red con la que se evalua (nullptr = la principal)
 const Net* principal();
 
-inline int feature(int persp, int piece, int sq) {
-    int c = piece / 6, pt = piece % 6;
-    if (persp == 1) sq ^= 56;
-    return ((c != persp) * 6 + pt) * 64 + sq;
-}
-
+// cubo de rey y reflejo de la mitad "persp" con el rey propio en ksq
+void cubo_rey(int persp, int ksq, int& kb, int& mir);
+// recalcula desde cero (las dos mitades, o una sola)
 void refresh(const int board[64], Acc& a);
+void refresh_lado(const int board[64], Acc& a, int persp);
 void add(Acc& a, int piece, int sq);
 void sub(Acc& a, int piece, int sq);
 int evaluate(const Acc& a, int stm, int piezas);
