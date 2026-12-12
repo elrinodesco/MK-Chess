@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["site/**", "src/**", "weights.txt", "red.nnue", "data/elo.json", "data/elo_externo.json"]
+    paths: ["site/**", "src/**", "weights.txt", "red.nnue", "data/elo.json", "data/elo_externo.json", "data/niveles.json"]
 
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
           cp weights.txt data/elo.json site/
           cp red.nnue site/ 2>/dev/null || true   # red neuronal del motor
           cp data/elo_externo.json site/ 2>/dev/null || true
+          cp data/niveles.json site/ 2>/dev/null || true   # ELO medido de cada nivel de fuerza
           # cada publicación lleva su versión en los links (?v=commit): así el navegador
           # nunca mezcla archivos nuevos con archivos viejos que tenía guardados
           sed -i "s/__VERSION__/${GITHUB_SHA::10}/g" site/*.html

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#161933">
+<title>Ejercicios - MK Chess</title>
+<link rel="stylesheet" href="comun.css?v=__VERSION__">
+<style>
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 880px) { main { grid-template-columns: 1fr; padding: 10px; } }
+  #estado { margin-top: 12px; background: var(--panel); border-radius: 12px; padding: 12px 14px; min-height: 62px; }
+  #estado b { font-size: 16px; } #estado.ok { outline: 2px solid var(--good); } #estado.mal { outline: 2px solid var(--bad); }
+  .puntaje { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .puntaje .n { font-size: 32px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .switch { display: inline-flex; background: var(--bg); border-radius: 11px; padding: 3px; gap: 3px; }
+  .switch button { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--muted); }
+  .switch button.on { background: var(--accent); color: #2a1f00; }
+  #zonaDif { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+  #zonaDif input { flex: 1; accent-color: var(--accent); padding: 0; }
+  #difTxt { min-width: 150px; font-size: 14px; color: var(--muted); }
+  .seccion { margin-top: 16px; } .seccion h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .temas { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+  .tema { all: unset; cursor: pointer; background: var(--panel); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; border: 2px solid transparent; }
+  .tema:hover { background: var(--panel2); } .tema.on { border-color: var(--accent); }
+  .tema b { font-size: 14.5px; } .tema small { font-size: 12px; color: var(--muted); line-height: 1.3; }
+  .tema .est { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; } .chips span { background: var(--panel2); border-radius: 7px; padding: 2px 8px; font-size: 12px; color: var(--muted); }
+  #titulo { font-size: 18px; margin: 0 0 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="./" title="MK Chess">MK</a>
+  <a class="nav" href="./">Jugar</a>
+  <a class="nav" href="informe.html">Informe</a>
+  <a class="nav on" href="ejercicios.html">Ejercicios</a>
+  <a class="nav" href="revisar.html?pegar">Revisar</a>
+</header>
+<main>
+  <section>
+    <div id="tablero"></div>
+    <div id="estado"><b>Cargando…</b></div>
+    <div class="fila" style="margin-top:10px">
+      <button class="btn" id="bPista">Pista</button>
+      <button class="btn" id="bSolucion">Ver solución</button>
+      <button class="btn am" id="bSiguiente">Siguiente ejercicio</button>
+      <a class="btn" id="bLichess" target="_blank" rel="noopener" style="text-decoration:none;display:none">Ver en Lichess</a>
+    </div>
+    <div class="chips" id="chips"></div>
+  </section>
+  <section class="panel">
+    <div class="puntaje"><span class="m">Tu puntuación de ejercicios</span><span class="n" id="rating">1500</span><span class="m" id="ratingInfo"></span></div>
+    <div class="fila" style="margin-top:10px">
+      <div class="switch" role="group" aria-label="Dificultad">
+        <button type="button" id="mNivel" class="on">A tu nivel</button>
+        <button type="button" id="mElegir">Elegir dificultad</button>
+      </div>
+    </div>
+    <div id="zonaDif" hidden><input type="range" id="dif" min="1" max="10" step="1" value="5" aria-label="Dificultad del 1 al 10"><span id="difTxt"></span></div>
+    <p class="nota" id="modoNota"></p>
+    <h2 id="titulo" style="margin-top:14px">Mezcla equilibrada</h2>
+    <div id="secciones"></div>
+    <p class="nota">Los ejercicios son de la base pública de Lichess (<a href="https://database.lichess.org/#puzzles" style="color:var(--accent)">database.lichess.org</a>, libre de uso), ordenados con los mismos temas que lichess.org/training/themes. <span id="infoBase"></span> Tus resultados y tu puntuación se guardan en este navegador. "Tus partidas" son posiciones de tus propias partidas donde te equivocaste, encontradas por MK Chess en el Informe.</p>
+  </section>
+</main>
+<script>const VERSION = "__VERSION__";</script>
+<script src="ajedrez.js?v=__VERSION__"></script>
+<script src="tablero.js?v=__VERSION__"></script>
+<script src="partidas.js?v=__VERSION__"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// mismos grupos, nombres y orden que lichess.org/es/training/themes
+const SECCIONES = [
+  ["Recomendado", [["mix", "Mezcla equilibrada", "Un poco de todo. No sabés lo que te espera."]]],
+  ["Tus partidas", [["propios", "Tus errores", "Posiciones de tus partidas de chess.com o Lichess donde había algo mejor."]]],
+  ["Fases", [["opening", "Apertura", "Táctica durante la primera fase de la partida."], ["middlegame", "Medio juego", "Táctica durante la segunda fase de la partida."],
+    ["endgame", "Final", "Táctica durante la última fase de la partida."], ["rookEndgame", "Final de torres", "Solo torres y peones."], ["bishopEndgame", "Final de alfiles", "Solo alfiles y peones."],
+    ["pawnEndgame", "Final de peones", "Solo peones."], ["knightEndgame", "Final de caballos", "Solo caballos y peones."], ["queenEndgame", "Final de damas", "Solo damas y peones."],
+    ["queenRookEndgame", "Final de dama y torre", "Solo damas, torres y peones."]]],
+  ["Por aperturas", [["Sicilian_Defense", "Defensa siciliana"], ["French_Defense", "Defensa francesa"], ["Queens_Pawn_Game", "Juego de peón de dama"], ["Italian_Game", "Apertura italiana"],
+    ["Caro-Kann_Defense", "Defensa Caro-Kann"], ["Scandinavian_Defense", "Defensa escandinava"], ["Queens_Gambit_Declined", "Gambito de dama rehusado"], ["English_Opening", "Apertura inglesa"],
+    ["Ruy_Lopez", "Apertura española (Ruy López)"], ["Scotch_Game", "Apertura escocesa"], ["Indian_Defense", "Defensa india"], ["Philidor_Defense", "Defensa Philidor"]]],
+  ["Temas", [["advancedPawn", "Peón avanzado", "Un peón muy adentro del campo rival, quizás amenazando coronar."], ["attackingF2F7", "Atacando f2 o f7", "Un ataque al peón de f2 o f7."],
+    ["capturingDefender", "Capturar al defensor", "Sacar a una pieza que defiende otra, para ganarla después."], ["discoveredAttack", "Ataque a la descubierta", "Mover una pieza destapa el ataque de otra de largo alcance."],
+    ["doubleCheck", "Jaque doble", "Jaque con dos piezas a la vez."], ["exposedKing", "Rey expuesto", "Un rey con pocos defensores alrededor, que suele terminar en mate."],
+    ["fork", "Ataque doble", "Una pieza ataca dos o más piezas rivales a la vez (horquilla)."], ["hangingPiece", "Pieza colgada", "Una pieza rival sin defensa o mal defendida, lista para capturar."],
+    ["kingsideAttack", "Ataque en el flanco de rey", "Ataque al rey enrocado corto."], ["pin", "Clavada", "Una pieza no puede moverse sin dejar expuesta otra más valiosa."],
+    ["queensideAttack", "Ataque en el flanco de dama", "Ataque al rey enrocado largo."], ["sacrifice", "Sacrificio", "Entregar material para ganar ventaja con una secuencia forzada."],
+    ["skewer", "Pincho", "Atacan una pieza valiosa; al correrse, queda expuesta otra de menos valor detrás."], ["trappedPiece", "Pieza atrapada", "Una pieza que no puede escaparse de la captura."]]],
+  ["Avanzado", [["attraction", "Atracción", "Un cambio o sacrificio que lleva una pieza rival a una casilla mala."], ["clearance", "Despeje", "Una jugada que libera una casilla, columna o diagonal."],
+    ["collinearMove", "Movimiento colinear", "Una pieza se desliza por la línea entre dos piezas que se enfrentan."], ["discoveredCheck", "Jaque a la descubierta", "Mover una pieza destapa un jaque de otra."],
+    ["defensiveMove", "Movimiento defensivo", "Una jugada precisa para no perder material ni ventaja."], ["deflection", "Desviación", "Distraer a una pieza rival de su tarea (sobrecarga)."],
+    ["interference", "Interferencia", "Poner una pieza entre dos piezas rivales para dejarlas sin defensa."], ["intermezzo", "Jugada intermedia", "Una jugada con amenaza antes de la esperada (Zwischenzug)."],
+    ["quietMove", "Jugada tranquila", "Una jugada sin jaque ni captura que prepara una amenaza imparable."], ["xRayAttack", "Ataque por rayos X", "Una pieza ataca o defiende a través de una pieza rival."],
+    ["zugzwang", "Zugzwang", "Cualquier jugada del rival empeora su posición."]]],
+  ["Mates", [["mate", "Jaque mate", "Ganar la partida con estilo."], ["mateIn1", "Mate en 1", "Dar mate en una jugada."], ["mateIn2", "Mate en 2", "Dar mate en dos jugadas."],
+    ["mateIn3", "Mate en 3", "Dar mate en tres jugadas."], ["mateIn4", "Mate en 4", "Dar mate en cuatro jugadas."], ["mateIn5", "Mate en 5 o más", "Una secuencia larga que termina en mate."]]],
+  ["Temas de mate", [["anastasiaMate", "Mate de Anastasia"], ["arabianMate", "Mate árabe"], ["backRankMate", "Mate del pasillo"], ["balestraMate", "Mate de alfil y dama"],
+    ["blindSwineMate", "Mate del cerdo ciego"], ["bodenMate", "Mate de Boden"], ["cornerMate", "Mate de la esquina"], ["doubleBishopMate", "Mate de los dos alfiles"],
+    ["dovetailMate", "Mate de Cozio"], ["epauletteMate", "Mate de las hombreras"], ["hookMate", "Mate del gancho"], ["killBoxMate", "Mate del recuadro mortal"],
+    ["pillsburysMate", "Mate de Pillsbury"], ["morphysMate", "Mate de Morphy"], ["operaMate", "Mate de la Ópera"], ["swallowstailMate", "Mate cola de golondrina"],
+    ["triangleMate", "Mate del triángulo"], ["vukovicMate", "Mate de Vukovic"], ["smotheredMate", "Mate de la coz"]]],
+  ["Movimientos especiales", [["castling", "Enroque"], ["enPassant", "Captura al paso"], ["promotion", "Promoción"], ["underPromotion", "Subpromoción", "Coronar caballo, alfil o torre."]]],
+  ["Objetivos", [["equality", "Igualdad", "Salvar una posición perdida: llegar a tablas o a una posición pareja."], ["advantage", "Ventaja", "Conseguir una ventaja decisiva (entre 2 y 6 peones)."],
+    ["crushing", "Aplastante", "Aprovechar el error del rival para quedar muy ganado (más de 6 peones)."], ["mate", "Jaque mate", "Ganar la partida con estilo."]]],
+  ["Duración", [["oneMove", "Ejercicio de un solo movimiento"], ["short", "Ejercicio corto", "Dos jugadas para ganar."], ["long", "Ejercicio largo", "Tres jugadas para ganar."], ["veryLong", "Ejercicio muy largo", "Cuatro jugadas o más."]]],
+  ["Origen", [["master", "Partidas de maestros", "De partidas de jugadores con título."], ["masterVsMaster", "Partidas entre maestros", "De partidas entre dos jugadores con título."],
+    ["superGM", "Partidas de súper grandes maestros", "De partidas de los mejores jugadores del mundo."]]],
+];
+const NOMBRE = {}; for (const [, l] of SECCIONES) for (const [s, n] of l) NOMBRE[s] = n;
+
+// ---------- lo que se guarda en este navegador
+const CLAVE = "mkchess_ejercicios";
+function leerDatos() { try { return { rating: 1500, jugados: 0, hechos: {}, porTema: {}, modo: "nivel", dif: 5, tema: "mix", ...JSON.parse(localStorage.getItem(CLAVE) || "{}") }; } catch (e) { return { rating: 1500, jugados: 0, hechos: {}, porTema: {}, modo: "nivel", dif: 5, tema: "mix" }; } }
+let D = leerDatos();
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(D)); } catch (e) {} };
+const propios = () => { try { return JSON.parse(localStorage.getItem("mkchess_propios") || "[]"); } catch (e) { return []; } };
+
+// dificultad 1 a 10: franjas parejas de la puntuación de los ejercicios (de 400 a 3000)
+const FRANJA = (k) => [400 + (k - 1) * 260, 400 + k * 260];
+function textoDif() { const [a, b] = FRANJA(D.dif); return `Nivel ${D.dif}: ejercicios de ${a} a ${b}`; }
+function pintarModo() {
+  $("mNivel").classList.toggle("on", D.modo === "nivel"); $("mElegir").classList.toggle("on", D.modo !== "nivel");
+  $("zonaDif").hidden = D.modo === "nivel"; $("dif").value = D.dif; $("difTxt").textContent = textoDif();
+  $("modoNota").textContent = D.modo === "nivel"
+    ? "Como en Lichess: te tocan ejercicios con una puntuación parecida a la tuya. Si resolvés, tu puntuación sube y los ejercicios se ponen más difíciles; si fallás, baja."
+    : "Elegís la dificultad del 1 (muy fácil) al 10 (muy difícil). Tu puntuación igual se actualiza con cada ejercicio.";
+  $("rating").textContent = Math.round(D.rating);
+  $("ratingInfo").textContent = D.jugados < 20 ? `provisional (${D.jugados} de 20 ejercicios)` : `${D.jugados} ejercicios hechos`;
+}
+$("mNivel").onclick = () => { D.modo = "nivel"; guardar(); pintarModo(); siguiente(); };
+$("mElegir").onclick = () => { D.modo = "elegir"; guardar(); pintarModo(); siguiente(); };
+$("dif").oninput = () => { D.dif = +$("dif").value; $("difTxt").textContent = textoDif(); };
+$("dif").onchange = () => { guardar(); siguiente(); };
+
+let indice = null;
+function pintarTemas() {
+  const props = propios();
+  $("secciones").innerHTML = SECCIONES.map(([tit, l]) => `<div class="seccion"><h3>${tit}</h3><div class="temas">` + l.map(([s, n, d]) => {
+    const st = D.porTema[s], cant = s === "propios" ? props.length : indice && indice.temas[s] ? indice.temas[s].aca : null;
+    const info = (cant != null ? `${cant.toLocaleString("es-AR")} ejercicios` : "") + (st ? ` · ${st.ok} bien, ${st.mal} mal` : "");
+    return `<button type="button" class="tema${s === D.tema ? " on" : ""}" data-t="${s}"><b>${esc(n)}</b>${d ? `<small>${esc(d)}</small>` : ""}<span class="est">${info}</span></button>`;
+  }).join("") + "</div></div>").join("");
+}
+$("secciones").onclick = (e) => { const b = e.target.closest(".tema"); if (!b) return; D.tema = b.dataset.t; guardar(); pintarTemas(); siguiente(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+// ---------- motor (solo para los ejercicios de tus partidas: verifica si otra jugada también sirve)
+let worker = null, pedidos = 0; const esperando = {};
+function motor(cmd, ...args) {
+  if (!worker) { worker = new Worker("worker.js?v=" + VERSION); worker.onmessage = (e) => { const cb = esperando[e.data.id]; delete esperando[e.data.id]; cb && cb(e.data.res); }; }
+  return new Promise((ok) => { const id = ++pedidos; esperando[id] = ok; worker.postMessage({ id, cmd, args }); });
+}
+const prob = (cp) => (Math.abs(cp) > 31000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))));
+
+// ---------- jugar los ejercicios
+const T = Tablero($("tablero"), { alMover, coronacion: (cand) => E && E.mov[E.i] && cand.find((u) => u === E.mov[E.i]) });
+const cache = {};
+let E = null;  // ejercicio actual: { id, fen, mov, rating, temas, i, fallado, fin, pista, propio }
+function estado(html, clase = "") { $("estado").innerHTML = html; $("estado").className = clase; }
+async function lista(tema) {
+  if (cache[tema]) return cache[tema];
+  const r = await fetch(`ejercicios/${tema}.json?v=${VERSION}`);
+  if (!r.ok) throw new Error("todavía no están los ejercicios de este tema");
+  return (cache[tema] = await r.json());
+}
+function elegir(l) {
+  const sinHacer = l.filter((x) => !(x[0] in D.hechos)), pool = sinHacer.length ? sinHacer : l;
+  if (D.modo === "nivel") {
+    for (let m = 75; m <= 3000; m *= 1.6) { const c = pool.filter((x) => Math.abs(x[3] - D.rating) <= m); if (c.length) return c[Math.floor(Math.random() * c.length)]; }
+  } else {
+    const [a, b] = FRANJA(D.dif);
+    for (let m = 0; m <= 3000; m += 100) { const c = pool.filter((x) => x[3] >= a - m && x[3] < b + m); if (c.length) return c[Math.floor(Math.random() * c.length)]; }
+  }
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+async function siguiente() {
+  $("titulo").textContent = NOMBRE[D.tema] || "Ejercicios";
+  $("bLichess").style.display = "none"; $("chips").innerHTML = "";
+  T.activo(false);
+  if (D.tema === "propios") return siguientePropio();
+  estado("<b>Buscando un ejercicio…</b>");
+  let l;
+  try { l = await lista(D.tema); } catch (e) { estado(`<b>No pude cargar los ejercicios.</b><br>${esc(e.message)}. Probá recargar la página en un rato.`); return; }
+  if (!l.length) { estado("<b>No hay ejercicios de este tema.</b>"); return; }
+  const x = elegir(l);
+  E = { id: x[0], fen: x[1], mov: x[2].split(" "), rating: x[3], temas: x[4].split(" "), i: 0, fallado: false, fin: false, pista: false };
+  const pos = Ajedrez.leerFen(E.fen), yo = pos.turno === "w" ? "b" : "w";  // en Lichess la primera jugada es del rival
+  E.yo = yo;
+  T.poner(E.fen, { girado: yo === "b" });
+  $("bLichess").href = "https://lichess.org/training/" + encodeURIComponent(E.id); $("bLichess").style.display = "";
+  $("chips").innerHTML = `<span>Puntuación del ejercicio: ${E.rating}</span>` + E.temas.filter((t) => NOMBRE[t]).map((t) => `<span>${esc(NOMBRE[t])}</span>`).join("");
+  estado(`<b>Juegan las ${yo === "w" ? "blancas" : "negras"}.</b><br>Mirá la jugada del rival y encontrá la mejor respuesta.`);
+  setTimeout(() => { mover(E.mov[0]); E.i = 1; T.activo(true); }, 700);
+}
+function siguientePropio() {
+  const l = propios(), hechos = D.hechos;
+  if (!l.length) { estado(`<b>Todavía no hay ejercicios de tus partidas.</b><br>Abrí el <a href="informe.html" style="color:var(--accent)">Informe</a>, poné tu usuario de chess.com o Lichess y analizá tus partidas: cada error que encuentre MK Chess se convierte en un ejercicio.`); return; }
+  const pend = l.filter((x) => !(("p_" + x.id) in hechos)), pool = pend.length ? pend : l;
+  const x = pool[Math.floor(Math.random() * pool.length)];
+  const pos = Ajedrez.leerFen(x.fen);
+  E = { id: "p_" + x.id, fen: x.fen, mov: [x.mejor], i: 0, propio: x, fallado: false, fin: false, yo: pos.turno };
+  T.poner(x.fen, { girado: pos.turno === "b", ultima: x.previa });
+  $("chips").innerHTML = `<span>${esc(x.partida)}</span><span>Jugada ${x.nro}</span>` + (x.temas || []).filter((t) => NOMBRE[t]).map((t) => `<span>${esc(NOMBRE[t])}</span>`).join("");
+  estado(`<b>Juegan las ${pos.turno === "w" ? "blancas" : "negras"}.</b><br>En tu partida jugaste <b>${esc(x.jugadaSan)}</b> y fue ${x.clase === "grave" ? "un error grave" : "un error"}. Encontrá algo mejor.`);
+  T.activo(true);
+}
+function mover(u, marca) {
+  const P = Ajedrez.leerFen(T.fen), N = Ajedrez.jugar(P, u);
+  const o = { girado: E.yo === "b", ultima: u };
+  if (marca) o.marcas = { [u.slice(2, 4)]: marca };
+  T.poner(Ajedrez.fen(N), o);
+  return N;
+}
+function actualizarRating(gano) {
+  if (E.propio) return 0;
+  const K = D.jugados < 20 ? 48 : D.jugados < 60 ? 32 : 20;
+  const esperado = 1 / (1 + Math.pow(10, (E.rating - D.rating) / 400)), d = K * ((gano ? 1 : 0) - esperado);
+  D.rating = Math.max(100, D.rating + d); D.jugados++;
+  return d;
+}
+function registrar(ok) {
+  D.hechos[E.id] = ok ? 1 : 0;
+  const t = (D.porTema[D.tema] = D.porTema[D.tema] || { ok: 0, mal: 0 }); ok ? t.ok++ : t.mal++;
+  // no guardar más de 5000 ejercicios hechos
+  const ks = Object.keys(D.hechos); if (ks.length > 5000) for (const k of ks.slice(0, ks.length - 5000)) delete D.hechos[k];
+  guardar(); pintarModo(); pintarTemas();
+}
+const signo = (d) => (d >= 0 ? "+" : "") + Math.round(d);
+async function alMover(u) {
+  if (!E || E.fin) return;
+  const esperado = E.mov[E.i];
+  const P = Ajedrez.leerFen(T.fen), N = Ajedrez.jugar(P, u);
+  let ok = u === esperado || (E.i === E.mov.length - 1 && Ajedrez.estado(N) === 1);
+  let otraBuena = false;
+  if (!ok && E.propio) {
+    // en tus partidas no hay una sola respuesta: MK Chess mira si tu jugada es casi tan buena como la mejor
+    T.activo(false); estado("<b>MK Chess está revisando tu jugada…</b>");
+    await motor("ponerFen", Ajedrez.fen(N));
+    const st = Ajedrez.estado(N);
+    const cp = st === 1 ? 32000 : st === 2 ? 0 : -(await motor("pensar", 700)).puntos;
+    otraBuena = prob(cp) >= prob(E.propio.puntos) - 0.03; ok = otraBuena;
+    T.activo(true);
+  }
+  if (!ok) {
+    mover(u, { c: "mal", t: "✕" });
+    T.activo(false);
+    if (!E.fallado) { E.fallado = true; const d = actualizarRating(false); registrar(false); estado(`<b>No es esa.</b> ${d ? `(${signo(d)} puntos)` : ""}<br>Probá otra vez, o tocá Ver solución.`, "mal"); }
+    else estado("<b>Tampoco.</b><br>Probá otra vez, o tocá Ver solución.", "mal");
+    setTimeout(() => { T.poner(Ajedrez.fen(P), { girado: E.yo === "b", ultima: E.ultimaRival }); T.activo(true); }, 900);
+    return;
+  }
+  mover(u, { c: "ok", t: "✓" }); E.i++;
+  if (E.i >= E.mov.length || otraBuena) return resuelto(otraBuena);
+  T.activo(false);
+  estado("<b>¡Bien!</b> Seguí…", "ok");
+  setTimeout(() => { const r = E.mov[E.i]; mover(r); E.ultimaRival = r; E.i++; T.activo(true); estado("<b>¡Bien! Seguí.</b><br>Encontrá la próxima jugada.", "ok"); }, 450);
+}
+function resuelto(otraBuena) {
+  E.fin = true; T.activo(false);
+  if (E.fallado) { estado("<b>Resuelto, pero con un error antes.</b><br>Tocá Siguiente ejercicio.", "ok"); return; }
+  if (E.pista) { registrar(true); estado("<b>Resuelto con pista.</b> La puntuación no cambia cuando usás la pista.<br>Tocá Siguiente ejercicio.", "ok"); return; }
+  const d = actualizarRating(true); registrar(true);
+  const extra = otraBuena ? `<br>Tu jugada también sirve. La que eligió MK Chess era <b>${esc(E.propio.mejorSan)}</b>.` : "";
+  estado(`<b>¡Correcto!</b> ${d ? `(${signo(d)} puntos)` : ""}${extra}<br>Tocá Siguiente ejercicio.`, "ok");
+}
+$("bSiguiente").onclick = siguiente;
+$("bPista").onclick = () => {
+  if (!E || E.fin || !E.mov[E.i]) return;
+  if (!E.pista && !E.fallado) { E.pista = true; }
+  const u = E.mov[E.i]; T.flechas([[u.slice(0, 2) + u.slice(0, 2), "rgba(243,195,77,.0)"]]);
+  T.poner(T.fen, { girado: E.yo === "b", ultima: E.ultimaRival || null, marcas: { [u.slice(0, 2)]: { c: "ok", t: "?" } } });
+  T.activo(true);
+  estado("<b>Pista:</b> la pieza marcada es la que hay que mover.");
+};
+$("bSolucion").onclick = async () => {
+  if (!E || E.fin) return;
+  T.activo(false);
+  if (!E.fallado) { E.fallado = true; const d = actualizarRating(false); registrar(false); }
+  E.fin = true;
+  while (E.i < E.mov.length) { const u = E.mov[E.i]; T.flechas([]); mover(u, E.i % 2 === (E.propio ? 0 : 1) ? { c: "ok", t: "✓" } : null); E.i++; await new Promise((r) => setTimeout(r, 750)); }
+  estado(`<b>Esta era la solución.</b>${E.propio ? ` La mejor era <b>${esc(E.propio.mejorSan)}</b>.` : ""}<br>Tocá Siguiente ejercicio.`);
+};
+
+(async () => {
+  pintarModo();
+  const tq = new URLSearchParams(location.search).get("tema"); if (tq && NOMBRE[tq]) { D.tema = tq; guardar(); }
+  try { indice = await (await fetch("ejercicios/indice.json?v=" + VERSION)).json(); $("infoBase").textContent = `La base tiene ${indice.base.toLocaleString("es-AR")} ejercicios; acá hay una selección de hasta 364 por tema, de todas las dificultades (actualizada el ${indice.fecha}).`; } catch (e) {}
+  pintarTemas(); siguiente();
+})();
+</script>
+</body>
+</html>

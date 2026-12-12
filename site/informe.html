@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#161933">
+<title>Informe de tu juego - MK Chess</title>
+<link rel="stylesheet" href="comun.css?v=__VERSION__">
+<style>
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  @media (max-width: 700px) { main { padding: 10px; } }
+  #pestanas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  @media (max-width: 760px) { #pestanas { grid-template-columns: repeat(3, 1fr); } }
+  #pestanas button { all: unset; cursor: pointer; text-align: center; background: var(--side); border: 2px solid var(--border); border-radius: 12px; padding: 10px 6px; font-weight: 800; font-size: 14px; }
+  #pestanas button.on { border-color: var(--accent); background: var(--panel3); }
+  #pestanas button span { display: block; font-size: 20px; }
+  .cuenta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .cuenta .quien { display: flex; align-items: center; gap: 10px; }
+  .cuenta .av { width: 42px; height: 42px; border-radius: 10px; background: var(--panel3); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 18px; }
+  .cuenta h1 { margin: 0; font-size: 22px; } .cuenta small { color: var(--muted); }
+  #progreso { height: 8px; background: var(--panel); border-radius: 4px; overflow: hidden; margin-top: 10px; display: none; }
+  #progreso div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #aviso { font-size: 13.5px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .grilla { display: grid; grid-template-columns: 300px 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .grilla { grid-template-columns: 1fr 1fr; } .grilla .ancho { grid-column: 1 / -1; } }
+  @media (max-width: 620px) { .grilla { grid-template-columns: 1fr; } }
+  .dato { border-bottom: 1px solid var(--border); padding: 8px 0 10px; } .dato:last-child { border: 0; }
+  .dato .k { color: var(--muted); font-size: 13.5px; font-weight: 700; } .dato .v { font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .dato .v small { font-size: 14px; color: var(--muted); font-weight: 700; }
+  .barra3 { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 6px; background: var(--panel); }
+  .barra3 i { display: block; height: 100%; } .barra3 .bg { background: var(--good); } .barra3 .bt { background: var(--draw); } .barra3 .bp { background: var(--bad); }
+  .cuadros { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .cuadros a { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; color: #10132a; text-decoration: none; }
+  .cuadros .rg { background: var(--good); } .cuadros .rt { background: var(--draw); } .cuadros .rp { background: var(--bad); }
+  .actividad { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); grid-auto-columns: 13px; justify-content: start; gap: 3px; overflow-x: auto; padding-bottom: 4px; }
+  .actividad i { width: 13px; height: 13px; border-radius: 3px; background: var(--panel); display: block; }
+  .tabla { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .tabla th { text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 700; padding: 6px; border-bottom: 1px solid var(--border); }
+  .tabla td { padding: 7px 6px; border-bottom: 1px solid var(--border); } .tabla td.n, .tabla th.n { text-align: right; }
+  .tabla tr:last-child td { border: 0; }
+  .barrita { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; min-width: 60px; } .barrita i { display: block; height: 100%; }
+  .errores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .error { background: var(--panel); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .error .txt { font-size: 13.5px; } .error .fila a { font-size: 13px; padding: 6px 10px; text-decoration: none; }
+  .vacio { color: var(--muted); padding: 10px 0; }
+  .grande { font-size: 40px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .tarjeta { background: var(--panel); border-radius: 12px; padding: 12px; } .tarjeta .k { color: var(--muted); font-size: 13px; font-weight: 700; }
+  .tarjeta .v { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; } .tarjeta .s { font-size: 12.5px; color: var(--muted); }
+  svg text { font-family: inherit; }
+  a.lnk { color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="./" title="MK Chess">MK</a>
+  <a class="nav" href="./">Jugar</a>
+  <a class="nav on" href="informe.html">Informe</a>
+  <a class="nav" href="ejercicios.html">Ejercicios</a>
+  <a class="nav" href="revisar.html?pegar">Revisar</a>
+</header>
+<main>
+  <section class="panel">
+    <div class="cuenta">
+      <div class="quien"><div class="av" id="inicial">?</div><div><h1 id="nombre">Informe de tu juego</h1><small id="sub">Poné tu usuario de chess.com o Lichess</small></div></div>
+      <div class="fila">
+        <select id="sitio" aria-label="Sitio"><option value="chesscom">chess.com</option><option value="lichess">Lichess</option></select>
+        <input id="usuario" placeholder="Tu usuario" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" style="width:150px">
+        <select id="ritmo" aria-label="Ritmo"></select>
+        <button class="btn am" id="bBuscar">Actualizar informe</button>
+      </div>
+    </div>
+    <div class="fila" style="margin-top:10px">
+      <button class="btn" id="bAnalizar" disabled>Analizar 10 partidas más</button>
+      <button class="btn" id="bTodas" disabled>Analizar todas</button>
+      <button class="btn" id="bParar" hidden>Parar</button>
+      <span class="m" id="cuantas"></span>
+    </div>
+    <div id="progreso"><div></div></div>
+    <div id="aviso"></div>
+  </section>
+  <nav id="pestanas">
+    <button data-p="resumen" class="on"><span>📊</span>Resumen</button>
+    <button data-p="errores"><span>💥</span>Errores graves</button>
+    <button data-p="tactica"><span>🧩</span>Táctica</button>
+    <button data-p="conversion"><span>👑</span>Conversión</button>
+    <button data-p="reloj"><span>⏳</span>Reloj</button>
+    <button data-p="aperturas"><span>📖</span>Aperturas</button>
+  </nav>
+  <section class="panel" id="contenido"><p class="vacio">Poné tu usuario arriba y tocá <b>Actualizar informe</b>. Se traen tus partidas de los últimos 90 días y MK Chess las analiza en este dispositivo.</p></section>
+  <p class="nota">Todo lo de esta página sale de tus partidas reales de los últimos 90 días. Los resultados, ratings, relojes y aperturas los da chess.com o Lichess. Las precisiones, errores, tácticas y conversión los mide MK Chess analizando cada posición <span id="msTxt"></span> en tu dispositivo (con más tiempo de análisis algunos números pueden cambiar un poco). Los análisis quedan guardados en este navegador.</p>
+</main>
+<script>const VERSION = "__VERSION__";</script>
+<script src="ajedrez.js?v=__VERSION__"></script>
+<script src="tablero.js?v=__VERSION__"></script>
+<script src="partidas.js?v=__VERSION__"></script>
+<script src="informe.js?v=__VERSION__"></script>
+</body>
+</html>

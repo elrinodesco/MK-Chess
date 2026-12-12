@@ -8,6 +8,7 @@ function imgPieza(p) {
 }
 const $ = (id) => document.getElementById(id);
 const REPO_RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo.json";
+const REPO_RAW_NIV = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/niveles.json";
 const REPO_RAW_EXT = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/data/elo_externo.json";
 
 // ---------------- el motor corre en un Web Worker
@@ -50,6 +51,8 @@ function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pens
 // Vuelve a poner en el motor la posición de la partida actual
 async function reconstruir() { await motor("ponerFen", fenInicial); for (const j of historial) await motor("jugar", j); }
 let versionMotor = null, eloMotor = null;
+// ELO elegido para MK Chess: null = fuerza máxima; si no, { nivel, elo, error } (un nivel de fuerza medido, ver data/niveles.json)
+let nivelJuego = null, nivelesMedidos = [];
 
 function parseFen(f) {
   const tablero = {}; const [pos, turno] = f.split(" ");
@@ -75,7 +78,8 @@ function barras() {
     return `<span class="grupo">${Array.from({ length: n }, () => `<img src="piezas/${rival}${t.toUpperCase()}.svg" alt="">`).join("")}</span>`;
   }).join("");
   const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
-  const mk = `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
+  const mk = nivelJuego && !analisis && !editando ? `MK Chess <small>nivel ${nivelJuego.nivel} · ELO ~${nivelJuego.elo}</small>`
+    : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
   const nombre = (c) => editando || analisis ? (c === "w" ? "Blancas" : "Negras") : !automatico && c === yo ? esc(Partidas.nombre() || "Vos") : mk;
   const fila = (c) => {
     const ventaja = mat[c] - mat[c === "w" ? "b" : "w"];
@@ -402,6 +406,7 @@ async function mover(jug) {
 // qué se muestra al lado de cada jugada del motor
 function notaJugada(r) {
   const base = ` (vio ${r.profundidad} jugadas de profundidad`;
+  if (nivelJuego) return base + `; nivel ${nivelJuego.nivel}, ELO ~${nivelJuego.elo})`;
   if (estilo !== "humano") return base + ")";
   if (r.mejor && r.mejor !== r.jugada) return base + `; modo humano: el modo IA habría jugado <b>${esc(r.mejorSan || r.mejor)}</b>)`;
   return base + "; modo humano)";
@@ -414,7 +419,7 @@ async function turnoMotor(reintento = false) {
   if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
   pensando = true; $("estado").textContent = automatico ? `MK Chess está pensando con ${turno === "w" ? "blancas" : "negras"}…` : "MK Chess está pensando…";
   try {
-    const r = estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
+    const r = nivelJuego ? await motor("pensarNivel", nivelJuego.nivel) : estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
     const san = await motor("san", r.jugada);
     if (r.mejor && r.mejor !== r.jugada) r.mejorSan = await motor("san", r.mejor);
     await motor("jugar", r.jugada); if (gen !== partida) return;
@@ -556,7 +561,55 @@ function elegirEstilo(v) {
 segmento("segEstilo", (v) => { elegirEstilo(v); try { localStorage.setItem("mkEstilo", v); } catch (e) {} });
 elegirEstilo(elEstilo);
 segmento("segPos", elegirPos);
+// ---------------- ELO de MK Chess (barrita o número; de 0 hasta el ELO actual medido)
+const eloTope = () => eloMotor || 3000;
+let eloPedido = null;  // null = máximo
+try { const v = localStorage.getItem("mkElo"); if (v && /^\d+$/.test(v)) eloPedido = +v; } catch (e) {}
+// el nivel medido más cercano al ELO pedido (o null si lo más cercano es la fuerza máxima)
+function nivelElegido() {
+  if (eloPedido == null || eloPedido >= eloTope() || !nivelesMedidos.length) return null;
+  let mejor = null;
+  for (const n of nivelesMedidos) if (!mejor || Math.abs(n.elo - eloPedido) < Math.abs(mejor.elo - eloPedido)) mejor = n;
+  return Math.abs(eloTope() - eloPedido) < Math.abs(mejor.elo - eloPedido) ? null : mejor;
+}
+function pintarElo() {
+  const tope = eloTope(), v = eloPedido == null ? tope : Math.min(tope, eloPedido);
+  $("eloRango").max = $("eloNum").max = tope; $("eloRango").value = v; $("eloNum").value = v;
+  $("eloMax").classList.toggle("am", eloPedido == null || eloPedido >= tope);
+  const n = nivelElegido();
+  let t;
+  if (!n) t = `<b>Fuerza máxima</b>${eloMotor ? ` (ELO ${eloMotor}, medido contra Stockfish)` : ""}: usa el tiempo por jugada que elijas abajo.`;
+  else {
+    t = `Juega con el <b>nivel ${n.nivel}</b>, que en ${n.partidas.toLocaleString("es-AR")} partidas de prueba se midió en <b>${n.elo} ± ${n.error} ELO</b>. Es el nivel medido más cercano a ${eloPedido}.`;
+    if (Math.abs(n.elo - eloPedido) > 150) t += ` No hay un nivel medido más cerca de ese número.`;
+    t += " Con un ELO elegido, el motor no usa el tiempo de abajo ni el movimiento humano: piensa siempre lo mismo, así juega igual en cualquier aparato.";
+  }
+  if (!nivelesMedidos.length && eloPedido != null && eloPedido < tope) t = "Los niveles más débiles todavía se están midiendo (partidas contra Stockfish). Hasta que estén medidos, MK Chess juega con su fuerza máxima.";
+  $("eloNota").innerHTML = t + " La escala es la misma que el ELO de MK Chess (la de Stockfish limitado, parecida a CCRL), no la de chess.com.";
+}
+function ponerElo(v, guardar = true) {
+  const tope = eloTope();
+  if (!Number.isFinite(v)) return;
+  v = Math.round(Math.max(0, Math.min(tope, v)));
+  eloPedido = v >= tope ? null : v;
+  if (guardar) try { localStorage.setItem("mkElo", eloPedido == null ? "" : String(eloPedido)); } catch (e) {}
+  pintarElo();
+}
+$("eloRango").oninput = () => ponerElo(+$("eloRango").value);
+// al escribir: no se deja pasar del ELO actual ni bajar de 0
+$("eloNum").oninput = () => { const t = $("eloNum").value; if (t !== "") ponerElo(+t); };
+$("eloNum").onchange = () => ponerElo($("eloNum").value === "" ? eloTope() : +$("eloNum").value);
+$("eloMax").onclick = () => ponerElo(eloTope());
+async function cargarNiveles() {
+  for (const url of [REPO_RAW_NIV + "?t=" + Date.now(), "niveles.json?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { const d = await r.json(); nivelesMedidos = (d.niveles || []).filter((n) => n.partidas >= 50); break; } } catch (e) {}
+  }
+  pintarElo();
+}
+cargarNiveles();
+
 function abrirNueva(pos) {
+  pintarElo();
   $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
   $("segPos").querySelector('[data-v="editor"]').hidden = !fenEditor;
   elegirPos(pos === "editor" && fenEditor ? "editor" : "normal");
@@ -574,9 +627,9 @@ $("empezar").onclick = async () => {
   $("empezar").disabled = true;
   try {
     if (editando) cerrarEditor(false);
-    const antes = estilo; estilo = elEstilo;
+    const antes = estilo, nivAntes = nivelJuego; estilo = elEstilo; nivelJuego = nivelElegido();
     const ok = await empezarPartida(f, color, +$("tiempo").value);
-    if (!ok) estilo = antes;
+    if (!ok) { estilo = antes; nivelJuego = nivAntes; }
     if (!ok) { $("nuevaError").textContent = "Esa posición no es válida. Revisala en el editor."; return; }
     ultimaConfig = { f, color: elColor, ms: +$("tiempo").value };
     $("dlgNueva").close();
@@ -773,7 +826,7 @@ async function cargarEloExterno() {
   if (!d || !d.externo || !d.externo.length) return;
   const m = d.externo[d.externo.length - 1];
   $("xElo").textContent = `${m.elo} ± ${m.error}`;
-  eloMotor = m.elo; if (fen) barras();
+  eloMotor = m.elo; if (fen) barras(); pintarElo();
   $("xPart").textContent = m.partidas.toLocaleString("es-AR");
   $("xRivales").innerHTML = Object.entries(m.rivales).map(([r, v]) => `<tr><td>${r}</td><td>${v.ganadas}</td><td>${v.tablas}</td><td>${v.perdidas}</td></tr>`).join("");
   $("xNota").textContent = d.nota + ` Medición del ${new Date(m.fecha).toLocaleString("es-AR")}` + (m.version != null ? ` con la versión v${m.version}.` : ".") + " El ± es el margen de error con 95% de confianza.";
@@ -1148,3 +1201,11 @@ document.addEventListener("paste", (e) => {
   cargarElo(); setInterval(cargarElo, 30000);
   estadoVivo(); setInterval(estadoVivo, 120000);
 })();
+
+// todas las ventanas: botón ✕ arriba a la derecha (tocar afuera también las cierra)
+document.querySelectorAll("dialog").forEach((d) => {
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "cerrarX"; x.textContent = "✕"; x.title = "Cerrar"; x.setAttribute("aria-label", "Cerrar");
+  x.onclick = () => d.close();
+  d.prepend(x);
+});

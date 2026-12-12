@@ -7,3 +7,4 @@ site/mkchess.wasm
 site/elo.json
 site/weights.txt
 site/elo_externo.json
+site/niveles.json

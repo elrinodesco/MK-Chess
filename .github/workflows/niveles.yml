@@ -1,0 +1,88 @@
+# Mide el ELO de cada nivel de fuerza de MK Chess (para elegir el ELO del rival en la página).
+# Niveles altos contra Stockfish limitado (anclas); niveles bajos contra sus vecinos. Ver scripts/niveles.py.
+# Corre sola cada 6 horas hasta que todos los niveles tienen un margen de error chico, y vuelve a medir
+# cuando las mediciones tienen más de 3 semanas (el motor sigue aprendiendo).
+name: Medir niveles
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 */6 * * *"
+  push:
+    paths: ["scripts/niveles.py", "src/nivel.cpp", ".github/workflows/niveles.yml"]
+
+concurrency:
+  group: niveles-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  MINUTOS: 40
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    outputs:
+      tareas: ${{ steps.t.outputs.tareas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: t
+        run: |
+          CLAVE=$(sha1sum src/nivel.cpp | cut -c1-12)
+          python3 - <<PY
+          import json; d = json.load(open("data/niveles.json"))
+          if d.get("clave") != "$CLAVE": d["lotes"] = []; d["niveles"] = []; d["clave"] = "$CLAVE"
+          json.dump(d, open("data/niveles.json", "w"))
+          PY
+          echo "tareas=$(python3 scripts/niveles.py tareas data/niveles.json 10)" >> "$GITHUB_OUTPUT"
+
+  jugar:
+    needs: preparar
+    if: needs.preparar.outputs.tareas != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tarea: ${{ fromJson(needs.preparar.outputs.tareas) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar motores
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+          pip install chess==1.10.0
+          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - name: Partidas ${{ matrix.tarea }}
+        run: |
+          mkdir -p res
+          python3 scripts/niveles.py jugar ./mkchess /usr/games/stockfish "${{ matrix.tarea }}" $MINUTOS "res/r_${{ strategy.job-index }}.json" 3
+      - uses: actions/upload-artifact@v4
+        with: { name: "niv-${{ strategy.job-index }}", path: res, retention-days: 3 }
+
+  registrar:
+    needs: jugar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "niv-*", path: res }
+      - name: Calcular y guardar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          CLAVE=$(sha1sum src/nivel.cpp | cut -c1-12)
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin "${GITHUB_REF_NAME}" || true
+            python3 scripts/niveles.py sumar res data/niveles.json "$CLAVE"
+            git add data/niveles.json
+            git commit -qm "Medición de los niveles de fuerza $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+            git push origin "HEAD:${GITHUB_REF_NAME}" && break
+            git reset -q --hard "origin/${GITHUB_REF_NAME}"; sleep 10
+          done
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then gh workflow run pagina.yml --ref main || true; fi
+          # mientras falten mediciones, sigue sola (los cron de GitHub se atrasan mucho)
+          if [ "$(python3 scripts/niveles.py tareas data/niveles.json 10)" != "[]" ]; then gh workflow run niveles.yml --ref "${GITHUB_REF_NAME}" || true; fi

@@ -76,7 +76,9 @@
   #resultado { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
   #dlgPgn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; width: min(560px, calc(100vw - 32px)); }
   #dlgPgn::backdrop { background: rgba(0, 0, 0, .6); }
-  #dlgPgn h3 { margin: 0 0 6px; }
+  #dlgPgn h3 { margin: 0 0 6px; padding-right: 44px; }
+  #dlgPgn form { position: relative; }
+  .cerrarX { position: absolute; top: -4px; right: -4px; width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; z-index: 2; }
   #pgnTexto { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: 14px/1.4 ui-monospace, monospace; }
   #dlgPgn .aviso { color: #f0b93a; min-height: 1.2em; margin: 6px 0; }
   #dlgPgn input, #dlgPgn select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
@@ -89,7 +91,7 @@
 </style>
 </head>
 <body>
-<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a></header>
+<header><h1>MK Chess</h1><a href="./">← Volver a jugar</a><a href="informe.html">Informe de tu juego</a><a href="ejercicios.html">Ejercicios</a></header>
 <main>
   <section class="panel">
     <div class="jugador" id="barraArriba"></div>
@@ -136,6 +138,7 @@
 </main>
 <dialog id="dlgPgn">
   <form method="dialog">
+    <button type="button" id="pgnCerrar" class="cerrarX" aria-label="Cerrar" title="Cerrar">✕</button>
     <h3>Traer tus partidas de chess.com o Lichess</h3>
     <p class="nota">Poné tu usuario y elegí la partida. Queda guardado en este navegador: la próxima vez que abras <b>Revisar</b> aparecen solas tus últimas partidas.</p>
     <div class="fila">
@@ -475,7 +478,7 @@ function completarClases() { for (let i = 0; i < A.jugadas.length; i++) { A.info
 function terminarAnalisis() {
   $("progreso").style.display = "none";
   $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición.`;
-  resumen(); ply = 0; dibujar();
+  resumen(); ply = Math.max(0, Math.min(A.jugadas.length, +new URLSearchParams(location.search).get("j") || 0)); dibujar();
 }
 
 // ---------- PGN e imagen
@@ -668,6 +671,13 @@ function abrirPegar() {
 }
 $("bPegar").onclick = abrirPegar;
 $("pgnCancelar").onclick = () => $("dlgPgn").close();
+$("pgnCerrar").onclick = () => $("dlgPgn").close();
+// tocar afuera de la ventana también la cierra
+$("dlgPgn").addEventListener("click", (e) => {
+  if (e.target !== $("dlgPgn")) return;
+  const r = $("dlgPgn").getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $("dlgPgn").close();
+});
 $("pgnRevisar").onclick = async () => {
   const btn = $("pgnRevisar"); btn.disabled = true; $("pgnAviso").textContent = "Leyendo la partida…";
   try {

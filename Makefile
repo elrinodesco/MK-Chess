@@ -1,7 +1,7 @@
 CXX ?= g++
 CXXFLAGS ?= -O3 -march=native -std=c++17 -Wall -Wextra -DNDEBUG
 LDFLAGS ?= -pthread
-SRC = src/bitboard.cpp src/position.cpp src/eval.cpp src/search.cpp src/nnue.cpp src/juego.cpp src/humano.cpp src/learn.cpp
+SRC = src/bitboard.cpp src/position.cpp src/eval.cpp src/search.cpp src/nnue.cpp src/juego.cpp src/humano.cpp src/nivel.cpp src/learn.cpp
 EXE ?= mkchess
 
 all: $(EXE)
@@ -15,7 +15,7 @@ clean:
 .PHONY: all clean
 
 # Version para el navegador (requiere los paquetes wasi-libc y libc++-dev-wasm32)
-WASM_SRC = src/bitboard.cpp src/position.cpp src/eval.cpp src/search.cpp src/nnue.cpp src/juego.cpp src/humano.cpp src/wasm_api.cpp
+WASM_SRC = src/bitboard.cpp src/position.cpp src/eval.cpp src/search.cpp src/nnue.cpp src/juego.cpp src/humano.cpp src/nivel.cpp src/wasm_api.cpp
 wasm: site/mkchess.wasm
 
 site/mkchess.wasm: $(WASM_SRC) src/*.h
