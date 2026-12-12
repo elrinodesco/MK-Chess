@@ -8,6 +8,53 @@
 #include <iterator>
 #include <vector>
 #include "eval.h"
+#include "ajustes.h"
+
+std::vector<Ajuste>& ajustes() {
+    static std::vector<Ajuste> v;
+    return v;
+}
+
+namespace Search {
+
+// números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
+AJUSTE(rfp_margen, 80, 30, 160, 6);
+AJUSTE(rfp_mejora, 20, 0, 60, 4);
+AJUSTE(rfp_prof, 8, 4, 12, 0.5);
+AJUSTE(nula_base, 3, 1, 6, 0.4);
+AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
+AJUSTE(nula_div_eval, 200, 80, 400, 15);
+AJUSTE(razor_margen, 300, 100, 600, 25);
+AJUSTE(lmp_base, 3, 1, 8, 0.5);
+AJUSTE(fut_base, 100, 30, 250, 10);
+AJUSTE(fut_mult, 100, 40, 200, 8);
+AJUSTE(fut_prof, 6, 3, 10, 0.5);
+AJUSTE(see_capt, 100, 40, 200, 8);
+AJUSTE(lmr_base_x100, 75, 20, 150, 6);
+AJUSTE(lmr_div_x100, 225, 150, 350, 10);
+AJUSTE(lmr_hist_div, 8000, 3000, 20000, 600);
+AJUSTE(asp_delta, 25, 8, 60, 3);
+AJUSTE(sing_prof, 8, 5, 10, 0.5);
+AJUSTE(sing_mult, 2, 1, 4, 0.3);
+AJUSTE(sing_doble, 20, 5, 60, 4);
+AJUSTE(hist_mult, 16, 6, 32, 1.5);
+AJUSTE(hist_max, 8000, 3000, 16000, 600);
+AJUSTE(qs_delta, 200, 80, 400, 15);
+AJUSTE(corr_peso, 16, 4, 32, 1.5);
+
+static void init_lmr();
+
+}  // namespace Search
+
+bool cambiar_ajuste(const std::string& nombre, int valor) {
+    for (auto& a : ajustes())
+        if (nombre == a.nombre) {
+            *a.valor = valor < a.min ? a.min : valor > a.max ? a.max : valor;
+            Search::init_lmr_publico();
+            return true;
+        }
+    return false;
+}
 
 namespace Search {
 
@@ -91,7 +138,7 @@ static inline int corregir(const Position& pos, int ev) {
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff) {
     int& h = corr_hist[pos.side][corr_idx(pos)];
-    int w = std::min(depth + 1, 16);
+    int w = std::min(depth + 1, corr_peso);
     h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
 }
@@ -104,10 +151,15 @@ static int64_t elapsed() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_time).count();
 }
 
-void init() {
+static void init_lmr() {
     for (int d = 0; d < 64; d++)
         for (int m = 0; m < 64; m++)
-            LMR[d][m] = (d && m) ? int(0.75 + std::log(double(d)) * std::log(double(m)) / 2.25) : 0;
+            LMR[d][m] = (d && m) ? int(lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0)) : 0;
+}
+void init_lmr_publico() { init_lmr(); }
+
+void init() {
+    init_lmr();
     set_hash(64);
 }
 
@@ -254,7 +306,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
             int gain = move_flag(m) == EP_CAPTURE ? 100 : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[move_to(m)])]);
             if (is_promo(m)) gain += 800;
-            if (stand + gain + 200 <= alpha) continue;  // poda delta
+            if (stand + gain + qs_delta <= alpha) continue;  // poda delta
         }
         if (!pos.do_legal(m)) continue;
         legal++;
@@ -331,11 +383,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
-        if (depth <= 8 && eval - (80 - 20 * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
+        if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
         // jugada nula
         if (allow_null && depth >= 3 && eval >= beta && static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
-            int R = 3 + depth / 4 + std::min((eval - beta) / 200, 3);
+            int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             ply_pt[ply] = -1;
             pos.do_null();
             int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false);
@@ -344,7 +396,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
         }
         // razoring
-        if (depth <= 2 && eval + 300 * depth < alpha) {
+        if (depth <= 2 && eval + razor_margen * depth < alpha) {
             int s = qsearch(pos, alpha, beta, ply);
             if (s < alpha) return s;
         }
@@ -373,10 +425,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (!root && best > -MATE_BOUND && !in_check) {
             if (quiet) {
                 // poda por cantidad de jugadas tardias
-                if (!pv_node && depth <= 8 && nquiets > 3 + depth * depth / (2 - improving)) continue;
+                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
                 // poda de futilidad
-                if (!pv_node && depth <= 6 && eval + 100 + 100 * depth <= alpha) continue;
-            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -100 * depth) {
+                if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
+            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
                 continue;
             }
         }
@@ -384,14 +436,14 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         // extensión singular: si la jugada de la tabla es mucho mejor que todas las demás (buscadas
         // a media profundidad sin ella), se la mira una jugada más a fondo
         int ext = 0;
-        if (!root && m == tt_move && excl == NO_MOVE && depth >= 8 && tt_depth >= depth - 3 &&
+        if (!root && m == tt_move && excl == NO_MOVE && depth >= sing_prof && tt_depth >= depth - 3 &&
             (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * depth_root) {
-            int sbeta = tt_score - 2 * depth;
+            int sbeta = tt_score - sing_mult * depth;
             excluded[ply] = m;
             int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false);
             excluded[ply] = NO_MOVE;
             if (stop) return 0;
-            if (ss < sbeta) ext = (!pv_node && ss < sbeta - 20) ? 2 : 1;
+            if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? 2 : 1;
             else if (sbeta >= beta) return sbeta;   // varias jugadas superan beta: corte seguro
             else if (tt_score >= beta) ext = -1;
         }
@@ -415,7 +467,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (!improving) r++;
                 if (m == killers[ply][0] || m == killers[ply][1]) r--;
                 if (gives_check) r--;
-                r -= stat / 8000;
+                r -= stat / lmr_hist_div;
                 r = std::clamp(r, 0, new_depth - 1);
             }
             score = -search(pos, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
@@ -441,7 +493,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             killers[ply][1] = killers[ply][0];
                             killers[ply][0] = m;
                         }
-                        int bonus = std::min(depth * depth * 16, 8000);
+                        int bonus = std::min(depth * depth * hist_mult, hist_max);
                         update_history(pos.side, m, bonus);
                         update_cont(ply, pt, bonus);
                         for (int q = 0; q < nquiets; q++) {
@@ -519,7 +571,7 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     int score = 0;
     for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
         seldepth = 0;
-        int alpha = -INF, beta = INF, delta = 25;
+        int alpha = -INF, beta = INF, delta = asp_delta;
         if (depth >= 5) {
             alpha = std::max(score - delta, -INF);
             beta = std::min(score + delta, INF);

@@ -29,6 +29,7 @@ struct SearchResult {
 namespace Search {
 extern std::atomic<bool> stop;
 void init();
+void init_lmr_publico();   // recalcula la tabla de reducciones (después de cambiar un ajuste)
 void set_hash(int mb);
 void clear();
 // verbose: imprime lineas "info" estilo UCI

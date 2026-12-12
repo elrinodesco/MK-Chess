@@ -13,6 +13,7 @@
 #include "nivel.h"
 #include "juego.h"
 #include "nnue.h"
+#include "ajustes.h"
 #include "search.h"
 
 namespace Learn {
@@ -215,6 +216,8 @@ int main(int argc, char** argv) {
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
             printf("option name Semilla type string default 0\n");
+            for (auto& aj : ajustes())
+                printf("option name %s type spin default %d min %d max %d\n", aj.nombre, *aj.valor, aj.min, aj.max);
             printf("uciok\n");
         } else if (cmd == "isready") {
             printf("readyok\n");
@@ -240,6 +243,8 @@ int main(int argc, char** argv) {
                 nivel_uci = std::clamp(std::stoi(value), 0, int(Nivel::MAXIMO));
             } else if (name == "Semilla") {
                 nivel_semilla = std::stoull(value) | 1;
+            } else if (cambiar_ajuste(name, std::atoi(value.c_str()))) {
+                // número de la búsqueda (para el ajuste automático)
             } else if (name == "EvalFile") {
                 if (value != "<empty>" && !value.empty())
                     printf("info string EvalFile %s %s\n", value.c_str(), Eval::load(value) ? "cargado" : "NO encontrado");
