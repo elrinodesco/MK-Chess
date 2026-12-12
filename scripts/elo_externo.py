@@ -35,16 +35,24 @@ def jugar_partida(motor, stockfish, elo_rival, apertura, motor_blancas):
     sf = chess.engine.SimpleEngine.popen_uci(stockfish)
     try:
         mk.configure({"Hash": 16})
-        sf.configure({"Hash": 16, "Threads": 1, "UCI_LimitStrength": True, "UCI_Elo": elo_rival})
+        por_nodos = str(elo_rival).startswith("n")   # rival de la regla nueva: fuerza completa, N nodos
+        if por_nodos:
+            sf.configure({"Hash": 16, "Threads": 1})
+        else:
+            sf.configure({"Hash": 16, "Threads": 1, "UCI_LimitStrength": True, "UCI_Elo": int(elo_rival)})
         reloj = {chess.WHITE: BASE, chess.BLACK: BASE}
         while not board.is_game_over(claim_draw=True) and board.fullmove_number <= 250:
             turno = board.turn
             eng = mk if (turno == chess.WHITE) == motor_blancas else sf
             lim = chess.engine.Limit(white_clock=reloj[chess.WHITE], black_clock=reloj[chess.BLACK],
                                      white_inc=INC, black_inc=INC)
+            if eng is sf and por_nodos:
+                lim = chess.engine.Limit(nodes=int(str(elo_rival)[1:]))
             t0 = time.monotonic()
             r = eng.play(board, lim)
             gastado = time.monotonic() - t0
+            if eng is sf and por_nodos:
+                gastado = 0.0   # el rival por nodos no usa reloj
             reloj[turno] -= gastado
             if reloj[turno] < -0.3 or r.move is None:  # perdio por tiempo (0,3 s de tolerancia)
                 ganador = not turno
@@ -65,7 +73,7 @@ def jugar_partida(motor, stockfish, elo_rival, apertura, motor_blancas):
 def jugar(motor, stockfish, elo_rival, minutos, salida, paralelas=2):
     fin = time.monotonic() + minutos * 60
     res = {"rival": elo_rival, "ganadas": 0, "tablas": 0, "perdidas": 0, "por_tiempo_motor": 0}
-    rnd = random.Random(int(time.time()) ^ elo_rival)
+    rnd = random.Random(int(time.time()) ^ hash(str(elo_rival)))
 
     def trabajo(_):
         n = 0
@@ -84,6 +92,22 @@ def jugar(motor, stockfish, elo_rival, minutos, salida, paralelas=2):
     with ThreadPoolExecutor(paralelas) as ex:
         list(ex.map(trabajo, range(paralelas)))
     json.dump(res, open(salida, "w"))
+
+
+def elo_rival(rival, regla):
+    """ELO de un rival: el nivel de UCI_Elo (número) o, para 'n20000', el calibrado en data/regla.json."""
+    s = str(rival)
+    if s.startswith("n"):
+        nivel = regla.get("niveles", {}).get(s)
+        return nivel["elo"] if nivel else None
+    return int(s)
+
+
+def leer_regla(ruta_elo):
+    try:
+        return json.load(open(os.path.join(os.path.dirname(ruta_elo) or ".", "regla.json"), encoding="utf-8"))
+    except Exception:
+        return {}
 
 
 def elo_de_rendimiento(tabla):
@@ -115,10 +139,14 @@ def sumar(carpeta, ruta_elo):
         d = por_rival.setdefault(r["rival"], {"ganadas": 0, "tablas": 0, "perdidas": 0, "por_tiempo_motor": 0})
         for k in d:
             d[k] += r.get(k, 0)
-    tabla = [(ri, d["ganadas"] + d["tablas"] + d["perdidas"], d["ganadas"] + 0.5 * d["tablas"])
-             for ri, d in por_rival.items()]
+    regla = leer_regla(ruta_elo)
+    tabla = [(elo_rival(ri, regla), d["ganadas"] + d["tablas"] + d["perdidas"], d["ganadas"] + 0.5 * d["tablas"])
+             for ri, d in por_rival.items() if elo_rival(ri, regla) is not None]
     elo, err = elo_de_rendimiento(tabla)
     partidas = sum(n for _, n, _ in tabla)
+    for ri, dd in por_rival.items():
+        if str(ri).startswith("n"):
+            dd["elo"] = elo_rival(ri, regla)   # queda guardado el ELO calibrado que se usó
     print(json.dumps(por_rival, indent=1))
     if elo is None:
         print("sin partidas"); return
@@ -134,10 +162,12 @@ def sumar(carpeta, ruta_elo):
     ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d.setdefault("externo", []).append({
         "fecha": ahora, "version": version, "elo": round(elo), "error": round(err),
-        "partidas": partidas, "rivales": {str(k): v for k, v in sorted(por_rival.items())},
+        "partidas": partidas, "rivales": {str(k): v for k, v in sorted(por_rival.items(), key=lambda x: elo_rival(x[0], regla) or 0)},
     })
     d["nota"] = ("ELO estimado jugando a 60 s + 0,6 s contra Stockfish con fuerza limitada (UCI_Elo), "
-                         "cuya escala está calibrada contra la lista CCRL 40/4. Es una estimación: no es un ELO FIDE.")
+                         "cuya escala está calibrada contra la lista CCRL 40/4. Por encima de 3190 se usa Stockfish "
+                         "completo con N nodos por jugada, con su ELO calibrado contra esos mismos niveles "
+                         "(data/regla.json). Es una estimación: no es un ELO FIDE.")
     json.dump(d, open(ruta_elo, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
@@ -148,13 +178,25 @@ def rivales(ruta_elo, n):
         base = [ult + d for d in (-350, -250, -150, -50, 50, 150, 250, 350)]
     except Exception:
         base = [1400, 1700, 2000, 2200, 2400, 2600, 2900, 3150]
-    return [min(3190, max(1320, int(b))) for b in base[:n]]
+    # arriba de 3190 se usan los rivales de la regla nueva (Stockfish completo con N nodos), si ya están
+    # calibrados y su margen de error es razonable
+    regla = leer_regla(ruta_elo)
+    altos = sorted((v["elo"], k) for k, v in regla.get("niveles", {}).items() if v.get("error", 999) <= 80)
+    out = []
+    for b in base[:n]:
+        if b > 3190 and altos:
+            elegido = min((x for x in altos if x[1] not in out), key=lambda x: abs(x[0] - b), default=None)
+            if elegido and elegido[0] > 3190:
+                out.append(elegido[1]); continue
+        r = min(3190, max(1320, int(b)))
+        out.append(r)
+    return out
 
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "jugar":
-        jugar(sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]), sys.argv[6],
+        jugar(sys.argv[2], sys.argv[3], sys.argv[4] if sys.argv[4].startswith("n") else int(sys.argv[4]), float(sys.argv[5]), sys.argv[6],
               int(sys.argv[7]) if len(sys.argv) > 7 else 2)
     elif cmd == "sumar":
         sumar(sys.argv[2], sys.argv[3])
