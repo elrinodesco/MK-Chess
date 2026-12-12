@@ -9,6 +9,7 @@ on:
   schedule:
     - cron: "20 */6 * * *"
   push:
+    branches: [main]   # en las ramas de los PR no: los resultados tienen que quedar en main
     paths: ["scripts/niveles.py", "src/nivel.cpp", ".github/workflows/niveles.yml"]
 
 concurrency:
