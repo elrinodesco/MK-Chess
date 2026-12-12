@@ -10,6 +10,7 @@
 #include <thread>
 #include "eval.h"
 #include "humano.h"
+#include "nivel.h"
 #include "juego.h"
 #include "nnue.h"
 #include "search.h"
@@ -116,6 +117,9 @@ static void join_search() {
     if (search_thread.joinable()) search_thread.join();
 }
 
+static int nivel_uci = Nivel::MAXIMO;     // "setoption name Nivel value N" (0 a 20; 20 = fuerza completa)
+static uint64_t nivel_semilla = 0x9E3779B97F4A7C15ULL;
+
 static void go_cmd(Position& pos, std::istringstream& is) {
     SearchLimits lim;
     std::string tok;
@@ -132,6 +136,15 @@ static void go_cmd(Position& pos, std::istringstream& is) {
     }
     join_search();
     Position copy = pos;
+    if (nivel_uci < Nivel::MAXIMO) {
+        // nivel limitado: no depende del reloj, juega con profundidad y nodos fijos
+        search_thread = std::thread([copy]() mutable {
+            Nivel::Eleccion e = Nivel::elegir(copy, nivel_uci, nivel_semilla);
+            printf("info depth %d score cp %d\nbestmove %s\n", e.profundidad, e.puntos, move_to_uci(e.jugada).c_str());
+            fflush(stdout);
+        });
+        return;
+    }
     search_thread = std::thread([copy, lim]() mutable {
         SearchResult r = Search::think(copy, lim, true);
         if (r.ponder != NO_MOVE)
@@ -198,6 +211,8 @@ int main(int argc, char** argv) {
             printf("id name MK Chess 0.1\nid author Mati\n");
             printf("option name Hash type spin default 64 min 1 max 4096\n");
             printf("option name EvalFile type string default <empty>\n");
+            printf("option name Nivel type spin default 20 min 0 max 20\n");
+            printf("option name Semilla type string default 0\n");
             printf("uciok\n");
         } else if (cmd == "isready") {
             printf("readyok\n");
@@ -219,6 +234,10 @@ int main(int argc, char** argv) {
                 if (value != "<empty>" && !value.empty())
                     printf("info string RedFile %s %s\n", value.c_str(), NNUE::load(value) ? "cargada" : "NO encontrada");
                 pos.nn_sync();
+            } else if (name == "Nivel") {
+                nivel_uci = std::clamp(std::stoi(value), 0, int(Nivel::MAXIMO));
+            } else if (name == "Semilla") {
+                nivel_semilla = std::stoull(value) | 1;
             } else if (name == "EvalFile") {
                 if (value != "<empty>" && !value.empty())
                     printf("info string EvalFile %s %s\n", value.c_str(), Eval::load(value) ? "cargado" : "NO encontrado");

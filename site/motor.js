@@ -70,6 +70,11 @@ async function cargarMotor(bytes) {
       const jugada = leer(e.think_human(ms, sem[0], sem[1] | 1));
       return { jugada, puntos: e.last_score(), profundidad: e.last_depth(), mejor: leer(e.human_best()), candidatas: e.human_candidates() };
     },
+    // nivel de fuerza limitado (0 a 19): { jugada, puntos, profundidad }
+    pensarNivel: (nivel) => {
+      const sem = crypto.getRandomValues(new Uint32Array(2));
+      return { jugada: leer(e.think_level(nivel, sem[0], sem[1] | 1)), puntos: e.last_score(), profundidad: e.last_depth() };
+    },
     pensar: (ms, prof = 0) => ({ jugada: leer(e.think(ms, prof)), puntos: e.last_score(), profundidad: e.last_depth() }),
   };
 }

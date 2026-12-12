@@ -6,6 +6,7 @@
 #include "search.h"
 #include "juego.h"
 #include "humano.h"
+#include "nivel.h"
 #include "nnue.h"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(name)))
@@ -118,6 +119,15 @@ EXPORT("think_human") const char* think_human(int ms, unsigned hi, unsigned lo) 
     human_mejor = el.mejor;
     human_cand = el.candidatas;
     return ret(move_to_uci(el.jugada));
+}
+// Nivel de fuerza limitado (0 a 19, ver nivel.h): no depende del tiempo ni de la velocidad del aparato
+EXPORT("think_level") const char* think_level(int nivel, unsigned hi, unsigned lo) {
+    uint64_t rng = (uint64_t(hi) << 32) | lo;
+    if (!rng) rng = 1;
+    Nivel::Eleccion e = Nivel::elegir(pos, nivel, rng);
+    last_score = e.puntos;
+    last_depth = e.profundidad;
+    return ret(move_to_uci(e.jugada));
 }
 static std::string human_out;
 EXPORT("human_best") const char* human_best() { human_out = move_to_uci(human_mejor); return human_out.c_str(); }

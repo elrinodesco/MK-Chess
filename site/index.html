@@ -195,7 +195,14 @@
   /* ---------- ventanas */
   dialog { width: min(500px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: var(--side); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
   dialog::backdrop { background: rgba(5,8,25,.7); }
+  dialog { position: fixed; } dialog h2 { padding-right: 40px; }
+  .cerrarX { all: unset; cursor: pointer; position: sticky; float: right; top: 0; margin: -8px -8px 0 0; width: 38px; height: 38px; border-radius: 50%; background: var(--panel2); color: var(--text); display: flex; align-items: center; justify-content: center; font-size: 17px; z-index: 3; }
+  .cerrarX:hover { background: var(--panel3); }
   dialog h2 { margin: 0 0 6px; font-size: 20px; }
+  .eloElegir { display: flex; align-items: center; gap: 10px; }
+  .eloElegir input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .eloElegir input[type=number] { width: 88px; font: inherit; font-weight: 800; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 8px; }
+  .eloElegir .btn { padding: 8px 10px; }
   .etq { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 700; }
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
   .seg button { font: inherit; color: var(--text); background: var(--panel); border: 2px solid transparent; border-radius: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 9px 4px; font-size: 13.5px; font-weight: 700; }
@@ -257,6 +264,8 @@
   <symbol id="i-der" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-rayo" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-informe" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v-3M12 16V9M16 16v-5"/></symbol>
+  <symbol id="i-pieza" viewBox="0 0 24 24"><path d="M9 3h6v4h-2v2h4v4h-2v2h2v5H7v-5h2v-2H7V9h4V7H9z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
 </svg>
 
@@ -266,6 +275,8 @@
   <button type="button" data-vista="Partidas" title="Tus partidas"><svg class="ic"><use href="#i-lista"/></svg><span>Partidas</span></button>
   <button type="button" data-vista="Elo" title="ELO y entrenamiento"><svg class="ic"><use href="#i-grafico"/></svg><span>ELO</span></button>
   <a href="revisar.html?pegar" title="Cargar y revisar una partida (PGN)"><svg class="ic"><use href="#i-lupa"/></svg><span>Revisar</span></a>
+  <a href="informe.html" title="Informe de tu juego (chess.com o Lichess)"><svg class="ic"><use href="#i-informe"/></svg><span>Informe</span></a>
+  <a href="ejercicios.html" title="Ejercicios de táctica"><svg class="ic"><use href="#i-pieza"/></svg><span>Ejercicios</span></a>
   <a href="ayudar.html" title="Ayudar a entrenar"><svg class="ic"><use href="#i-corazon"/></svg><span>Ayudar</span></a>
 </nav>
 
@@ -456,6 +467,13 @@
     <button type="button" data-v="humano">Movimiento humano<span class="sub2">como un humano fuerte</span></button>
   </div>
   <p class="nota" id="notaEstilo" style="margin-top:8px"></p>
+  <div class="etq">ELO de MK Chess</div>
+  <div class="eloElegir">
+    <input type="range" id="eloRango" min="0" max="3000" step="10" aria-label="ELO de MK Chess">
+    <input type="number" id="eloNum" min="0" max="3000" step="1" inputmode="numeric" aria-label="ELO de MK Chess (número)">
+    <button type="button" class="btn" id="eloMax">Máximo</button>
+  </div>
+  <p class="nota" id="eloNota" style="margin-top:8px"></p>
   <div class="etq">Tiempo que piensa el motor por jugada</div>
   <select id="tiempo" aria-label="Tiempo del motor">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>
