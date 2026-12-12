@@ -22,10 +22,19 @@ constexpr int SCALE = 400; // salida de la red -> centipeones
 constexpr int NB = 8;      // salidas según cuántas piezas quedan
 constexpr int KBMAX = 32;  // cubos de rey como máximo
 
+// Cambio de una pieza hecho por una jugada (se aplica a la red recién cuando hace falta evaluar)
+struct Cambio {
+    int8_t pieza, casilla, signo;   // signo +1 = pieza que aparece, -1 = pieza que se va
+};
+
 struct alignas(64) Acc {
     int16_t v[2][H];
-    uint8_t kb[2];   // cubo de rey con el que se calculó cada mitad
-    uint8_t mir[2];  // 1 si esa mitad está reflejada (rey en las columnas e-h)
+    uint8_t kb[2];       // cubo de rey con el que se calculó cada mitad
+    uint8_t mir[2];      // 1 si esa mitad está reflejada (rey en las columnas e-h)
+    bool ok[2];          // esa mitad ya está calculada
+    bool recalcular[2];  // el rey de ese bando cambió de cubo en esta jugada: no se puede seguir de a poco
+    uint8_t n = 0;       // cambios de la jugada que llevó a esta posición
+    Cambio c[6];
 };
 
 struct Net {
@@ -53,6 +62,8 @@ void refresh(const int board[64], Acc& a);
 void refresh_lado(const int board[64], Acc& a, int persp);
 void add(Acc& a, int piece, int sq);
 void sub(Acc& a, int piece, int sq);
+// calcula la mitad "persp" de "hijo" a partir de la del padre y los cambios de la jugada (en una pasada)
+void aplicar(const Acc& padre, Acc& hijo, int persp);
 int evaluate(const Acc& a, int stm, int piezas);
 
 }  // namespace NNUE

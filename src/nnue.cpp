@@ -103,6 +103,29 @@ void refresh_lado(const int board[64], Acc& a, int persp) {
 void refresh(const int board[64], Acc& a) {
     refresh_lado(board, a, 0);
     refresh_lado(board, a, 1);
+    a.ok[0] = a.ok[1] = true;
+}
+
+void aplicar(const Acc& padre, Acc& hijo, int persp) {
+    hijo.kb[persp] = padre.kb[persp];
+    hijo.mir[persp] = padre.mir[persp];
+    const int16_t* src = padre.v[persp];
+    int16_t* dst = hijo.v[persp];
+    if (hijo.n == 0) { std::memcpy(dst, src, sizeof(hijo.v[0])); return; }
+    // jugada común: una pieza se va de una casilla y aparece en otra (y quizás una captura)
+    const int16_t* w[6];
+    for (int k = 0; k < hijo.n; k++) w[k] = fila(hijo, persp, hijo.c[k].pieza, hijo.c[k].casilla);
+    if (hijo.n == 2 && hijo.c[0].signo < 0 && hijo.c[1].signo > 0) {
+        for (int i = 0; i < H; i++) dst[i] = src[i] - w[0][i] + w[1][i];
+    } else if (hijo.n == 3 && hijo.c[0].signo < 0 && hijo.c[1].signo < 0 && hijo.c[2].signo > 0) {
+        for (int i = 0; i < H; i++) dst[i] = src[i] - w[0][i] - w[1][i] + w[2][i];
+    } else {
+        std::memcpy(dst, src, sizeof(hijo.v[0]));
+        for (int k = 0; k < hijo.n; k++) {
+            if (hijo.c[k].signo > 0) for (int i = 0; i < H; i++) dst[i] += w[k][i];
+            else for (int i = 0; i < H; i++) dst[i] -= w[k][i];
+        }
+    }
 }
 
 void add(Acc& a, int piece, int sq) {
@@ -119,6 +142,46 @@ void sub(Acc& a, int piece, int sq) {
     for (int i = 0; i < H; i++) a.v[1][i] -= w1[i];
 }
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
+    const __m256i cero = _mm256_setzero_si256(), tope = _mm256_set1_epi16(QA);
+    __m256i s = _mm256_setzero_si256();
+    for (int i = 0; i < H; i += 16) {
+        __m256i v = _mm256_min_epi16(_mm256_max_epi16(_mm256_loadu_si256((const __m256i*)(x + i)), cero), tope);
+        s = _mm256_add_epi32(s, _mm256_madd_epi16(v, _mm256_loadu_si256((const __m256i*)(w + i))));
+    }
+    __m128i r = _mm_add_epi32(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+    r = _mm_add_epi32(r, _mm_shuffle_epi32(r, 0x4E));
+    r = _mm_add_epi32(r, _mm_shuffle_epi32(r, 0xB1));
+    return _mm_cvtsi128_si32(r);
+}
+#elif defined(__SSE4_1__) || defined(__SSSE3__) || defined(__SSE2__)
+#include <emmintrin.h>
+static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
+    const __m128i cero = _mm_setzero_si128(), tope = _mm_set1_epi16(QA);
+    __m128i s = _mm_setzero_si128();
+    for (int i = 0; i < H; i += 8) {
+        __m128i v = _mm_min_epi16(_mm_max_epi16(_mm_loadu_si128((const __m128i*)(x + i)), cero), tope);
+        s = _mm_add_epi32(s, _mm_madd_epi16(v, _mm_loadu_si128((const __m128i*)(w + i))));
+    }
+    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0x4E));
+    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xB1));
+    return _mm_cvtsi128_si32(s);
+}
+#elif defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
+    const v128_t cero = wasm_i16x8_splat(0), tope = wasm_i16x8_splat(QA);
+    v128_t s = wasm_i32x4_splat(0);
+    for (int i = 0; i < H; i += 8) {
+        v128_t v = wasm_i16x8_min(wasm_i16x8_max(wasm_v128_load(x + i), cero), tope);
+        s = wasm_i32x4_add(s, wasm_i32x4_dot_i16x8(v, wasm_v128_load(w + i)));
+    }
+    return wasm_i32x4_extract_lane(s, 0) + wasm_i32x4_extract_lane(s, 1) + wasm_i32x4_extract_lane(s, 2) +
+           wasm_i32x4_extract_lane(s, 3);
+}
+#else
 static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
     int32_t s = 0;
     for (int i = 0; i < H; i++) {
@@ -127,6 +190,7 @@ static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
     }
     return s;
 }
+#endif
 
 // SCReLU: (recorte entre 0 y QA)^2; el resultado queda en escala QA*QA*QB
 static inline int64_t screlu_dot(const int16_t* x, const int16_t* w) {

@@ -45,7 +45,7 @@ static struct CastleMaskInit {
 
 void Position::put_piece(int p, int sq) {
     board[sq] = p;
-    if (acc_track) NNUE::add(accs[acc_i], p, sq);
+    if (acc_track) cambio(p, sq, +1);
     pieces[p] |= bit(sq);
     occ[pcolor(p)] |= bit(sq);
     key ^= Zobrist::psq[p][sq];
@@ -53,7 +53,7 @@ void Position::put_piece(int p, int sq) {
 
 void Position::remove_piece(int sq) {
     int p = board[sq];
-    if (acc_track) NNUE::sub(accs[acc_i], p, sq);
+    if (acc_track) cambio(p, sq, -1);
     board[sq] = NO_PIECE;
     pieces[p] &= ~bit(sq);
     occ[pcolor(p)] &= ~bit(sq);
@@ -63,7 +63,7 @@ void Position::remove_piece(int sq) {
 void Position::move_piece(int from, int to) {
     int p = board[from];
     U64 ft = bit(from) | bit(to);
-    if (acc_track) { NNUE::sub(accs[acc_i], p, from); NNUE::add(accs[acc_i], p, to); }
+    if (acc_track) { cambio(p, from, -1); cambio(p, to, +1); }
     board[to] = p;
     board[from] = NO_PIECE;
     pieces[p] ^= ft;
@@ -207,8 +207,11 @@ void Position::do_move(Move m) {
     int p = board[from];
     if (acc_ready) {
         if ((int)accs.size() <= acc_i + 1) accs.resize(acc_i + 65);
-        accs[acc_i + 1] = accs[acc_i];
         acc_i++;
+        NNUE::Acc& h = accs[acc_i];
+        h.n = 0;
+        h.ok[0] = h.ok[1] = false;
+        h.recalcular[0] = h.recalcular[1] = false;
         acc_track = true;
     }
 
@@ -255,10 +258,10 @@ void Position::do_move(Move m) {
     acc_track = false;
     // si el rey cambió de cubo (o de lado del tablero), esa mitad de la red se recalcula desde cero
     if (acc_ready && ptype(p) == KING) {
-        int kb, mir;
-        NNUE::cubo_rey(us, king_sq(us), kb, mir);
-        NNUE::Acc& a = accs[acc_i];
-        if (kb != a.kb[us] || mir != a.mir[us]) NNUE::refresh_lado(board, a, us);
+        int kb0, mir0, kb1, mir1;
+        NNUE::cubo_rey(us, from, kb0, mir0);
+        NNUE::cubo_rey(us, to, kb1, mir1);
+        if (kb0 != kb1 || mir0 != mir1) accs[acc_i].recalcular[us] = true;
     }
 }
 
@@ -487,4 +490,18 @@ std::string Position::san(Move m) {
     }
     undo_move();
     return s;
+}
+
+void Position::calcular_acc(int p) const {
+    int j = acc_i;
+    while (j > 0 && !accs[j].ok[p] && !accs[j].recalcular[p]) j--;
+    if (accs[j].ok[p]) {
+        for (int k = j + 1; k <= acc_i; k++) {
+            NNUE::aplicar(accs[k - 1], accs[k], p);
+            accs[k].ok[p] = true;
+        }
+    } else {
+        NNUE::refresh_lado(board, accs[acc_i], p);
+        accs[acc_i].ok[p] = true;
+    }
 }
