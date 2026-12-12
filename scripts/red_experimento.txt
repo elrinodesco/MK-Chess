@@ -1,7 +1,8 @@
 # Opciones del entrenamiento de prueba de la red (.github/workflows/red.yml)
 # release: datos-red (partidas a 5.000 nodos) y/o datos-profundos (vueltas a evaluar a 60.000 nodos)
 # ultimas: cuántos archivos (rondas) más nuevos se usan
-release=datos-red
-ultimas=25
-minutos=290
-opciones=--max 60000000
+# Prueba del paso 1: la red actual sigue aprendiendo solo con las posiciones profundas
+release=datos-profundos
+ultimas=8
+minutos=150
+opciones=--desde red.nnue --lr 0.0003
