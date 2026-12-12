@@ -29,6 +29,10 @@
   #estado { margin-top: 12px; color: var(--muted); min-height: 22px; }
   #estado b { color: var(--text); }
   .nota { font-size: 13px; color: var(--muted); }
+  #grafico { width: 100%; height: 220px; display: block; margin-top: 8px; }
+  .selGraf { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
+  .selGraf button { border: 0; border-radius: 0; padding: 7px 12px; font-size: 14px; background: transparent; color: var(--muted); }
+  .selGraf button.on { background: var(--accent); color: #06111f; font-weight: 700; }
   ul { margin: 0; padding-left: 20px; } li { margin-bottom: 6px; }
 </style>
 </head>
@@ -55,6 +59,14 @@
       <div class="stat"><div class="v" id="sElo">–</div><div class="k">ELO interno</div></div>
       <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
     </div>
+    <h3>Su ELO a lo largo del tiempo</h3>
+    <div class="selGraf" role="group" aria-label="Qué ELO mostrar">
+      <button type="button" id="gExt" class="on">Contra Stockfish</button>
+      <button type="button" id="gInt">Interno</button>
+    </div>
+    <svg id="grafico" role="img" aria-label="ELO de MK Chess a lo largo del tiempo"></svg>
+    <p class="nota" id="graficoInfo" style="margin:4px 0 2px;min-height:20px"></p>
+    <p class="nota" id="graficoNota"></p>
     <p class="nota" id="sinMejora" style="color:#f3c34d"></p>
     <p class="nota">Se actualiza solo cada minuto: apenas una versión nueva gana su prueba o hay una medición nueva, aparece acá (GitHub puede tardar hasta 5 minutos en publicarla).</p>
     <h3>Ayudando ahora mismo</h3>
@@ -77,6 +89,7 @@
     </ul>
   </section>
 </main>
+<script src="grafico_elo.js?v=__VERSION__"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const RAW = "https://raw.githubusercontent.com/elrinodesco/MK-Chess/main/";
@@ -157,11 +170,29 @@ async function leerJson(nombre) {
   }
   return null;
 }
+// gráfico: por defecto el ELO medido contra Stockfish; el interno es otra escala (empieza en 1000), por eso va aparte
+let datosExt = [], datosInt = [], verGraf = "ext";
+function graficar() {
+  $("gExt").classList.toggle("on", verGraf === "ext"); $("gInt").classList.toggle("on", verGraf === "int");
+  if (verGraf === "ext") {
+    graficoElo($("grafico"), $("graficoInfo"), datosExt, { conBanda: true, vacio: "El gráfico aparece con la segunda medición contra Stockfish." });
+    $("graficoNota").textContent = "Cada punto es una medición real: cientos de partidas a 60 s + 0,6 s contra Stockfish con fuerza limitada (escala parecida a CCRL, no es ELO FIDE ni de chess.com). La franja clara es el margen de error (95%). Tocá el gráfico para ver cada medición.";
+  } else {
+    graficoElo($("grafico"), $("graficoInfo"), datosInt, { prefijo: "Versión actual: ", vacio: "El gráfico aparece cuando el motor apruebe su primera mejora." });
+    $("graficoNota").textContent = "ELO interno: cada versión nueva juega contra la anterior y solo se aprueba si le gana. Empieza en 1000 (versión 0) y no se puede comparar con el de arriba ni con otras listas. Tocá el gráfico para ver cada versión.";
+  }
+}
+$("gExt").onclick = () => { verGraf = "ext"; graficar(); };
+$("gInt").onclick = () => { verGraf = "int"; graficar(); };
+addEventListener("resize", graficar);
+
 async function mostrarElo() {
   const ext = await leerJson("elo_externo.json");
-  if (ext && ext.externo && ext.externo.length) { const m = ext.externo[ext.externo.length - 1]; $("xElo").textContent = m.elo + " ± " + m.error; }
+  if (ext && ext.externo && ext.externo.length) { const m = ext.externo[ext.externo.length - 1]; $("xElo").textContent = m.elo + " ± " + m.error; datosExt = ext.externo; }
   else $("xElo").textContent = "midiendo";
   const d = await leerJson("elo.json");
+  if (d && d.versiones) datosInt = d.versiones.map((v) => ({ fecha: v.fecha, elo: v.elo, version: v.version }));
+  graficar();
   if (d && d.versiones && d.versiones.length) {
     const v = d.versiones[d.versiones.length - 1];
     $("sElo").textContent = Math.round(v.elo); $("sVer").textContent = "v" + v.version;

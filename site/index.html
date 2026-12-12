@@ -186,7 +186,8 @@
   .stat { background: var(--panel); border-radius: 10px; padding: 10px; }
   .stat .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .stat .k { font-size: 12px; color: var(--muted); }
-  #grafico { width: 100%; height: 200px; display: block; }
+  .graf { width: 100%; height: 220px; display: block; margin-top: 10px; }
+  .tituloGraf { margin: 14px 0 0; font-size: 15px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   td, th { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; }
   .ok { color: var(--good); } .no { color: var(--bad); }
@@ -432,6 +433,10 @@
         <div class="stat"><div class="v" id="xElo">–</div><div class="k">ELO estimado (escala CCRL)</div></div>
         <div class="stat"><div class="v" id="xPart">–</div><div class="k">Partidas de la última medición</div></div>
       </div>
+      <h3 class="tituloGraf">ELO a lo largo del tiempo (cada medición contra Stockfish)</h3>
+      <svg id="graficoExt" class="graf" role="img" aria-label="ELO medido contra Stockfish a lo largo del tiempo"></svg>
+      <p class="nota" id="graficoExtInfo" style="margin:4px 0 2px;min-height:20px"></p>
+      <p class="nota" style="margin:0 0 10px">Cada punto es una medición real: cientos de partidas a 60 s + 0,6 s contra Stockfish limitado. La franja clara es el margen de error (95%). Tocá el gráfico para ver cada medición.</p>
       <table><thead><tr><th>Rival (Stockfish limitado)</th><th>Ganó</th><th>Tablas</th><th>Perdió</th></tr></thead><tbody id="xRivales"></tbody></table>
       <p class="nota" id="xNota" style="margin-top:8px">Se mide cada 6 horas jugando a 60 s + 0,6 s. Todavía no hay mediciones.</p>
     </section>
@@ -442,7 +447,8 @@
         <div class="stat"><div class="v" id="sVer">–</div><div class="k">Versión del motor</div></div>
         <div class="stat"><div class="v" id="sPart">–</div><div class="k">Partidas de entrenamiento</div></div>
       </div>
-      <svg id="grafico" role="img" aria-label="Evolución del ELO"></svg>
+      <svg id="grafico" class="graf" role="img" aria-label="Evolución del ELO interno"></svg>
+      <p class="nota" id="graficoInfo" style="margin:4px 0 0;min-height:20px"></p>
       <p class="nota" id="sinMejora" style="margin-top:8px;color:#f3c34d"></p>
       <p class="nota" id="nota" style="margin-top:8px">Cargando datos…</p>
     </section>
@@ -531,6 +537,7 @@
 <script src="partidas.js?v=__VERSION__"></script>
 <script src="foto.js?v=__VERSION__"></script>
 <script src="sonidos.js?v=__VERSION__"></script>
+<script src="grafico_elo.js?v=__VERSION__"></script>
 <script src="app.js?v=__VERSION__"></script>
 </body>
 </html>
