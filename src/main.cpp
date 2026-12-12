@@ -1,12 +1,16 @@
 // MK Chess - protocolo UCI
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <thread>
 #include "eval.h"
+#include "humano.h"
+#include "juego.h"
 #include "nnue.h"
 #include "search.h"
 
@@ -29,6 +33,58 @@ static const char* BENCH_FENS[] = {
     "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
     "r2q1rk1/ppp2ppp/2n1bn2/2bpp3/4P3/2PP1NP1/PP1N1PBP/R1BQ1RK1 w - - 0 8",
 };
+
+
+// Partido de medición: modo humano contra modo IA, mismo tiempo por jugada para los dos.
+// mkchess humano <partidas> <ms> [semilla]. Cada apertura se juega dos veces cambiando colores.
+static int partido_humano(int argc, char** argv) {
+    int partidas = argc > 2 ? atoi(argv[2]) : 20;
+    int ms = argc > 3 ? atoi(argv[3]) : 100;
+    uint64_t rng = argc > 4 ? strtoull(argv[4], nullptr, 10) : 12345;
+    if (!rng) rng = 1;
+    int g = 0, e = 0, p = 0;  // ganadas / empatadas / perdidas por el modo humano
+    long jugadas = 0, distintas = 0, perdida = 0, vistas = 0;
+    std::vector<Move> ap;
+    for (int i = 0; i < partidas; i++) {
+        if (i % 2 == 0) ap = Learn::random_opening(rng, 8);
+        Position pos;
+        for (Move m : ap) pos.do_move(m);
+        Color humano = i % 2 == 0 ? WHITE : BLACK;
+        int res = 0;  // desde blancas
+        for (int ply = 0; ; ply++) {
+            MoveList l;
+            pos.legal_moves(l);
+            if (l.size == 0) { res = pos.in_check() ? (pos.side == WHITE ? -1 : 1) : 0; break; }
+            if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(0) || ply >= 300) break;
+            Move m;
+            if (pos.side == humano) {
+                Humano::Eleccion el = Humano::elegir(pos, ms, rng);
+                m = el.jugada;
+                jugadas++;
+                if (el.jugada != el.mejor) { distintas++; perdida += el.mejor_puntos - el.puntos; }
+                if (el.candidatas > 1) vistas++;
+            } else {
+                SearchLimits lim;
+                lim.movetime = ms;
+                Position c = pos;
+                m = Search::think(c, lim, false).best;
+            }
+            pos.do_move(m);
+        }
+        int r = humano == WHITE ? res : -res;
+        if (r > 0) g++; else if (r < 0) p++; else e++;
+        printf("partida %d: humano con %s, resultado %s  (total humano +%d =%d -%d)\n", i + 1,
+               humano == WHITE ? "blancas" : "negras", r > 0 ? "gana" : r < 0 ? "pierde" : "tablas", g, e, p);
+        fflush(stdout);
+    }
+    double s = (g + 0.5 * e) / std::max(1, g + e + p);
+    double elo = s <= 0 ? -999 : s >= 1 ? 999 : -400.0 * std::log10(1.0 / s - 1.0);
+    printf("RESULTADO humano vs IA: +%d =%d -%d  puntos %.1f%%  diferencia %.0f ELO\n", g, e, p, 100 * s, elo);
+    printf("jugadas del modo humano: %ld, con varias candidatas: %ld, distintas a la del modo IA: %ld (%.1f%%), "
+           "pérdida media cuando cambia: %.1f centésimos de peón\n",
+           jugadas, vistas, distintas, 100.0 * distintas / std::max(1L, jugadas), double(perdida) / std::max(1L, distintas));
+    return 0;
+}
 
 static void position_cmd(Position& pos, std::istringstream& is) {
     std::string tok, fen;
@@ -117,6 +173,7 @@ int main(int argc, char** argv) {
         // si hay red neuronal junto al programa, todo (partidas, verificación, etiquetas) se juega con ella,
         // igual que en el navegador
         NNUE::load("red.nnue");
+        if (mode == "humano") return partido_humano(argc, argv);
         if (mode == "selfplay") return Learn::selfplay(argc, argv);
         if (mode == "tune") return Learn::tune(argc, argv);
         if (mode == "match") return Learn::match(argc, argv);

@@ -9,6 +9,7 @@
 //   GET  /guardadas?clave=...  las partidas guardadas de esa persona (para recuperarlas en otro navegador)
 //   POST /humana        una partida jugada por una persona contra el motor (solo jugadas, para aprender)
 //   GET  /humanas?desde=N  el entrenamiento baja esas partidas (texto)
+//   GET  /chesscom?ruta=player/USUARIO/games/...  pasa las partidas públicas de chess.com a la página de revisar
 // (sin comillas invertidas a propósito: al copiar y pegar a veces se pierden y el código deja de andar)
 // Nada de esto se usa sin verificar: el entrenamiento vuelve a jugar partidas al azar de cada lote
 // y descarta el lote si alguna no coincide.
@@ -47,6 +48,13 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+    // partidas públicas de chess.com (para la página de revisar, si el navegador no deja pedirlas directo)
+    if (req.method === "GET" && url.pathname === "/chesscom") {
+      const ruta = url.searchParams.get("ruta") || "";
+      if (!/^player\/[a-z0-9_-]{2,40}\/games\/(archives|\d{4}\/\d{2})$/.test(ruta)) return resp({ error: "ruta inválida" }, 400);
+      const r = await fetch("https://api.chess.com/pub/" + ruta, { headers: { "User-Agent": "MK Chess (revisar partidas)" } });
+      return resp(await r.text(), r.status);
+    }
     if (!env.DB) return resp({ error: "Falta conectar la base de datos D1 con el nombre DB" }, 500);
     await preparar(env);
 

@@ -5,6 +5,7 @@
 #include "eval.h"
 #include "search.h"
 #include "juego.h"
+#include "humano.h"
 #include "nnue.h"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(name)))
@@ -105,6 +106,22 @@ EXPORT("think") const char* think(int ms, int depth) {
     last_depth = r.depth;
     return ret(move_to_uci(r.best));
 }
+// Modo "movimiento humano" (ver humano.h). Semilla de 64 bits en dos mitades.
+static Move human_mejor = NO_MOVE;
+static int human_cand = 0;
+EXPORT("think_human") const char* think_human(int ms, unsigned hi, unsigned lo) {
+    uint64_t rng = (uint64_t(hi) << 32) | lo;
+    if (!rng) rng = 1;
+    Humano::Eleccion el = Humano::elegir(pos, ms > 0 ? ms : 1000, rng);
+    last_score = el.puntos;
+    last_depth = el.profundidad;
+    human_mejor = el.mejor;
+    human_cand = el.candidatas;
+    return ret(move_to_uci(el.jugada));
+}
+static std::string human_out;
+EXPORT("human_best") const char* human_best() { human_out = move_to_uci(human_mejor); return human_out.c_str(); }
+EXPORT("human_candidates") int human_candidates() { return human_cand; }
 EXPORT("last_score") int get_last_score() { return last_score; }
 EXPORT("last_depth") int get_last_depth() { return last_depth; }
 // Partida de entrenamiento para el modo voluntario (semilla de 64 bits en dos mitades)
