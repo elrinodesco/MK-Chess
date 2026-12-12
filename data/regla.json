@@ -1,0 +1,119 @@
+{
+ "partidas": {
+  "n160000:n320000": {
+   "ganadas": 0,
+   "tablas": 106,
+   "perdidas": 30
+  },
+  "n10000:e3190": {
+   "ganadas": 0,
+   "tablas": 45,
+   "perdidas": 63
+  },
+  "n320000:e3190": {
+   "ganadas": 50,
+   "tablas": 20,
+   "perdidas": 0
+  },
+  "n10000:n20000": {
+   "ganadas": 100,
+   "tablas": 1044,
+   "perdidas": 1118
+  },
+  "n40000:e3190": {
+   "ganadas": 14,
+   "tablas": 69,
+   "perdidas": 13
+  },
+  "n20000:e2900": {
+   "ganadas": 60,
+   "tablas": 38,
+   "perdidas": 6
+  },
+  "n10000:e2900": {
+   "ganadas": 42,
+   "tablas": 44,
+   "perdidas": 16
+  },
+  "n40000:e2900": {
+   "ganadas": 74,
+   "tablas": 26,
+   "perdidas": 2
+  },
+  "n20000:e3190": {
+   "ganadas": 4,
+   "tablas": 63,
+   "perdidas": 35
+  },
+  "n80000:e3190": {
+   "ganadas": 31,
+   "tablas": 56,
+   "perdidas": 3
+  },
+  "n160000:e2900": {
+   "ganadas": 91,
+   "tablas": 4,
+   "perdidas": 1
+  },
+  "n160000:e3190": {
+   "ganadas": 44,
+   "tablas": 37,
+   "perdidas": 1
+  },
+  "n20000:n40000": {
+   "ganadas": 52,
+   "tablas": 618,
+   "perdidas": 526
+  },
+  "n320000:e2900": {
+   "ganadas": 79,
+   "tablas": 3,
+   "perdidas": 0
+  },
+  "n80000:e2900": {
+   "ganadas": 91,
+   "tablas": 12,
+   "perdidas": 1
+  },
+  "n80000:n160000": {
+   "ganadas": 5,
+   "tablas": 239,
+   "perdidas": 60
+  }
+ },
+ "niveles": {
+  "n10000": {
+   "elo": 2934,
+   "error": 15,
+   "partidas": 2472
+  },
+  "n20000": {
+   "elo": 3098,
+   "error": 20,
+   "partidas": 3664
+  },
+  "n40000": {
+   "elo": 3238,
+   "error": 28,
+   "partidas": 1394
+  },
+  "n80000": {
+   "elo": 3334,
+   "error": 44,
+   "partidas": 498
+  },
+  "n160000": {
+   "elo": 3404,
+   "error": 54,
+   "partidas": 618
+  },
+  "n320000": {
+   "elo": 3491,
+   "error": 75,
+   "partidas": 288
+  }
+ },
+ "stockfish": "Stockfish 16",
+ "actualizado": "2026-12-12T12:12:34Z",
+ "nota": "Rivales para medir por encima de 3190: Stockfish a fuerza completa con N nodos por jugada. Su ELO sale de partidas contra Stockfish limitado (UCI_Elo 2900 y 3190, escala CCRL 40/4) y entre ellos. Error al 95%."
+}
