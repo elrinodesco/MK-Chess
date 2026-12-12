@@ -6,7 +6,7 @@
 // Entradas: KB x 768 (cubo de rey x pieza x casilla), vistas desde cada bando -> 2 x H neuronas
 // (una mitad desde el bando que mueve, otra desde el rival) -> 8 salidas, se usa una según cuántas
 // piezas quedan en el tablero.
-// Los pesos se entrenan con las partidas del propio motor (scripts/entrenar_red.py).
+// Los pesos se entrenan con las partidas del propio motor (scripts/entrenar_red_cubos.py; la red vieja de 768 entradas, con scripts/entrenar_red.py).
 #pragma once
 #include <cstddef>
 #include <cstdint>

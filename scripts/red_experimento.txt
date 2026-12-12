@@ -1,7 +1,8 @@
 # Opciones del entrenamiento de prueba de la red (.github/workflows/red.yml)
+# script: entrenar_red.py (red de 768 entradas, la actual) o entrenar_red_cubos.py (red con cubos de rey)
 # release: datos-red (partidas a 5.000 nodos) y/o datos-profundos (vueltas a evaluar a 60.000 nodos)
 # ultimas: cuántos archivos (rondas) más nuevos se usan
-# Prueba del paso 1: la red actual sigue aprendiendo solo con las posiciones profundas
+script=entrenar_red_cubos.py
 release=datos-profundos
 ultimas=8
 minutos=150

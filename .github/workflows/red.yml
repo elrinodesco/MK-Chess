@@ -45,7 +45,9 @@ jobs:
         run: |
           OPC=$(sed -n 's/^opciones=//p' scripts/red_experimento.txt 2>/dev/null)
           MIN=$(sed -n 's/^minutos=//p' scripts/red_experimento.txt 2>/dev/null); MIN=${MIN:-120}
-          python3 scripts/entrenar_red.py red.nnue $MIN $OPC datos/*.bin > entrenamiento.log
+          # script: entrenar_red.py (red de 768 entradas) o entrenar_red_cubos.py (red con cubos de rey)
+          SCRIPT=$(sed -n 's/^script=//p' scripts/red_experimento.txt 2>/dev/null); SCRIPT=${SCRIPT:-entrenar_red.py}
+          python3 scripts/$SCRIPT red.nnue $MIN $OPC datos/*.bin > entrenamiento.log
           grep -v "^vuelta [0-9]*:" entrenamiento.log; tail -3 entrenamiento.log
       - name: Comprobar que el motor lee la red
         run: printf "position startpos\neval\nquit\n" | ./mkchess | grep eval
