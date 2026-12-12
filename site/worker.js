@@ -7,11 +7,12 @@ const listo = (async () => {
   const bytes = await (await fetch("mkchess.wasm?v=" + V)).arrayBuffer();
   motor = await cargarMotor(bytes);
   try {
-    const r = await fetch("weights.txt", { cache: "no-store" });
+    const r = await fetch("weights.txt?v=" + V);
     if (r.ok) motor.cargarPesos(await r.text());
   } catch (e) {}
   try {
-    const r = await fetch("red.nnue", { cache: "no-store" });
+    // ~3 MB: con la versión en el link, el navegador la guarda y no la vuelve a bajar en cada visita
+    const r = await fetch("red.nnue?v=" + V);
     if (r.ok) motor.cargarRed(await r.arrayBuffer());
   } catch (e) {}
 })();
