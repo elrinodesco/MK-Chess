@@ -18,28 +18,28 @@ std::vector<Ajuste>& ajustes() {
 namespace Search {
 
 // números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
-AJUSTE(rfp_margen, 80, 30, 160, 6);
-AJUSTE(rfp_mejora, 20, 0, 60, 4);
-AJUSTE(rfp_prof, 8, 4, 12, 0.5);
+AJUSTE(rfp_margen, 79, 30, 160, 6);
+AJUSTE(rfp_mejora, 22, 0, 60, 4);
+AJUSTE(rfp_prof, 7, 4, 12, 0.5);
 AJUSTE(nula_base, 3, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
 AJUSTE(nula_div_eval, 200, 80, 400, 15);
-AJUSTE(razor_margen, 300, 100, 600, 25);
+AJUSTE(razor_margen, 313, 100, 600, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
 AJUSTE(fut_base, 100, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 6, 3, 10, 0.5);
-AJUSTE(see_capt, 100, 40, 200, 8);
-AJUSTE(lmr_base_x100, 75, 20, 150, 6);
-AJUSTE(lmr_div_x100, 225, 150, 350, 10);
-AJUSTE(lmr_hist_div, 8000, 3000, 20000, 600);
-AJUSTE(asp_delta, 25, 8, 60, 3);
+AJUSTE(see_capt, 96, 40, 200, 8);
+AJUSTE(lmr_base_x100, 74, 20, 150, 6);
+AJUSTE(lmr_div_x100, 228, 150, 350, 10);
+AJUSTE(lmr_hist_div, 7712, 3000, 20000, 600);
+AJUSTE(asp_delta, 24, 8, 60, 3);
 AJUSTE(sing_prof, 8, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 20, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
-AJUSTE(hist_max, 8000, 3000, 16000, 600);
-AJUSTE(qs_delta, 200, 80, 400, 15);
+AJUSTE(hist_max, 8074, 3000, 16000, 600);
+AJUSTE(qs_delta, 225, 80, 400, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
 
 static void init_lmr();
