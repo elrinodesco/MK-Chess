@@ -74,6 +74,27 @@ static bool excluida(Move m) {
 }
 static int pv_len[MAX_PLY + 1];
 static int static_eval[MAX_PLY + 2];
+// extensiones singulares: jugada que no se mira en este ply (para ver si la de la tabla es la única buena)
+static Move excluded[MAX_PLY + 2];
+static int depth_root = 1;
+// historial de corrección: cuánto se equivocó la evaluación estática en posiciones con la misma estructura
+// de peones; se usa para corregir la evaluación de las próximas (como Stockfish)
+constexpr int CORR_N = 16384, CORR_GRANO = 256, CORR_MAX = 64 * CORR_GRANO;
+static int corr_hist[2][CORR_N];
+static inline int corr_idx(const Position& pos) {
+    U64 k = pos.pieces[make_piece(WHITE, PAWN)] * 0x9E3779B97F4A7C15ULL ^ pos.pieces[make_piece(BLACK, PAWN)] * 0xC2B2AE3D27D4EB4FULL;
+    return int((k >> 40) & (CORR_N - 1));
+}
+static inline int corregir(const Position& pos, int ev) {
+    int c = ev + corr_hist[pos.side][corr_idx(pos)] / CORR_GRANO;
+    return std::clamp(c, -MATE_BOUND + 1, MATE_BOUND - 1);
+}
+static inline void actualizar_corr(const Position& pos, int depth, int diff) {
+    int& h = corr_hist[pos.side][corr_idx(pos)];
+    int w = std::min(depth + 1, 16);
+    h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
+    h = std::clamp(h, -CORR_MAX, CORR_MAX);
+}
 
 using Clock = std::chrono::steady_clock;
 static Clock::time_point start_time;
@@ -96,6 +117,8 @@ void clear() {
     std::memset(cont_hist, 0, sizeof(cont_hist));
     std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
     std::memset(killers, 0, sizeof(killers));
+    std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
+    std::memset(corr_hist, 0, sizeof(corr_hist));
 }
 
 static void check_time() {
@@ -277,19 +300,26 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (stop) return 0;
     if (ply > seldepth) seldepth = ply;
 
+    Move excl = excluded[ply];
     bool hit;
     TTEntry* e = tt_probe(pos.key, hit);
+    if (excl != NO_MOVE) hit = false;   // búsqueda de comprobación singular: no usar la tabla
     Move tt_move = hit ? e->move : NO_MOVE;
+    int tt_score = hit ? from_tt(e->score, ply) : 0;
+    int tt_depth = hit ? e->depth : 0;
+    int tt_flag = hit ? int(e->flag) : int(TT_NONE);
     if (hit && !pv_node && e->depth >= depth) {
         int s = from_tt(e->score, ply);
         if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha))
             return s;
     }
 
-    int eval;
+    int eval, raw_eval = 0;
     if (in_check) eval = static_eval[ply] = -INF;
+    else if (excl != NO_MOVE) eval = static_eval[ply];   // misma posición que antes: ya está calculada
     else {
-        eval = static_eval[ply] = hit ? e->eval : Eval::evaluate(pos);
+        raw_eval = hit ? e->eval : Eval::evaluate(pos);
+        eval = static_eval[ply] = corregir(pos, raw_eval);
         if (hit) {
             int s = from_tt(e->score, ply);
             if ((e->flag == TT_LOWER && s > eval) || (e->flag == TT_UPPER && s < eval) || e->flag == TT_EXACT)
@@ -299,7 +329,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     bool improving = !in_check && ply >= 2 && static_eval[ply] > static_eval[ply - 2];
     killers[ply + 1][0] = killers[ply + 1][1] = NO_MOVE;
 
-    if (!pv_node && !in_check) {
+    if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
         if (depth <= 8 && eval - (80 - 20 * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
@@ -320,7 +350,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
-    if (depth >= 4 && tt_move == NO_MOVE) depth--;
+    if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
 
     MoveList list;
     pos.generate(list, false);
@@ -337,6 +367,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
         if (root && root_excluir && excluida(m)) continue;
+        if (m == excl) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
 
         if (!root && best > -MATE_BOUND && !in_check) {
@@ -350,13 +381,28 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             }
         }
 
+        // extensión singular: si la jugada de la tabla es mucho mejor que todas las demás (buscadas
+        // a media profundidad sin ella), se la mira una jugada más a fondo
+        int ext = 0;
+        if (!root && m == tt_move && excl == NO_MOVE && depth >= 8 && tt_depth >= depth - 3 &&
+            (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * depth_root) {
+            int sbeta = tt_score - 2 * depth;
+            excluded[ply] = m;
+            int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false);
+            excluded[ply] = NO_MOVE;
+            if (stop) return 0;
+            if (ss < sbeta) ext = (!pv_node && ss < sbeta - 20) ? 2 : 1;
+            else if (sbeta >= beta) return sbeta;   // varias jugadas superan beta: corte seguro
+            else if (tt_score >= beta) ext = -1;
+        }
+
         int pt = pieza_destino(pos, m);
         int stat = quiet ? quiet_stat(pos, m, ply) : 0;
         ply_pt[ply] = pt;
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
-        int new_depth = depth - 1;
+        int new_depth = depth - 1 + ext;
         int score;
 
         if (legal == 1) {
@@ -411,9 +457,15 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
     }
 
-    if (legal == 0) return in_check ? -MATE + ply : 0;
+    if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : 0;
+    if (excl != NO_MOVE) return best;
     if (root && root_excluir) return best;  // con jugadas excluidas el resultado no vale para la tabla
-    tt_store(pos.key, best_move, best, static_eval[ply] == -INF ? 0 : static_eval[ply], depth, flag, ply);
+    // aprender cuánto se equivocó la evaluación estática (solo si el resultado es confiable en esa dirección)
+    if (!in_check && (best_move == NO_MOVE || (!is_capture(best_move) && !is_promo(best_move))) &&
+        !(flag == TT_LOWER && best <= static_eval[ply]) && !(flag == TT_UPPER && best >= static_eval[ply]) &&
+        std::abs(best) < MATE_BOUND)
+        actualizar_corr(pos, depth, best - static_eval[ply]);
+    tt_store(pos.key, best_move, best, in_check ? 0 : raw_eval, depth, flag, ply);
     return best;
 }
 
@@ -473,6 +525,7 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
             beta = std::min(score + delta, INF);
         }
         int s;
+        depth_root = depth;
         while (true) {
             s = search(pos, alpha, beta, depth, 0, false);
             if (stop) break;
