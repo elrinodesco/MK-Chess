@@ -38,6 +38,8 @@
   .punto { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   #escribir { display: flex; gap: 8px; margin-top: 12px; }
   #escribir textarea { flex: 1; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; resize: none; height: 46px; }
+  #bVoz { font-size: 20px; padding: 6px 12px; } #bVoz.oye { background: var(--bad); animation: late 1s infinite; }
+  @keyframes late { 50% { opacity: .6; } }
   #ejemplos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   #ejemplos button { all: unset; cursor: pointer; font-size: 12.5px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px; color: var(--muted); }
   #ejemplos button:hover { color: var(--text); border-color: var(--accent); }
@@ -77,6 +79,7 @@
     <div id="ejemplos"></div>
     <form id="escribir">
       <textarea id="texto" placeholder="Escribí tu pregunta…" maxlength="400" aria-label="Tu pregunta"></textarea>
+      <button class="btn" id="bVoz" type="button" title="Hablar" aria-label="Hablar" hidden>🎤</button>
       <button class="btn am" id="bEnviar" type="submit">Enviar</button>
     </form>
   </section>
