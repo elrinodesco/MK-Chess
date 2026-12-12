@@ -48,6 +48,26 @@ $("escribir").onsubmit = async (e) => {
   ocupado = false; $("bEnviar").disabled = false;
 };
 
+// ---------------- hablar en vez de escribir (reconocimiento de voz del navegador; en el iPhone, el de Apple)
+(() => {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) return;   // navegador sin reconocimiento de voz: queda solo el teclado
+  const b = $("bVoz"); b.hidden = false;
+  let rec = null, texto = "";
+  b.onclick = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new Rec(); rec.lang = "es-AR"; rec.interimResults = true; rec.continuous = false;
+    texto = ""; b.classList.add("oye"); $("texto").placeholder = "Te escucho… hablá";
+    rec.onresult = (e) => { texto = [...e.results].map((r) => r[0].transcript).join(" "); $("texto").value = texto; };
+    rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") decir("<p>No tengo permiso para usar el micrófono. En el iPhone: <b>Ajustes → Safari → Micrófono → Preguntar</b> (o Permitir) y volvé a tocar 🎤.</p>"); };
+    rec.onend = () => {
+      rec = null; b.classList.remove("oye"); $("texto").placeholder = "Escribí tu pregunta…";
+      if (texto.trim() && !ocupado) $("escribir").requestSubmit();
+    };
+    try { rec.start(); } catch (e) { rec = null; b.classList.remove("oye"); }
+  };
+})();
+
 // ---------------- entender el texto
 const NUMEROS = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20 };
 const NUM = "(\\d+|" + Object.keys(NUMEROS).join("|") + ")";
