@@ -45,7 +45,7 @@ public:
     std::vector<StateInfo> history;
 
     // acumuladores de la red neuronal: uno por jugada hecha (se copian y se actualizan de a poco)
-    std::vector<NNUE::Acc> accs;
+    mutable std::vector<NNUE::Acc> accs;
     int acc_i = 0;
     bool acc_ready = false;
     bool acc_track = false;
@@ -55,7 +55,17 @@ public:
         NNUE::refresh(board, accs[acc_i]);
         acc_ready = true;
     }
-    const NNUE::Acc& acc() const { return accs[acc_i]; }
+    // acumulador de la posición actual: se calcula recién ahora (muchas posiciones nunca se evalúan)
+    const NNUE::Acc& acc() const {
+        for (int p = 0; p < 2; p++)
+            if (!accs[acc_i].ok[p]) calcular_acc(p);
+        return accs[acc_i];
+    }
+    void calcular_acc(int p) const;
+    void cambio(int pieza, int sq, int signo) {
+        NNUE::Acc& a = accs[acc_i];
+        a.c[a.n++] = NNUE::Cambio{int8_t(pieza), int8_t(sq), int8_t(signo)};
+    }
 
     Position() { set_fen(START_FEN); }
     static const char* START_FEN;

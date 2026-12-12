@@ -1,0 +1,2 @@
+minutos=290
+tanda=1

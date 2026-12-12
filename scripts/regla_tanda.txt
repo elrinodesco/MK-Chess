@@ -1,0 +1,2 @@
+# Cambiar este archivo en una rama lanza una tanda de calibración de la regla de medir (regla.yml).
+tanda=1

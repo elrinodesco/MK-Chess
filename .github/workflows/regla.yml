@@ -1,0 +1,74 @@
+# Calibra la regla de medir nueva (scripts/regla.py): Stockfish completo con N nodos por jugada contra
+# Stockfish limitado (UCI_Elo 2900 y 3190) y entre ellos. Así se sabe el ELO de cada rival por encima de
+# 3190 sin inventarlo. Los resultados se suman a data/regla.json (cada corrida agrega partidas).
+name: Calibrar regla de medir
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/regla_tanda.txt"]
+
+concurrency:
+  group: regla
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  MINUTOS: 45
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    outputs:
+      pares: ${{ steps.p.outputs.pares }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: echo "pares=$(python3 scripts/regla.py pares)" >> "$GITHUB_OUTPUT"
+
+  jugar:
+    needs: preparar
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 4   # deja máquinas libres para el entrenamiento normal
+      matrix:
+        par: ${{ fromJson(needs.preparar.outputs.pares) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Stockfish
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+          pip install chess==1.10.0
+      - name: Partidas ${{ matrix.par }}
+        run: |
+          mkdir -p res
+          A=$(echo "${{ matrix.par }}" | cut -d: -f1); B=$(echo "${{ matrix.par }}" | cut -d: -f2)
+          python3 scripts/regla.py jugar /usr/games/stockfish $A $B $MINUTOS res/r_${{ strategy.job-index }}.json 4
+      - uses: actions/upload-artifact@v4
+        with: { name: "regla-${{ strategy.job-index }}", path: res, retention-days: 3 }
+
+  registrar:
+    needs: jugar
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "regla-*", path: res }
+      - name: Calcular y guardar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase || true
+            python3 scripts/regla.py sumar res data/regla.json /usr/games/stockfish
+            git add data/regla.json
+            git commit -qm "Calibración de la regla de medir $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+            git push && break
+            git reset -q --hard "origin/${GITHUB_REF_NAME}"; sleep 10
+          done

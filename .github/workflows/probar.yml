@@ -21,7 +21,11 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: prueba }
       - id: base   # contra qué rama se compara (por defecto main; una prueba puede elegir otra en scripts/base_prueba.txt)
-        run: echo "ref=$(cat prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
+        # primera línea: rama o commit base. Con la línea "red=prueba" la base juega con la red de la prueba,
+        # y con "red=base" la prueba juega con la red de la base (sirve para medir solo cambios de búsqueda)
+        run: |
+          echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
+          echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { ref: "${{ steps.base.outputs.ref }}", path: base }
       - name: Compilar los dos motores
@@ -31,6 +35,9 @@ jobs:
             mkdir -p motores/$d && cp $d/mkchess $d/weights.txt motores/$d/
             [ -f $d/red.nnue ] && cp $d/red.nnue motores/$d/ || true   # si hay red neuronal, se usa
           done
+          if [ "${{ steps.base.outputs.red }}" = "prueba" ]; then cp prueba/red.nnue motores/base/red.nnue; fi
+          if [ "${{ steps.base.outputs.red }}" = "base" ]; then cp base/red.nnue motores/prueba/red.nnue; fi
+          ls -la motores/*/
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
           cp prueba/scripts/sprt.py motores/
       - uses: actions/upload-artifact@v4

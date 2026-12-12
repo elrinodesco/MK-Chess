@@ -853,7 +853,7 @@ async function cargarEloExterno() {
   $("xElo").textContent = `${m.elo} ± ${m.error}`;
   eloMotor = m.elo; if (fen) barras(); pintarElo();
   $("xPart").textContent = m.partidas.toLocaleString("es-AR");
-  $("xRivales").innerHTML = Object.entries(m.rivales).map(([r, v]) => `<tr><td>${r}</td><td>${v.ganadas}</td><td>${v.tablas}</td><td>${v.perdidas}</td></tr>`).join("");
+  $("xRivales").innerHTML = Object.entries(m.rivales).map(([r, v]) => `<tr><td>${r.startsWith("n") ? `Stockfish completo, ${Number(r.slice(1)).toLocaleString("es-AR")} nodos (${v.elo ?? "?"})` : r}</td><td>${v.ganadas}</td><td>${v.tablas}</td><td>${v.perdidas}</td></tr>`).join("");
   $("xNota").textContent = d.nota + ` Medición del ${new Date(m.fecha).toLocaleString("es-AR")}` + (m.version != null ? ` con la versión v${m.version}.` : ".") + " El ± es el margen de error con 95% de confianza.";
 }
 

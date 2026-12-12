@@ -1,0 +1,68 @@
+# Ajuste automático de los números de la búsqueda (SPSA, scripts/spsa.py). Cada máquina hace su propia
+# cadena de miles de pares de partidas cortas; al final se promedian y se guardan en
+# scripts/spsa_resultado.json. Los valores nuevos solo se adoptan si después ganan en el banco de pruebas.
+# Cambiar scripts/spsa_tanda.txt en una rama lanza una tanda.
+name: Ajuste automático (SPSA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/spsa_tanda.txt"]
+
+concurrency:
+  group: spsa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+          mkdir -p motor && cp mkchess weights.txt motor/ && cp red.nnue motor/ 2>/dev/null || true
+          ./mkchess aperturas 5000 ${{ github.run_id }} > motor/aperturas.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: motor-spsa, path: motor, retention-days: 2 }
+
+  jugar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor-spsa, path: motor }
+      - run: pip install -q chess==1.10.0
+      - name: Cadena SPSA
+        run: |
+          chmod +x motor/mkchess
+          MIN=$(sed -n 's/^minutos=//p' scripts/spsa_tanda.txt); MIN=${MIN:-290}
+          python3 scripts/spsa.py jugar motor/mkchess motor/aperturas.txt $MIN spsa_${{ matrix.maquina }}.json $(nproc) | tail -40
+      - uses: actions/upload-artifact@v4
+        with: { name: "spsa-${{ matrix.maquina }}", path: "spsa_*.json", retention-days: 5 }
+
+  sumar:
+    needs: jugar
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "spsa-*", path: res }
+      - name: Promediar y guardar
+        run: |
+          python3 scripts/spsa.py sumar res scripts/spsa_resultado.json
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/spsa_resultado.json
+          git commit -qm "Resultado del ajuste automático (SPSA) $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
