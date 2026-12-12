@@ -87,6 +87,12 @@
   #traerLista button { text-align: left; display: flex; justify-content: space-between; gap: 8px; }
   #traerLista .r { font-weight: 700; } #traerLista .g { color: #81b64c; } #traerLista .p { color: #e06c5a; }
   #traerLista small { color: var(--muted); display: block; }
+  .origenes { display: flex; flex-direction: column; gap: 10px; }
+  .origen { display: flex; align-items: center; gap: 14px; text-align: left; padding: 14px; border-radius: 12px; font-size: 16px; }
+  .origen small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+  .origen .logo { width: 48px; height: 48px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; }
+  .origen .logo img { width: 40px; height: 40px; }
+  .logo.lichess { background: #161512; } .logo.chesscom { background: #81b64c; } .logo.pgn { background: #3a4250; color: var(--text); }
   .sep { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 </style>
 </head>
@@ -109,7 +115,17 @@
       <button id="girar" title="Girar tablero">Girar</button>
     </div>
   </section>
-  <section class="panel">
+  <section class="panel" id="elegir" hidden>
+    <h2>Revisar una partida</h2>
+    <p class="nota" style="margin:0 0 14px">Elegí de dónde traer tu partida. MK Chess la analiza jugada por jugada.</p>
+    <div class="origenes">
+      <button type="button" class="origen" id="oLichess"><span class="logo lichess"><img src="piezas/wN.svg" alt=""></span><span><b>Lichess</b><small>Tus últimas partidas de lichess.org</small></span></button>
+      <button type="button" class="origen" id="oChesscom"><span class="logo chesscom"><img src="piezas/wP.svg" alt=""></span><span><b>chess.com</b><small>Tus últimas partidas de chess.com</small></span></button>
+      <button type="button" class="origen" id="oPgn"><span class="logo pgn">PGN</span><span><b>Pegar una partida</b><small>Copiá el PGN de cualquier lado</small></span></button>
+    </div>
+    <p class="nota">También podés ver el <a href="informe.html" style="color:var(--accent)">Informe de tu juego</a> con todas tus partidas juntas.</p>
+  </section>
+  <section class="panel" id="revision">
     <h2>Revisión de la partida</h2>
     <p id="resultado"></p>
     <div id="coach"><div class="txt">Cargando…</div></div>
@@ -430,7 +446,7 @@ async function cargar() {
     else if (h.startsWith("#g=")) P = Partidas.decodificar(h.slice(3));  // links viejos
     else if (qs.get("id")) P = Partidas.buscar(qs.get("id"));
   } catch (e) { P = null; }
-  if (!P && qs.has("pegar")) { $("coach").innerHTML = `<div class="txt"><b>Pegá una partida en PGN para revisarla.</b></div>`; return; }
+  if (!P && qs.has("pegar")) { pantallaElegir(); return; }
   if (!P) { $("coach").innerHTML = `<div class="txt"><b>No encontré esa partida.</b><br>Puede que el link esté incompleto o que la partida ya no esté en este navegador.</div>`; return; }
   girado = P.color === "b";
   $("resultado").innerHTML = textoResultado();
@@ -687,7 +703,32 @@ $("pgnRevisar").onclick = async () => {
   btn.disabled = false;
 };
 
-if (new URLSearchParams(location.search).has("pegar")) { $("bPegar").click(); }
+// pantalla de "Revisar" sin partida: tablero en la posición inicial y de dónde traer la partida
+function pantallaElegir() {
+  $("revision").hidden = true; $("elegir").hidden = false;
+  $("barraArriba").innerHTML = `<div class="av"><img src="piezas/bK.svg" alt=""></div><div class="nom">Negras</div>`;
+  $("barraAbajo").innerHTML = `<div class="av"><img src="piezas/wK.svg" alt=""></div><div class="nom">Blancas</div>`;
+  const { tablero } = parseFen(Partidas.INICIAL), t = $("tablero"); t.innerHTML = "";
+  for (let i = 0; i < 64; i++) {
+    const r = 7 - (i >> 3), f = i & 7, sq = "abcdefgh"[f] + (r + 1);
+    const d = document.createElement("div"); d.className = "c " + ((r + f) % 2 ? "l" : "d");
+    if (tablero[sq]) d.appendChild(imgPieza(tablero[sq]));
+    if (i % 8 === 0) { const c = document.createElement("span"); c.className = "coord r"; c.textContent = r + 1; d.appendChild(c); }
+    if (i >= 56) { const c = document.createElement("span"); c.className = "coord f"; c.textContent = "abcdefgh"[f]; d.appendChild(c); }
+    t.appendChild(d);
+  }
+  document.querySelectorAll(".controles button").forEach((b) => (b.disabled = true));
+}
+function abrirSitio(sitio) {
+  $("pgnAviso").textContent = ""; $("traerLista").innerHTML = ""; $("traerAviso").textContent = "";
+  $("traerSitio").value = sitio; $("dlgPgn").showModal();
+  const c = cuentaGuardada();
+  if (c && c.usuario && (c.sitio === "lichess" ? "lichess" : "chesscom") === sitio) { $("traerUsuario").value = c.usuario; buscarPartidas(); }
+  else { $("traerUsuario").value = ""; $("traerUsuario").focus(); }
+}
+$("oLichess").onclick = () => abrirSitio("lichess");
+$("oChesscom").onclick = () => abrirSitio("chesscom");
+$("oPgn").onclick = () => { abrirPegar(); setTimeout(() => { $("pgnTexto").scrollIntoView({ block: "center" }); $("pgnTexto").focus(); }, 50); };
 cargar().catch((e) => { $("estado").textContent = "El motor tuvo un error: " + e.message + ". Probá recargar la página."; });
 </script>
 </body>
