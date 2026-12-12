@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: "30 4 3 * *"   # el día 3 de cada mes: ejercicios nuevos (Lichess publica la base actualizada a principio de mes)
   push:
+    branches: [main]   # en las ramas de los PR no: los resultados tienen que quedar en main
     paths: ["scripts/hacer_ejercicios.py", ".github/workflows/ejercicios.yml"]
 
 permissions:
