@@ -286,7 +286,7 @@ $("bSolucion").onclick = async () => {
 (async () => {
   pintarModo();
   const tq = new URLSearchParams(location.search).get("tema"); if (tq && NOMBRE[tq]) { D.tema = tq; guardar(); }
-  try { indice = await (await fetch("ejercicios/indice.json?v=" + VERSION)).json(); $("infoBase").textContent = `La base tiene ${indice.base.toLocaleString("es-AR")} ejercicios; acá hay una selección de hasta 364 por tema, de todas las dificultades (actualizada el ${indice.fecha}).`; } catch (e) {}
+  try { indice = await (await fetch("ejercicios/indice.json?v=" + VERSION)).json(); $("infoBase").textContent = `La base tiene ${indice.base.toLocaleString("es-AR")} ejercicios; acá hay una selección de hasta ${Math.max(...Object.values(indice.temas).map((t) => t.aca)).toLocaleString("es-AR")} por tema, de todas las dificultades, que se renueva todos los meses con ejercicios nuevos (última: ${indice.fecha}).`; } catch (e) {}
   pintarTemas(); siguiente();
 })();
 </script>

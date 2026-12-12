@@ -4,6 +4,8 @@ name: Ejercicios
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "30 4 3 * *"   # el día 3 de cada mes: ejercicios nuevos (Lichess publica la base actualizada a principio de mes)
   push:
     paths: ["scripts/hacer_ejercicios.py", ".github/workflows/ejercicios.yml"]
 

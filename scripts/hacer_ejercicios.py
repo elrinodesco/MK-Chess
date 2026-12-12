@@ -12,7 +12,7 @@ elegidos al azar (semilla fija) entre los ejercicios bien probados: así hay eje
 import csv, json, os, random, sys, time
 
 SALIDA = sys.argv[1] if len(sys.argv) > 1 else "site/ejercicios"
-POR_FRANJA = 14
+POR_FRANJA = 80
 MIN_JUGADO, MIN_POPULAR, MAX_DESVIO = 300, 80, 90
 
 TEMAS = """opening middlegame endgame rookEndgame bishopEndgame pawnEndgame knightEndgame queenEndgame queenRookEndgame
