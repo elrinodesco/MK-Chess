@@ -794,25 +794,20 @@ let versionesElo = [];
 function mostrarVista(v) {
   document.querySelectorAll("#lado button[data-vista]").forEach((b) => b.classList.toggle("on", b.dataset.vista === v));
   document.querySelectorAll(".vista").forEach((s) => s.classList.toggle("on", s.id === "vista" + v));
-  if (v === "Elo") graficar(versionesElo);
+  if (v === "Elo") { graficar(versionesElo); graficarExt(); }
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("#lado button[data-vista]").forEach((b) => (b.onclick = () => mostrarVista(b.dataset.vista)));
 
 // ---------------- ELO
 function graficar(vers) {
-  const svg = $("grafico"); const W = svg.clientWidth || 500, H = 200, m = { l: 44, r: 10, t: 12, b: 24 };
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (vers.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="#a3a8d3" text-anchor="middle" font-size="13">El gráfico aparece cuando el motor apruebe su primera mejora.</text>`; return; }
-  const xs = vers.map((v) => new Date(v.fecha).getTime()), ys = vers.map((v) => v.elo);
-  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10; if (x1 === x0) x1 = x0 + 1;
-  const X = (x) => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r), Y = (y) => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
-  let s = "";
-  for (let k = 0; k <= 4; k++) { const y = y0 + (y1 - y0) * k / 4; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(y)}" y2="${Y(y)}" stroke="#353b74"/><text x="${m.l - 6}" y="${Y(y) + 4}" fill="#a3a8d3" font-size="11" text-anchor="end">${Math.round(y)}</text>`; }
-  s += `<polyline fill="none" stroke="#f3c34d" stroke-width="2.5" points="${vers.map((v, i) => X(xs[i]) + "," + Y(ys[i])).join(" ")}"/>`;
-  vers.forEach((v, i) => { s += `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="3.5" fill="#f3c34d"><title>v${v.version}: ${Math.round(v.elo)} (${new Date(v.fecha).toLocaleString()})</title></circle>`; });
-  svg.innerHTML = s;
+  graficoElo($("grafico"), $("graficoInfo"), vers.map((v) => ({ fecha: v.fecha, elo: v.elo, version: v.version })), { vacio: "El gráfico aparece cuando el motor apruebe su primera mejora.", prefijo: "Versión actual: " });
 }
+function graficarExt() {
+  graficoElo($("graficoExt"), $("graficoExtInfo"), medicionesExt, { conBanda: true, vacio: "El gráfico aparece con la segunda medición contra Stockfish." });
+}
+let medicionesExt = [];
+addEventListener("resize", () => { if ($("vistaElo").classList.contains("on")) { graficar(versionesElo); graficarExt(); } });
 
 const FASES = { compilar: "preparando el motor", selfplay: "jugando partidas contra sí mismo", ajustar: "aprendiendo de las partidas", match: "probando la versión nueva contra la actual", publicar: "registrando el resultado" };
 async function estadoVivo() {
@@ -850,6 +845,8 @@ async function cargarEloExterno() {
   }
   if (!d || !d.externo || !d.externo.length) return;
   const m = d.externo[d.externo.length - 1];
+  medicionesExt = d.externo;
+  if ($("vistaElo").classList.contains("on")) graficarExt();
   $("xElo").textContent = `${m.elo} ± ${m.error}`;
   eloMotor = m.elo; if (fen) barras(); pintarElo();
   $("xPart").textContent = m.partidas.toLocaleString("es-AR");
