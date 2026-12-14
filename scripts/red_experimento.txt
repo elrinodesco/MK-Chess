@@ -1,9 +1,6 @@
-# Opciones del entrenamiento de prueba de la red (.github/workflows/red.yml)
-# script: entrenar_red.py (red de 768 entradas, la actual) o entrenar_red_cubos.py (red con cubos de rey)
-# release: datos-red (partidas a 5.000 nodos) y/o datos-profundos (vueltas a evaluar a 60.000 nodos)
-# ultimas: cuántos archivos (rondas) más nuevos se usan
+# Red con cubos de rey de 256 neuronas (tan rápida como la actual), desde cero, con todos los datos profundos
 script=entrenar_red_cubos.py
 release=datos-profundos
-ultimas=8
-minutos=150
-opciones=--desde red.nnue --lr 0.0003
+ultimas=100
+minutos=285
+opciones=--neuronas 256 --max 25000000 --lr 0.001
