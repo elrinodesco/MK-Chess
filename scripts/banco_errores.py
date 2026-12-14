@@ -9,7 +9,7 @@ cuentan una sola vez. Imprime una línea "BANCO resueltas/total" y el detalle de
 import sys, os
 import chess, chess.engine
 
-motor, ms, hilos = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+motor, ms, hilos = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 pos, vistas = [], set()
 for ruta in sys.argv[4:]:
     if not os.path.exists(ruta): continue
