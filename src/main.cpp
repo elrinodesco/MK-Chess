@@ -213,6 +213,8 @@ int main(int argc, char** argv) {
         if (cmd == "uci") {
             printf("id name MK Chess 0.1\nid author Mati\n");
             printf("option name Hash type spin default 64 min 1 max 4096\n");
+            printf("option name Threads type spin default 1 min 1 max 256\n");
+            printf("option name Move Overhead type spin default 30 min 0 max 5000\n");
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
             printf("option name Semilla type string default 0\n");
@@ -235,6 +237,12 @@ int main(int argc, char** argv) {
                 Search::stop = true;
                 join_search();
                 Search::set_hash(std::max(1, std::stoi(value)));
+            } else if (name == "Threads") {
+                Search::stop = true;
+                join_search();
+                Search::set_threads(std::atoi(value.c_str()));
+            } else if (name == "Move Overhead") {
+                Search::set_margen(std::atoi(value.c_str()));
             } else if (name == "RedFile") {
                 if (value != "<empty>" && !value.empty())
                     printf("info string RedFile %s %s\n", value.c_str(), NNUE::load(value) ? "cargada" : "NO encontrada");

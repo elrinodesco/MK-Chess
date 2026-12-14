@@ -6,6 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
+#ifndef __wasm__
+#include <thread>   // en el navegador (WebAssembly) se busca con un solo hilo
+#endif
 #include <vector>
 #include "eval.h"
 #include "ajustes.h"
@@ -41,6 +45,9 @@ AJUSTE(hist_mult, 16, 6, 32, 1.5);
 AJUSTE(hist_max, 8074, 3000, 16000, 600);
 AJUSTE(qs_delta, 225, 80, 400, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
+// manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
+AJUSTE(tiempo_cambio, 120, 40, 250, 15);
+AJUSTE(tiempo_caida, 150, 60, 400, 20);
 
 static void init_lmr();
 
@@ -103,41 +110,68 @@ static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, 
 
 // ---------------------------------------------------------------- estado de busqueda
 static int LMR[64][64];
-static uint64_t nodes;
 static uint64_t node_limit;
-static int seldepth;
-static Move killers[MAX_PLY + 2][2];
-static int history_tbl[2][64][64];
 // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
-static int16_t cont_hist[2][12 * 64][12 * 64];
-static Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
-static int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
 static int pieza_destino(const Position& pos, Move m) { return pos.board[move_from(m)] * 64 + move_to(m); }
-static Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
+// Estado propio de cada hilo de búsqueda (varios hilos buscan a la vez la misma posición y comparten
+// solo la tabla de transposición: "Lazy SMP").
+constexpr int CORR_N = 16384, CORR_GRANO = 256, CORR_MAX = 64 * CORR_GRANO;
+struct Hilo {
+    uint64_t nodes = 0;
+    int seldepth = 0;
+    Move killers[MAX_PLY + 2][2];
+    int history_tbl[2][64][64];
+    // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
+    int16_t cont_hist[2][12 * 64][12 * 64];
+    Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
+    int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
+    Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
+    int pv_len[MAX_PLY + 1];
+    int static_eval[MAX_PLY + 2];
+    // extensiones singulares: jugada que no se mira en este ply
+    Move excluded[MAX_PLY + 2];
+    int depth_root = 1;
+    // nodos gastados en cada jugada de la raíz (desde*64+hasta), para saber si la mejor jugada es obvia
+    uint64_t nodos_raiz[4096];
+    // historial de corrección por estructura de peones
+    int corr_hist[2][CORR_N];
+    void limpiar() {
+        std::memset(history_tbl, 0, sizeof(history_tbl));
+        std::memset(cont_hist, 0, sizeof(cont_hist));
+        std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
+        std::memset(killers, 0, sizeof(killers));
+        std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
+        std::memset(corr_hist, 0, sizeof(corr_hist));
+        std::memset(pv_len, 0, sizeof(pv_len));
+    }
+};
+static std::vector<std::unique_ptr<Hilo>> hilos;
+static int num_hilos = 1;
+static int margen_ms = 30;
+void set_margen(int ms) { margen_ms = std::clamp(ms, 0, 5000); }
+static thread_local Hilo* th = nullptr;
+static Hilo& hilo(int i) {
+    while ((int)hilos.size() <= i) { hilos.emplace_back(new Hilo()); hilos.back()->limpiar(); }
+    return *hilos[i];
+}
 static const std::vector<Move>* root_excluir = nullptr;
 static bool excluida(Move m) {
     for (Move x : *root_excluir) if (x == m) return true;
     return false;
 }
-static int pv_len[MAX_PLY + 1];
-static int static_eval[MAX_PLY + 2];
 // extensiones singulares: jugada que no se mira en este ply (para ver si la de la tabla es la única buena)
-static Move excluded[MAX_PLY + 2];
-static int depth_root = 1;
 // historial de corrección: cuánto se equivocó la evaluación estática en posiciones con la misma estructura
 // de peones; se usa para corregir la evaluación de las próximas (como Stockfish)
-constexpr int CORR_N = 16384, CORR_GRANO = 256, CORR_MAX = 64 * CORR_GRANO;
-static int corr_hist[2][CORR_N];
 static inline int corr_idx(const Position& pos) {
     U64 k = pos.pieces[make_piece(WHITE, PAWN)] * 0x9E3779B97F4A7C15ULL ^ pos.pieces[make_piece(BLACK, PAWN)] * 0xC2B2AE3D27D4EB4FULL;
     return int((k >> 40) & (CORR_N - 1));
 }
 static inline int corregir(const Position& pos, int ev) {
-    int c = ev + corr_hist[pos.side][corr_idx(pos)] / CORR_GRANO;
+    int c = ev + th->corr_hist[pos.side][corr_idx(pos)] / CORR_GRANO;
     return std::clamp(c, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff) {
-    int& h = corr_hist[pos.side][corr_idx(pos)];
+    int& h = th->corr_hist[pos.side][corr_idx(pos)];
     int w = std::min(depth + 1, corr_peso);
     h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
@@ -165,19 +199,17 @@ void init() {
 
 void clear() {
     std::fill(tt.begin(), tt.end(), TTEntry{});
-    std::memset(history_tbl, 0, sizeof(history_tbl));
-    std::memset(cont_hist, 0, sizeof(cont_hist));
-    std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
-    std::memset(killers, 0, sizeof(killers));
-    std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
-    std::memset(corr_hist, 0, sizeof(corr_hist));
+    hilo(0);
+    for (auto& h : hilos) h->limpiar();
 }
 
+void set_threads(int n) { num_hilos = std::max(1, std::min(n, 256)); }
+
 static void check_time() {
-    if ((nodes & 2047) == 0) {
+    if ((th->nodes & 2047) == 0) {
         if (hard_ms > 0 && elapsed() >= hard_ms) stop = true;
     }
-    if (node_limit && nodes >= node_limit) stop = true;
+    if (node_limit && th->nodes >= node_limit) stop = true;
 }
 
 // ---------------------------------------------------------------- intercambio estatico (SEE)
@@ -217,14 +249,14 @@ static int see(const Position& pos, Move m) {
 
 // ---------------------------------------------------------------- orden de jugadas
 static int quiet_stat(const Position& pos, Move m, int ply) {
-    int pt = pieza_destino(pos, m), s = history_tbl[pos.side][move_from(m)][move_to(m)];
-    if (ply >= 1 && ply_pt[ply - 1] >= 0) s += cont_hist[0][ply_pt[ply - 1]][pt];
-    if (ply >= 2 && ply_pt[ply - 2] >= 0) s += cont_hist[1][ply_pt[ply - 2]][pt];
+    int pt = pieza_destino(pos, m), s = th->history_tbl[pos.side][move_from(m)][move_to(m)];
+    if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt];
+    if (ply >= 2 && th->ply_pt[ply - 2] >= 0) s += th->cont_hist[1][th->ply_pt[ply - 2]][pt];
     return s;
 }
 
 static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply) {
-    Move counter = ply >= 1 && ply_pt[ply - 1] >= 0 ? countermove[ply_pt[ply - 1]] : NO_MOVE;
+    Move counter = ply >= 1 && th->ply_pt[ply - 1] >= 0 ? th->countermove[th->ply_pt[ply - 1]] : NO_MOVE;
     for (int i = 0; i < list.size; i++) {
         Move m = list.moves[i];
         int s;
@@ -236,8 +268,8 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
             s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
-        else if (m == killers[ply][0]) s = 90000000;
-        else if (m == killers[ply][1]) s = 89000000;
+        else if (m == th->killers[ply][0]) s = 90000000;
+        else if (m == th->killers[ply][1]) s = 89000000;
         else if (m == counter) s = 88000000;
         else s = quiet_stat(pos, m, ply);
         list.scores[i] = s;
@@ -254,23 +286,23 @@ static Move pick(MoveList& list, int i) {
 }
 
 static void update_history(int side, Move m, int bonus) {
-    int& h = history_tbl[side][move_from(m)][move_to(m)];
+    int& h = th->history_tbl[side][move_from(m)][move_to(m)];
     h += bonus - h * std::abs(bonus) / 16384;
 }
 static void update_cont(int ply, int pt, int bonus) {
     for (int k = 0; k < 2; k++) {
-        if (ply - 1 - k < 0 || ply_pt[ply - 1 - k] < 0) continue;
-        int16_t& h = cont_hist[k][ply_pt[ply - 1 - k]][pt];
+        if (ply - 1 - k < 0 || th->ply_pt[ply - 1 - k] < 0) continue;
+        int16_t& h = th->cont_hist[k][th->ply_pt[ply - 1 - k]][pt];
         h = int16_t(h + bonus - h * std::abs(bonus) / 16384);
     }
 }
 
 // ---------------------------------------------------------------- quiescence
 static int qsearch(Position& pos, int alpha, int beta, int ply) {
-    nodes++;
+    th->nodes++;
     check_time();
     if (stop) return 0;
-    if (ply > seldepth) seldepth = ply;
+    if (ply > th->seldepth) th->seldepth = ply;
     if (pos.insufficient_material()) return 0;
     if (ply >= MAX_PLY) return Eval::evaluate(pos);
 
@@ -332,7 +364,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
 static int search(Position& pos, int alpha, int beta, int depth, int ply, bool allow_null) {
     bool pv_node = beta - alpha > 1;
     bool root = ply == 0;
-    pv_len[ply] = ply;
+    th->pv_len[ply] = ply;
 
     if (!root) {
         if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(ply)) return 0;
@@ -347,12 +379,12 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (in_check) depth++;
     if (depth <= 0) return qsearch(pos, alpha, beta, ply);
 
-    nodes++;
+    th->nodes++;
     check_time();
     if (stop) return 0;
-    if (ply > seldepth) seldepth = ply;
+    if (ply > th->seldepth) th->seldepth = ply;
 
-    Move excl = excluded[ply];
+    Move excl = th->excluded[ply];
     bool hit;
     TTEntry* e = tt_probe(pos.key, hit);
     if (excl != NO_MOVE) hit = false;   // búsqueda de comprobación singular: no usar la tabla
@@ -367,28 +399,28 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     }
 
     int eval, raw_eval = 0;
-    if (in_check) eval = static_eval[ply] = -INF;
-    else if (excl != NO_MOVE) eval = static_eval[ply];   // misma posición que antes: ya está calculada
+    if (in_check) eval = th->static_eval[ply] = -INF;
+    else if (excl != NO_MOVE) eval = th->static_eval[ply];   // misma posición que antes: ya está calculada
     else {
         raw_eval = hit ? e->eval : Eval::evaluate(pos);
-        eval = static_eval[ply] = corregir(pos, raw_eval);
+        eval = th->static_eval[ply] = corregir(pos, raw_eval);
         if (hit) {
             int s = from_tt(e->score, ply);
             if ((e->flag == TT_LOWER && s > eval) || (e->flag == TT_UPPER && s < eval) || e->flag == TT_EXACT)
                 eval = s;
         }
     }
-    bool improving = !in_check && ply >= 2 && static_eval[ply] > static_eval[ply - 2];
-    killers[ply + 1][0] = killers[ply + 1][1] = NO_MOVE;
+    bool improving = !in_check && ply >= 2 && th->static_eval[ply] > th->static_eval[ply - 2];
+    th->killers[ply + 1][0] = th->killers[ply + 1][1] = NO_MOVE;
 
     if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
         if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
         // jugada nula
-        if (allow_null && depth >= 3 && eval >= beta && static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
+        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
-            ply_pt[ply] = -1;
+            th->ply_pt[ply] = -1;
             pos.do_null();
             int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false);
             pos.undo_null();
@@ -437,11 +469,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         // a media profundidad sin ella), se la mira una jugada más a fondo
         int ext = 0;
         if (!root && m == tt_move && excl == NO_MOVE && depth >= sing_prof && tt_depth >= depth - 3 &&
-            (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * depth_root) {
+            (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * th->depth_root) {
             int sbeta = tt_score - sing_mult * depth;
-            excluded[ply] = m;
+            th->excluded[ply] = m;
             int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false);
-            excluded[ply] = NO_MOVE;
+            th->excluded[ply] = NO_MOVE;
             if (stop) return 0;
             if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? 2 : 1;
             else if (sbeta >= beta) return sbeta;   // varias jugadas superan beta: corte seguro
@@ -450,7 +482,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
         int pt = pieza_destino(pos, m);
         int stat = quiet ? quiet_stat(pos, m, ply) : 0;
-        ply_pt[ply] = pt;
+        th->ply_pt[ply] = pt;
+        uint64_t nodos_antes = th->nodes;
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
@@ -465,7 +498,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)];
                 if (!pv_node) r++;
                 if (!improving) r++;
-                if (m == killers[ply][0] || m == killers[ply][1]) r--;
+                if (m == th->killers[ply][0] || m == th->killers[ply][1]) r--;
                 if (gives_check) r--;
                 r -= stat / lmr_hist_div;
                 r = std::clamp(r, 0, new_depth - 1);
@@ -475,6 +508,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
         }
         pos.undo_move();
+        if (root) th->nodos_raiz[move_from(m) * 64 + move_to(m)] += th->nodes - nodos_antes;
         if (stop) return 0;
 
         if (score > best) {
@@ -483,15 +517,15 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 alpha = score;
                 best_move = m;
                 flag = TT_EXACT;
-                pv_table[ply][ply] = m;
-                for (int j = ply + 1; j < pv_len[ply + 1]; j++) pv_table[ply][j] = pv_table[ply + 1][j];
-                pv_len[ply] = std::max(pv_len[ply + 1], ply + 1);
+                th->pv_table[ply][ply] = m;
+                for (int j = ply + 1; j < th->pv_len[ply + 1]; j++) th->pv_table[ply][j] = th->pv_table[ply + 1][j];
+                th->pv_len[ply] = std::max(th->pv_len[ply + 1], ply + 1);
                 if (score >= beta) {
                     flag = TT_LOWER;
                     if (quiet) {
-                        if (killers[ply][0] != m) {
-                            killers[ply][1] = killers[ply][0];
-                            killers[ply][0] = m;
+                        if (th->killers[ply][0] != m) {
+                            th->killers[ply][1] = th->killers[ply][0];
+                            th->killers[ply][0] = m;
                         }
                         int bonus = std::min(depth * depth * hist_mult, hist_max);
                         update_history(pos.side, m, bonus);
@@ -500,7 +534,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             update_history(pos.side, quiets[q], -bonus);
                             update_cont(ply, quiets_pt[q], -bonus);
                         }
-                        if (ply >= 1 && ply_pt[ply - 1] >= 0) countermove[ply_pt[ply - 1]] = m;
+                        if (ply >= 1 && th->ply_pt[ply - 1] >= 0) th->countermove[th->ply_pt[ply - 1]] = m;
                     }
                     break;
                 }
@@ -514,9 +548,9 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (root && root_excluir) return best;  // con jugadas excluidas el resultado no vale para la tabla
     // aprender cuánto se equivocó la evaluación estática (solo si el resultado es confiable en esa dirección)
     if (!in_check && (best_move == NO_MOVE || (!is_capture(best_move) && !is_promo(best_move))) &&
-        !(flag == TT_LOWER && best <= static_eval[ply]) && !(flag == TT_UPPER && best >= static_eval[ply]) &&
+        !(flag == TT_LOWER && best <= th->static_eval[ply]) && !(flag == TT_UPPER && best >= th->static_eval[ply]) &&
         std::abs(best) < MATE_BOUND)
-        actualizar_corr(pos, depth, best - static_eval[ply]);
+        actualizar_corr(pos, depth, best - th->static_eval[ply]);
     tt_store(pos.key, best_move, best, in_check ? 0 : raw_eval, depth, flag, ply);
     return best;
 }
@@ -524,60 +558,37 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 // ---------------------------------------------------------------- raiz
 static void print_info(int depth, int score) {
     int64_t t = elapsed();
-    printf("info depth %d seldepth %d score ", depth, seldepth);
+    printf("info depth %d seldepth %d score ", depth, th->seldepth);
     if (score >= MATE_BOUND) printf("mate %d", (MATE - score + 1) / 2);
     else if (score <= -MATE_BOUND) printf("mate %d", -(MATE + score) / 2);
     else printf("cp %d", score);
-    printf(" nodes %llu nps %llu time %lld pv", (unsigned long long)nodes,
-           (unsigned long long)(t > 0 ? nodes * 1000 / t : nodes), (long long)t);
-    for (int i = 0; i < pv_len[0]; i++) printf(" %s", move_to_uci(pv_table[0][i]).c_str());
+    uint64_t n = 0;
+    for (int k = 0; k < num_hilos && k < (int)hilos.size(); k++) n += hilos[k]->nodes;
+    printf(" nodes %llu nps %llu time %lld pv", (unsigned long long)n,
+           (unsigned long long)(t > 0 ? n * 1000 / t : n), (long long)t);
+    for (int i = 0; i < th->pv_len[0]; i++) printf(" %s", move_to_uci(th->pv_table[0][i]).c_str());
     printf("\n");
     fflush(stdout);
 }
 
-SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
-    start_time = Clock::now();
-    pos.nn_sync();
-    stop = false;
-    nodes = 0;
-    node_limit = lim.nodes;
-    soft_ms = hard_ms = 0;
-    int64_t mytime = pos.side == WHITE ? lim.wtime : lim.btime;
-    int64_t myinc = pos.side == WHITE ? lim.winc : lim.binc;
-    if (lim.movetime > 0) {
-        soft_ms = hard_ms = std::max<int64_t>(1, lim.movetime - 20);
-    } else if (mytime > 0 && !lim.infinite) {
-        int mtg = lim.movestogo > 0 ? std::min(lim.movestogo, 40) : 25;
-        int64_t base = mytime / mtg + myinc * 3 / 4;
-        int64_t cap = std::max<int64_t>(1, mytime - 50);
-        soft_ms = std::min(base, cap);
-        hard_ms = std::min(std::max<int64_t>(soft_ms, base * 4), std::max<int64_t>(1, mytime / 3));
-        hard_ms = std::max(hard_ms, soft_ms);
-    }
-    for (auto& row : history_tbl)
-        for (auto& r2 : row)
-            for (auto& h : r2) h /= 4;
-
-    SearchResult res;
-    MoveList legal;
-    pos.legal_moves(legal);
-    if (legal.size == 0) return res;
-    root_excluir = lim.excluir.empty() ? nullptr : &lim.excluir;
-    res.best = NO_MOVE;
-    for (int i = 0; i < legal.size && res.best == NO_MOVE; i++)
-        if (!root_excluir || !excluida(legal.moves[i])) res.best = legal.moves[i];
-    if (res.best == NO_MOVE) { root_excluir = nullptr; return res; }
-
+// Profundización iterativa de un hilo. El hilo 0 decide la jugada y el tiempo; los demás (ayudantes)
+// buscan lo mismo con otro orden de profundidades y llenan la tabla compartida con lo que encuentran.
+static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id, const MoveList& legal, SearchResult& res) {
     int score = 0;
-    for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
-        seldepth = 0;
+    std::memset(th->nodos_raiz, 0, sizeof(th->nodos_raiz));
+    // manejo inteligente del tiempo (solo el hilo principal): cuánto cambió la mejor jugada en las últimas
+    // vueltas, cuánto bajó la evaluación y qué parte de la búsqueda se llevó la mejor jugada
+    Move mejor_antes = NO_MOVE;
+    double cambios = 0, media = 0;
+    for (int depth = 1 + (id & 1); depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+        th->seldepth = 0;
         int alpha = -INF, beta = INF, delta = asp_delta;
         if (depth >= 5) {
             alpha = std::max(score - delta, -INF);
             beta = std::min(score + delta, INF);
         }
         int s;
-        depth_root = depth;
+        th->depth_root = depth;
         while (true) {
             s = search(pos, alpha, beta, depth, 0, false);
             if (stop) break;
@@ -589,21 +600,101 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
             } else break;
             delta += delta;
         }
-        if (pv_len[0] > 0 && pv_table[0][0] != NO_MOVE) {
-            res.best = pv_table[0][0];
-            res.ponder = pv_len[0] > 1 ? pv_table[0][1] : NO_MOVE;
+        if (th->pv_len[0] > 0 && th->pv_table[0][0] != NO_MOVE) {
+            res.best = th->pv_table[0][0];
+            res.ponder = th->pv_len[0] > 1 ? th->pv_table[0][1] : NO_MOVE;
         }
         if (stop) break;
         score = s;
         res.score = s;
         res.depth = depth;
-        res.pv.assign(pv_table[0], pv_table[0] + pv_len[0]);
-        if (verbose) print_info(depth, s);
-        if (soft_ms > 0 && elapsed() >= soft_ms * 6 / 10) break;
+        res.pv.assign(th->pv_table[0], th->pv_table[0] + th->pv_len[0]);
+        if (verbose && id == 0) print_info(depth, s);
+        if (id == 0 && soft_ms > 0) {
+            if (depth > 1 && res.best != mejor_antes) cambios += 1;
+            mejor_antes = res.best;
+            double factor = 1.0;
+            if (depth >= 6 && !lim.movetime) {
+                // la mejor jugada viene cambiando: la posición es delicada, pensar más
+                double inestable = 1.0 + tiempo_cambio / 100.0 * cambios;
+                // la evaluación cae respecto de las vueltas anteriores: buscar la defensa con más tiempo
+                double caida = std::clamp(1.0 + (media - s) / double(tiempo_caida), 0.75, 1.6);
+                // la mejor jugada se llevó casi toda la búsqueda: es obvia, jugar antes
+                uint64_t total = th->nodes ? th->nodes : 1;
+                double frac = double(th->nodos_raiz[move_from(res.best) * 64 + move_to(res.best)]) / double(total);
+                double facil = std::clamp(1.65 - 1.15 * frac, 0.6, 1.3);
+                factor = std::clamp(inestable * caida * facil, 0.4, 2.5);
+            }
+            cambios *= 0.5;
+            media = depth == 1 ? s : (media + s) / 2;
+            // no empezar una vuelta nueva si ya pasó el 60% del tiempo pensado para esta jugada; y nunca
+            // empezarla pasada la mitad del límite duro (una vuelta nueva suele costar más que todas las anteriores)
+            int64_t t = elapsed();
+            if (t >= soft_ms * factor * 0.6 || (!lim.movetime && t >= hard_ms / 2)) break;
+        }
         if (legal.size == 1 && soft_ms > 0 && depth >= 4) break;
         if (std::abs(s) >= MATE_BOUND && !lim.infinite && depth > 2 * (MATE - std::abs(s)) + 4) break;
     }
-    res.nodes = nodes;
+}
+
+SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
+    start_time = Clock::now();
+    th = &hilo(0);
+    pos.nn_sync();
+    stop = false;
+    node_limit = lim.nodes;
+    soft_ms = hard_ms = 0;
+    int64_t mytime = pos.side == WHITE ? lim.wtime : lim.btime;
+    // margen por la demora en enviar la jugada (opción UCI "Move Overhead")
+    if (mytime > 0) mytime = std::max<int64_t>(1, mytime - margen_ms);
+    int64_t myinc = pos.side == WHITE ? lim.winc : lim.binc;
+    if (lim.movetime > 0) {
+        soft_ms = hard_ms = std::max<int64_t>(1, lim.movetime - 20);
+    } else if (mytime > 0 && !lim.infinite) {
+        int mtg = lim.movestogo > 0 ? std::min(lim.movestogo, 40) : 25;
+        int64_t base = mytime / mtg + myinc * 3 / 4;
+        int64_t cap = std::max<int64_t>(1, mytime - 50);
+        soft_ms = std::min(base, cap);
+        hard_ms = std::min(std::max<int64_t>(soft_ms, base * 4), std::max<int64_t>(1, mytime / 3));
+        hard_ms = std::max(hard_ms, soft_ms);
+    }
+    for (int k = 0; k < num_hilos; k++) {
+        Hilo& hh = hilo(k);
+        hh.nodes = 0;
+        for (auto& row : hh.history_tbl)
+            for (auto& r2 : row)
+                for (auto& h : r2) h /= 4;
+    }
+
+    SearchResult res;
+    MoveList legal;
+    pos.legal_moves(legal);
+    if (legal.size == 0) return res;
+    root_excluir = lim.excluir.empty() ? nullptr : &lim.excluir;
+    res.best = NO_MOVE;
+    for (int i = 0; i < legal.size && res.best == NO_MOVE; i++)
+        if (!root_excluir || !excluida(legal.moves[i])) res.best = legal.moves[i];
+    if (res.best == NO_MOVE) { root_excluir = nullptr; return res; }
+
+#ifndef __wasm__
+    std::vector<std::thread> ayudantes;
+    std::vector<SearchResult> res_ayud(num_hilos);
+    std::vector<Position> copias(num_hilos, pos);   // cada ayudante busca sobre su propia copia
+    for (int k = 1; k < num_hilos; k++) {
+        Hilo* hh = &hilo(k);
+        ayudantes.emplace_back([&, hh, k]() {
+            th = hh;
+            iterar(copias[k], lim, false, k, legal, res_ayud[k]);
+        });
+    }
+#endif
+    iterar(pos, lim, verbose, 0, legal, res);
+    stop = true;   // el hilo principal terminó: los ayudantes también paran
+#ifndef __wasm__
+    for (auto& t : ayudantes) t.join();
+#endif
+    res.nodes = 0;
+    for (int k = 0; k < num_hilos; k++) res.nodes += hilo(k).nodes;
     root_excluir = nullptr;
     return res;
 }
