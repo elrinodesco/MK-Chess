@@ -50,7 +50,7 @@ AJUSTE(tiempo_cambio, 120, 40, 250, 15);
 AJUSTE(tiempo_caida, 150, 60, 400, 20);
 // ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
 AJUSTE(probcut_margen, 200, 80, 400, 15);
-AJUSTE(probcut_prof, 5, 3, 8, 0.5);
+AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
 // extensión por jaque desde esta profundidad
