@@ -66,6 +66,7 @@ bool cambiar_ajuste(const std::string& nombre, int valor) {
 namespace Search {
 
 std::atomic<bool> stop{false};
+std::atomic<bool> pensando_rival{false};
 
 // ---------------------------------------------------------------- tabla de transposicion
 enum { TT_NONE = 0, TT_EXACT, TT_LOWER, TT_UPPER };
@@ -207,7 +208,8 @@ void set_threads(int n) { num_hilos = std::max(1, std::min(n, 256)); }
 
 static void check_time() {
     if ((th->nodes & 2047) == 0) {
-        if (hard_ms > 0 && elapsed() >= hard_ms) stop = true;
+        // mientras piensa en el tiempo del rival el reloj propio no corre: no se corta por tiempo
+        if (hard_ms > 0 && !pensando_rival && elapsed() >= hard_ms) stop = true;
     }
     if (node_limit && th->nodes >= node_limit) stop = true;
 }
@@ -610,7 +612,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
         res.depth = depth;
         res.pv.assign(th->pv_table[0], th->pv_table[0] + th->pv_len[0]);
         if (verbose && id == 0) print_info(depth, s);
-        if (id == 0 && soft_ms > 0) {
+        if (id == 0 && soft_ms > 0 && !pensando_rival) {
             if (depth > 1 && res.best != mejor_antes) cambios += 1;
             mejor_antes = res.best;
             double factor = 1.0;
@@ -689,6 +691,10 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     }
 #endif
     iterar(pos, lim, verbose, 0, legal, res);
+    // UCI: pensando en el tiempo del rival no se puede contestar antes del "ponderhit" o "stop"
+#ifndef __wasm__
+    while (pensando_rival && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
     stop = true;   // el hilo principal terminó: los ayudantes también paran
 #ifndef __wasm__
     for (auto& t : ayudantes) t.join();

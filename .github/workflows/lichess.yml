@@ -54,7 +54,7 @@ jobs:
           c["engine"]["dir"] = os.path.abspath(".")
           c["engine"]["name"] = "mkchess"
           c["engine"]["working_dir"] = os.path.abspath(".")   # ahí están red.nnue y weights.txt
-          c["engine"]["ponder"] = False   # el motor no piensa en el tiempo del rival (todavía)
+          c["engine"]["ponder"] = True   # piensa en el tiempo del rival (go ponder / ponderhit)
           # todos los núcleos de la máquina (Lazy SMP) y 1 GB de tabla (la máquina tiene 16 GB)
           c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
           # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)

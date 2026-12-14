@@ -13,6 +13,7 @@ struct SearchLimits {
     int movestogo = 0;
     uint64_t nodes = 0;
     bool infinite = false;
+    bool ponder = false;   // "go ponder": piensa en el tiempo del rival hasta "ponderhit" o "stop"
     // jugadas que no se miran en la raíz (para mostrar varias líneas en el análisis)
     std::vector<Move> excluir;
 };
@@ -28,6 +29,7 @@ struct SearchResult {
 
 namespace Search {
 extern std::atomic<bool> stop;
+extern std::atomic<bool> pensando_rival;   // true mientras se busca con "go ponder" (hasta el ponderhit)
 void init();
 void init_lmr_publico();   // recalcula la tabla de reducciones (después de cambiar un ajuste)
 void set_hash(int mb);

@@ -135,7 +135,9 @@ static void go_cmd(Position& pos, std::istringstream& is) {
         else if (tok == "depth") is >> lim.depth;
         else if (tok == "nodes") is >> lim.nodes;
         else if (tok == "infinite") lim.infinite = true;
+        else if (tok == "ponder") lim.ponder = true;
     }
+    Search::pensando_rival = lim.ponder;
     join_search();
     Position copy = pos;
     if (nivel_uci < Nivel::MAXIMO) {
@@ -215,6 +217,7 @@ int main(int argc, char** argv) {
             printf("option name Hash type spin default 64 min 1 max 4096\n");
             printf("option name Threads type spin default 1 min 1 max 256\n");
             printf("option name Move Overhead type spin default 30 min 0 max 5000\n");
+            printf("option name Ponder type check default false\n");
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
             printf("option name Semilla type string default 0\n");
@@ -263,7 +266,11 @@ int main(int argc, char** argv) {
             position_cmd(pos, is);
         } else if (cmd == "go") {
             go_cmd(pos, is);
+        } else if (cmd == "ponderhit") {
+            // el rival jugó lo que esperábamos: lo pensado sirve y desde ahora corre nuestro reloj
+            Search::pensando_rival = false;
         } else if (cmd == "stop") {
+            Search::pensando_rival = false;
             Search::stop = true;
             join_search();
         } else if (cmd == "quit") {
