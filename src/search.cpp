@@ -24,15 +24,15 @@ namespace Search {
 // números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
 AJUSTE(rfp_margen, 79, 30, 160, 6);
 AJUSTE(rfp_mejora, 22, 0, 60, 4);
-AJUSTE(rfp_prof, 7, 4, 12, 0.5);
+AJUSTE(rfp_prof, 4, 1, 12, 0.5);
 AJUSTE(nula_base, 3, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
 AJUSTE(nula_div_eval, 200, 80, 400, 15);
-AJUSTE(razor_margen, 313, 100, 600, 25);
+AJUSTE(razor_margen, 600, 100, 900, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
 AJUSTE(fut_base, 100, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
-AJUSTE(fut_prof, 6, 3, 10, 0.5);
+AJUSTE(fut_prof, 3, 1, 10, 0.5);
 AJUSTE(see_capt, 96, 40, 200, 8);
 AJUSTE(lmr_base_x100, 74, 20, 150, 6);
 AJUSTE(lmr_div_x100, 228, 150, 350, 10);
