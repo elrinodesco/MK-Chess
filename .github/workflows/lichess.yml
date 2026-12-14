@@ -156,6 +156,9 @@ jobs:
               -F body=@informe.md -f "labels[]=lichess" >/dev/null || gh api repos/${{ github.repository }}/issues \
               -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" -F body=@informe.md >/dev/null || true
           fi
+          # medición: ¿conviene predecir la jugada del rival con sus partidas anteriores? (no cambia el juego)
+          timeout 1800 python3 scripts/medir_rival.py lichess.pgn "$U" ./mkchess "$TOKEN" 100000 15 > rival_${{ github.run_id }}.md || true
+          cat rival_${{ github.run_id }}.md; cat rival_${{ github.run_id }}.md >> "$GITHUB_STEP_SUMMARY" || true
           # todas las posiciones de todas las partidas (ganadas, perdidas y tablas, jugadas del bot y del
           # rival), más las posiciones críticas (justo antes de un error grave de cualquiera de los dos)
           # repetidas 5 veces para que pesen más
@@ -166,6 +169,7 @@ jobs:
           gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
             --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
           gh release upload partidas-lichess lichess_${{ github.run_id }}.bin.gz --clobber
+          [ -s rival_${{ github.run_id }}.md ] && gh release upload partidas-lichess rival_${{ github.run_id }}.md --clobber || true
       - name: Seguir jugando
         if: always() && steps.tok.outputs.hay == 'si'
         env:
