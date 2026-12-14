@@ -84,6 +84,8 @@ jobs:
 
   resultado:
     needs: [jugar, banco]
+    # el resultado de las partidas se muestra aunque el banco haya fallado
+    if: always() && needs.jugar.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -91,9 +93,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: motores, path: motores }
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with: { name: banco, path: banco }
       - run: python3 motores/sprt.py sumar res
       - name: Banco de errores graves
+        if: needs.banco.result == 'success'
         run: |
           b=$(head -1 banco/banco_base.txt | cut -d' ' -f2 | cut -d/ -f1)
           p=$(head -1 banco/banco_prueba.txt | cut -d' ' -f2 | cut -d/ -f1)
