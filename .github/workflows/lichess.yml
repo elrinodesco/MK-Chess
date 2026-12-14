@@ -60,6 +60,10 @@ jobs:
           c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
           # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)
           c["engine"]["draw_or_resign"]["resign_enabled"] = False
+          # nunca ofrece ni acepta tablas (sí puede haber tablas por reglas: repetición, ahogado, 50 jugadas)
+          c["engine"]["draw_or_resign"]["offer_draw_enabled"] = False
+          c["engine"]["draw_or_resign"]["offer_draw_for_egtb_zero"] = False
+          c["engine"]["draw_or_resign"]["resign_for_egtb_minus_two"] = False
           c["challenge"]["concurrency"] = 1
           c["challenge"]["accept_bot"] = True
           c["challenge"]["time_controls"] = ["bullet", "blitz", "rapid"]
