@@ -248,14 +248,22 @@ static void check_time() {
 }
 
 // ---------------------------------------------------------------- intercambio estatico (SEE)
-static const int SEE_VAL[6] = {100, 320, 330, 500, 950, 20000};
+// valores de las piezas para ordenar y filtrar capturas: arrancan en los clásicos, pero los ajusta el SPSA
+// según lo que gana el motor (no son conocimiento humano fijo)
+AJUSTE(see_peon, 100, 60, 160, 8);
+AJUSTE(see_caballo, 320, 220, 450, 15);
+AJUSTE(see_alfil, 330, 220, 450, 15);
+AJUSTE(see_torre, 500, 380, 700, 20);
+AJUSTE(see_dama, 950, 750, 1300, 30);
+static int* const SEE_PTR[6] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama, nullptr};
+static inline int SEE_V(int pt) { return pt == KING ? 20000 : *SEE_PTR[pt]; }
 
 static int see(const Position& pos, Move m) {
     int from = move_from(m), to = move_to(m), flag = move_flag(m);
     if (flag == KING_CASTLE || flag == QUEEN_CASTLE) return 0;
     int gain[32], d = 0;
     U64 occ = pos.all();
-    gain[0] = flag == EP_CAPTURE ? SEE_VAL[PAWN] : (pos.board[to] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[to])]);
+    gain[0] = flag == EP_CAPTURE ? SEE_V(PAWN) : (pos.board[to] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[to])));
     if (flag == EP_CAPTURE) occ ^= bit(to ^ 8);
     int apt = ptype(pos.board[from]);
     U64 from_set = bit(from);
@@ -265,7 +273,7 @@ static int see(const Position& pos, Move m) {
     U64 attackers = pos.attackers_to(to, occ);
     do {
         d++;
-        gain[d] = SEE_VAL[apt] - gain[d - 1];
+        gain[d] = SEE_V(apt) - gain[d - 1];
         if (std::max(-gain[d - 1], gain[d]) < 0) break;
         attackers ^= from_set;
         occ ^= from_set;
@@ -308,7 +316,7 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         if (m == tt_move) s = 1 << 30;
         else if (is_capture(m)) {
             int victim = victima(pos, m);
-            int mvv = SEE_VAL[victim] * 16 + capt_ref(pos, m) / capt_div;
+            int mvv = SEE_V(victim) * 16 + capt_ref(pos, m) / capt_div;
             s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
@@ -380,7 +388,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         Move m = pick(list, i);
         if (!in_check) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
-            int gain = move_flag(m) == EP_CAPTURE ? 100 : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[move_to(m)])]);
+            int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
             if (is_promo(m)) gain += 800;
             if (stand + gain + qs_delta <= alpha) continue;  // poda delta
         }
