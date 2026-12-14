@@ -53,6 +53,8 @@ AJUSTE(probcut_margen, 200, 80, 400, 15);
 AJUSTE(probcut_prof, 100, 3, 100, 0.5);
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
+// extensión por jaque desde esta profundidad
+AJUSTE(jaque_prof, 1, 1, 8, 0.5);
 
 static void init_lmr();
 
@@ -525,10 +527,16 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
         if (!root && best > -MATE_BOUND && !in_check) {
             if (quiet) {
-                // poda por cantidad de jugadas tardias
-                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
-                // poda de futilidad
-                if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
+                // poda por cantidad de jugadas tardias y poda de futilidad; nunca se podan las jugadas que dan
+                // jaque (su efecto suele estar más allá del horizonte, aunque la evaluación diga que no sirven)
+                bool podar = (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) ||
+                             (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha);
+                if (podar) {
+                    if (!pos.do_legal(m)) continue;
+                    bool jaque = pos.in_check();
+                    pos.undo_move();
+                    if (!jaque) continue;
+                }
             } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
                 continue;
             }
@@ -556,6 +564,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
+        // extensión por jaque: una jugada que da jaque se mira una jugada más a fondo (regla general de
+        // búsqueda: los jaques cambian todo y su efecto aparece más allá del horizonte). Limitada para no
+        // alargar sin fin las líneas de jaques seguidos.
+        if (gives_check && ext == 0 && ply < 2 * th->depth_root && depth >= jaque_prof) ext = 1;
         int new_depth = depth - 1 + ext;
         int score;
 
