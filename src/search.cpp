@@ -53,6 +53,8 @@ AJUSTE(probcut_margen, 200, 80, 400, 15);
 AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
+// jaques tranquilos en la primera jugada de la búsqueda de capturas (1 = sí, 0 = no)
+AJUSTE(qs_jaques, 1, 0, 1, 0);
 
 static void init_lmr();
 
@@ -350,7 +352,7 @@ static void update_cont(int ply, int pt, int bonus) {
 }
 
 // ---------------------------------------------------------------- quiescence
-static int qsearch(Position& pos, int alpha, int beta, int ply) {
+static int qsearch(Position& pos, int alpha, int beta, int ply, int qply = 0) {
     th->nodes++;
     check_time();
     if (stop) return 0;
@@ -394,7 +396,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         }
         if (!pos.do_legal(m)) continue;
         legal++;
-        int score = -qsearch(pos, -beta, -alpha, ply + 1);
+        int score = -qsearch(pos, -beta, -alpha, ply + 1, qply + 1);
         pos.undo_move();
         if (stop) return 0;
         if (score > best) {
@@ -407,6 +409,25 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         }
     }
     if (in_check && legal == 0) return -MATE + ply;
+    // en la primera jugada de la búsqueda de capturas también se miran las jugadas tranquilas que dan
+    // jaque: así no se escapan los mates y amenazas inmediatas (regla general, sin saber nada de aperturas)
+    if (!in_check && qply == 0 && best < beta && qs_jaques) {
+        MoveList quietas;
+        pos.generate(quietas, false);
+        for (int i = 0; i < quietas.size && best < beta; i++) {
+            Move m = quietas.moves[i];
+            if (is_capture(m) || is_promo(m)) continue;
+            if (!pos.do_legal(m)) continue;
+            if (!pos.in_check()) { pos.undo_move(); continue; }
+            int score = -qsearch(pos, -beta, -alpha, ply + 1, qply + 1);
+            pos.undo_move();
+            if (stop) return 0;
+            if (score > best) {
+                best = score;
+                if (score > alpha) { alpha = score; best_move = m; }
+            }
+        }
+    }
     int flag = best >= beta ? TT_LOWER : best > alpha0 ? TT_EXACT : TT_UPPER;
     tt_store(pos.key, best_move, best, stand == -INF ? 0 : stand, 0, flag, ply);
     return best;
@@ -536,7 +557,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
             } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
-                continue;
+                // capturas que pierden material: se podan, salvo que den jaque (igual que las tranquilas)
+                if (!pos.do_legal(m)) continue;
+                bool jaque = pos.in_check();
+                pos.undo_move();
+                if (!jaque) continue;
             }
         }
 
