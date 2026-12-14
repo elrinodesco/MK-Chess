@@ -653,7 +653,15 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
     // vueltas, cuánto bajó la evaluación y qué parte de la búsqueda se llevó la mejor jugada
     Move mejor_antes = NO_MOVE;
     double cambios = 0, media = 0;
-    for (int depth = 1 + (id & 1); depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+    // los ayudantes se saltean algunas profundidades, cada uno con otro patrón: así no buscan todos lo mismo
+    // al mismo tiempo y la tabla compartida se llena con resultados de profundidades distintas
+    static const int SALTO_TAM[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+    static const int SALTO_FASE[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
+    for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+        if (id > 0) {
+            int k = (id - 1) % 20;
+            if (((depth + SALTO_FASE[k]) / SALTO_TAM[k]) % 2) continue;
+        }
         th->seldepth = 0;
         int alpha = -INF, beta = INF, delta = asp_delta;
         if (depth >= 5) {

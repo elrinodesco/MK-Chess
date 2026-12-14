@@ -16,6 +16,7 @@ concurrency:
 permissions:
   contents: write   # para guardar las partidas de Lichess como datos de entrenamiento
   actions: write
+  issues: write     # para avisar si algo anduvo mal en las partidas
 
 jobs:
   jugar:
@@ -146,6 +147,15 @@ jobs:
           print("partidas de Lichess:", n)
           PY
           [ -s lichess.txt ] || { echo "No hubo partidas en esta tanda."; exit 0; }
+          # control de problemas: derrotas por tiempo, abandonos, caídas de rating y errores graves repetidos.
+          # Si encuentra algo, abre un aviso (issue) en GitHub con el detalle.
+          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 > informe.md || true
+          cat informe.md
+          if [ -s informe.md ]; then
+            gh api repos/${{ github.repository }}/issues -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" \
+              -F body=@informe.md -f "labels[]=lichess" >/dev/null || gh api repos/${{ github.repository }}/issues \
+              -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" -F body=@informe.md >/dev/null || true
+          fi
           ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt
           ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt
           gzip -9 lichess_${{ github.run_id }}.bin
