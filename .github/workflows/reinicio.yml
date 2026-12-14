@@ -1,0 +1,30 @@
+# Reinicia el bot de Lichess sin abandonar partidas: espera a que no esté jugando y corta la tanda actual
+# (la tanda se encadena sola con la versión nueva de main).
+name: Reiniciar bot entre partidas
+on:
+  push:
+    branches: ["diagnostico/reinicio"]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  reiniciar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/lichess.yml/runs?status=in_progress&per_page=1" --jq '.workflow_runs[0].id')
+          echo "tanda actual: $RUN"
+          [ -n "$RUN" ] && [ "$RUN" != "null" ] || { echo "no hay tanda corriendo"; exit 0; }
+          for i in $(seq 1 1400); do
+            E=$(curl -s "https://lichess.org/api/users/status?ids=MK_CHESS_BOT" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[0].get('playing', False))")
+            if [ "$E" = "False" ]; then
+              echo "$(date -u +%T) no está jugando: corto la tanda $RUN"
+              gh api -X POST repos/${{ github.repository }}/actions/runs/$RUN/cancel
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "siguió jugando todo el tiempo; no se reinició"
