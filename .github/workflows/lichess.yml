@@ -55,7 +55,8 @@ jobs:
           c["engine"]["name"] = "mkchess"
           c["engine"]["working_dir"] = os.path.abspath(".")   # ahí están red.nnue y weights.txt
           c["engine"]["ponder"] = False   # el motor no piensa en el tiempo del rival (todavía)
-          c["engine"]["uci_options"] = {"Hash": 256}
+          # todos los núcleos de la máquina (Lazy SMP) y 1 GB de tabla (la máquina tiene 16 GB)
+          c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
           c["engine"]["draw_or_resign"]["resign_enabled"] = True
           c["engine"]["draw_or_resign"]["resign_score"] = -1000
           c["engine"]["draw_or_resign"]["resign_moves"] = 5
@@ -80,8 +81,9 @@ jobs:
           m["opponent_min_rating"] = 600
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
-          c["greeting"] = {"hello": "Hola, soy MK Chess, un motor hecho desde cero. ¡Suerte!", "goodbye": "Gracias por la partida.",
-                           "hello_spectators": "MK Chess: motor propio, alfa-beta + red neuronal.", "goodbye_spectators": "¡Gracias por mirar!"}
+          # saludos neutros: no cuentan cómo está hecho el motor
+          c["greeting"] = {"hello": "¡Hola! Buena suerte.", "goodbye": "Gracias por la partida.",
+                           "hello_spectators": "¡Bienvenidos!", "goodbye_spectators": "¡Gracias por mirar!"}
           yaml.safe_dump(c, open("lb/config.yml", "w"), allow_unicode=True)
           PY
       - name: Jugar en Lichess (~5 h 20 min)
