@@ -33,4 +33,6 @@ jobs:
               print(f"{h['UTCDate']} {h['UTCTime']} {h['Site']} {h['TimeControl']} {'B' if yo_bl else 'N'} vs {riv}({relo}) {h['Result']} {h.get('Termination')} elo {elo} {dif} jugadas {ply} reloj_min {min(clks) if clks else '-'} reloj_fin {clks[-1] if clks else '-'} {h.get('Opening','')}")
           PY
       - name: Revisar errores
-        run: python3 scripts/revisar_partidas.py p.pgn MK_CHESS_BOT ./mkchess 300000
+        run: echo salteado
+      - name: Curva de evaluación de las derrotas
+        run: python3 scripts/curva.py p.pgn
