@@ -136,6 +136,16 @@ static void go_cmd(Position& pos, std::istringstream& is) {
         else if (tok == "nodes") is >> lim.nodes;
         else if (tok == "infinite") lim.infinite = true;
         else if (tok == "ponder") lim.ponder = true;
+        else if (tok == "searchmoves") {
+            // solo se miran estas jugadas en la raíz: las demás se excluyen
+            std::vector<Move> buscar;
+            std::string mv;
+            while (is >> mv) { Move m = pos.parse_uci(mv); if (m != NO_MOVE) buscar.push_back(m); }
+            MoveList legales;
+            pos.legal_moves(legales);
+            for (int i = 0; i < legales.size; i++)
+                if (std::find(buscar.begin(), buscar.end(), legales.moves[i]) == buscar.end()) lim.excluir.push_back(legales.moves[i]);
+        }
     }
     Search::pensando_rival = lim.ponder;
     join_search();
