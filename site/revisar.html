@@ -68,6 +68,7 @@
   #resumen td:nth-child(2) { text-align: left; } #resumen th { font-size: 13px; color: var(--muted); font-weight: 600; }
   #resumen tr.prec td { font-size: 20px; font-weight: 800; padding-bottom: 10px; }
   #resumen td .ins { width: 20px; height: 20px; }
+  #resumen .cnt { font: inherit; font-weight: 700; min-width: 34px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; cursor: pointer; text-decoration: underline; }
   #grafico { width: 100%; height: 70px; display: block; margin-top: 12px; background: #403d39; border-radius: 6px; cursor: pointer; }
   #jugadas { display: grid; grid-template-columns: 34px 1fr 1fr; max-height: 260px; overflow: auto; font-size: 14px; margin-top: 12px; background: #161a20; border-radius: 6px; }
   #jugadas div { padding: 4px 6px; display: flex; align-items: center; gap: 5px; }
@@ -390,9 +391,17 @@ function resumen() {
   const py = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === yo)), pr = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === rival));
   let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>${esc(P.rival || "MK Chess")}</th></tr>`;
   h += `<tr class="prec"><td>${py != null ? py.toFixed(1) : "–"}</td><td style="text-align:center;font-size:13px;color:var(--muted);font-weight:600">Precisión</td><td>${pr != null ? pr.toFixed(1) : "–"}</td></tr>`;
-  for (const k of ORDEN) h += `<tr><td>${cy[k] || 0}</td><td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td><td>${cr[k] || 0}</td></tr>`;
+  const celda = (col, k, n) => n ? `<td><button class="cnt" data-col="${col}" data-k="${k}" aria-label="Ir a ${NOMBRES[k]}">${n}</button></td>` : `<td>0</td>`;
+  for (const k of ORDEN) h += `<tr>${celda(yo, k, cy[k] || 0)}<td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td>${celda(rival, k, cr[k] || 0)}</tr>`;
   $("resumen").innerHTML = h;
 }
+// tocar un número del resumen lleva a esa jugada; si hay varias, cada toque pasa a la siguiente (y vuelve a la primera)
+$("resumen").addEventListener("click", (e) => {
+  const b = e.target.closest(".cnt"); if (!b) return;
+  const idx = []; A.info.forEach((x, i) => { if (x && x.c === b.dataset.k && A.fens[i].split(" ")[1] === b.dataset.col) idx.push(i + 1); });
+  if (!idx.length) return;
+  pausar(); ir(idx.find((k) => k > ply) ?? idx[0]);
+});
 
 function grafico() {
   const svg = $("grafico"); const n = A.jugadas.length; if (!n) { svg.innerHTML = ""; return; }

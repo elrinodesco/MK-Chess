@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Revisa las partidas del bot en Lichess y escribe un informe con lo que anduvo mal.
 
-uso: revisar_partidas.py <partidas.pgn> <usuario_bot> <motor> [nodos] [criticas.txt]
+uso: revisar_partidas.py <partidas.pgn> <usuario_bot> <motor> [nodos] [criticas.txt] [banco.txt]
 
 Busca: derrotas por tiempo, abandonos/desconexiones, partidas cortadas, cambio de rating de la tanda y
 errores graves (jugadas del bot que, según una búsqueda más larga de nuestro motor, empeoran la posición
@@ -21,6 +21,8 @@ import chess.pgn
 pgn, bot, motor = sys.argv[1], sys.argv[2].lower(), sys.argv[3]
 nodos = int(sys.argv[4]) if len(sys.argv) > 4 else 300000
 salida_criticas = open(sys.argv[5], "w") if len(sys.argv) > 5 else None
+# banco de errores: cada error grave del bot queda como posición fija que ningún cambio puede empeorar
+salida_banco = open(sys.argv[6], "w") if len(sys.argv) > 6 else None
 criticas = 0
 UMBRAL = 250
 
@@ -83,6 +85,8 @@ with open(pgn) as f:
                             errores.append((fase(b), f"{sitio}#{ply + 1}: jugó {b.san(mv)}"
                                             f"{' (mejor ' + b.san(mejor) + ')' if mejor else ''}, "
                                             f"de {pa:+d} a {pd:+d} cp ({fase(b)})"))
+                            if salida_banco:
+                                salida_banco.write(f"{b.fen()};evitar={mv.uci()};{sitio} jugada {b.fullmove_number}\n")
                         # posición crítica para entrenar (solo si es tranquila: la mejor jugada no captura)
                         if salida_criticas and mejor and not b.is_capture(mejor) and not mejor.promotion \
                                 and abs(pa) < 3000:
@@ -93,6 +97,11 @@ with open(pgn) as f:
                 ant = None
             b.push(mv)
 eng.quit()
+if salida_banco: salida_banco.close()
+# medida: errores graves del bot por partida (meta: cero, también en partidas rápidas)
+if partidas:
+    print(f"MEDIDA errores graves del bot: {len(errores)} en {partidas} partidas "
+          f"({len(errores) / partidas:.2f} por partida)", file=sys.stderr)
 if salida_criticas:
     salida_criticas.close()
     print(f"posiciones críticas guardadas: {criticas}", file=sys.stderr)

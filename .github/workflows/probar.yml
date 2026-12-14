@@ -39,7 +39,7 @@ jobs:
           if [ "${{ steps.base.outputs.red }}" = "base" ]; then cp base/red.nnue motores/prueba/red.nnue; fi
           ls -la motores/*/
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
-          cp prueba/scripts/sprt.py motores/
+          cp prueba/scripts/sprt.py prueba/scripts/banco_errores.py prueba/data/banco_errores.txt motores/
       - uses: actions/upload-artifact@v4
         with: { name: motores, path: motores, retention-days: 3 }
 
@@ -60,12 +60,42 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "res-${{ matrix.maquina }}", path: "res_*.json", retention-days: 3 }
 
+  # banco fijo de errores graves: la prueba no puede resolver menos posiciones que la base
+  banco:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: motores, path: motores }
+      - run: pip install -q chess
+      - name: Banco de errores graves
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x motores/*/mkchess
+          mkdir -p lichess && gh release download partidas-lichess -R ${{ github.repository }} -p "banco_*.txt" -D lichess || true
+          cat lichess/banco_*.txt 2>/dev/null | tail -100 > lichess.txt || true
+          for d in base prueba; do
+            python3 motores/banco_errores.py motores/$d/mkchess 3000 $(nproc) motores/banco_errores.txt lichess.txt > banco_$d.txt
+            echo "== $d"; cat banco_$d.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: banco, path: "banco_*.txt", retention-days: 3 }
+
   resultado:
-    needs: jugar
+    needs: [jugar, banco]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "res-*", path: res }
       - uses: actions/download-artifact@v4
         with: { name: motores, path: motores }
+      - uses: actions/download-artifact@v4
+        with: { name: banco, path: banco }
       - run: python3 motores/sprt.py sumar res
+      - name: Banco de errores graves
+        run: |
+          b=$(head -1 banco/banco_base.txt | cut -d' ' -f2 | cut -d/ -f1)
+          p=$(head -1 banco/banco_prueba.txt | cut -d' ' -f2 | cut -d/ -f1)
+          echo "BANCO base $(head -1 banco/banco_base.txt | cut -d' ' -f2), prueba $(head -1 banco/banco_prueba.txt | cut -d' ' -f2)"
+          if [ "$p" -lt "$b" ]; then echo "BANCO: la prueba resuelve menos errores graves que la base → NO ENTRA aunque gane partidas"; fi

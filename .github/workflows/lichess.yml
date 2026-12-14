@@ -187,7 +187,8 @@ jobs:
           [ -s lichess.txt ] || { echo "No hubo partidas en esta tanda."; exit 0; }
           # control de problemas: derrotas por tiempo, abandonos, caídas de rating y errores graves repetidos.
           # Si encuentra algo, abre un aviso (issue) en GitHub con el detalle.
-          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 criticas.txt > informe.md || true
+          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 criticas.txt banco_${{ github.run_id }}.txt > informe.md 2> medida.txt || true
+          cat medida.txt; grep MEDIDA medida.txt >> "$GITHUB_STEP_SUMMARY" || true
           cat informe.md
           if [ -s informe.md ]; then
             gh api repos/${{ github.repository }}/issues -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" \
@@ -207,6 +208,8 @@ jobs:
           gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
             --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
           gh release upload partidas-lichess lichess_${{ github.run_id }}.bin.gz --clobber
+          # errores graves del bot: pasan al banco fijo que usa el banco de pruebas (probar.yml)
+          [ -s banco_${{ github.run_id }}.txt ] && gh release upload partidas-lichess banco_${{ github.run_id }}.txt --clobber || true
           [ -s rival_${{ github.run_id }}.md ] && gh release upload partidas-lichess rival_${{ github.run_id }}.md --clobber || true
       - name: Seguir jugando
         if: always() && steps.tok.outputs.hay == 'si'
