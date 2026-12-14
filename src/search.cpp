@@ -45,6 +45,9 @@ AJUSTE(hist_mult, 16, 6, 32, 1.5);
 AJUSTE(hist_max, 8074, 3000, 16000, 600);
 AJUSTE(qs_delta, 225, 80, 400, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
+// manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
+AJUSTE(tiempo_cambio, 120, 40, 250, 15);
+AJUSTE(tiempo_caida, 150, 60, 400, 20);
 
 static void init_lmr();
 
@@ -128,6 +131,8 @@ struct Hilo {
     // extensiones singulares: jugada que no se mira en este ply
     Move excluded[MAX_PLY + 2];
     int depth_root = 1;
+    // nodos gastados en cada jugada de la raíz (desde*64+hasta), para saber si la mejor jugada es obvia
+    uint64_t nodos_raiz[4096];
     // historial de corrección por estructura de peones
     int corr_hist[2][CORR_N];
     void limpiar() {
@@ -142,6 +147,8 @@ struct Hilo {
 };
 static std::vector<std::unique_ptr<Hilo>> hilos;
 static int num_hilos = 1;
+static int margen_ms = 30;
+void set_margen(int ms) { margen_ms = std::clamp(ms, 0, 5000); }
 static thread_local Hilo* th = nullptr;
 static Hilo& hilo(int i) {
     while ((int)hilos.size() <= i) { hilos.emplace_back(new Hilo()); hilos.back()->limpiar(); }
@@ -476,6 +483,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         int pt = pieza_destino(pos, m);
         int stat = quiet ? quiet_stat(pos, m, ply) : 0;
         th->ply_pt[ply] = pt;
+        uint64_t nodos_antes = th->nodes;
         if (!pos.do_legal(m)) continue;
         legal++;
         bool gives_check = pos.in_check();
@@ -500,6 +508,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
         }
         pos.undo_move();
+        if (root) th->nodos_raiz[move_from(m) * 64 + move_to(m)] += th->nodes - nodos_antes;
         if (stop) return 0;
 
         if (score > best) {
@@ -566,6 +575,11 @@ static void print_info(int depth, int score) {
 // buscan lo mismo con otro orden de profundidades y llenan la tabla compartida con lo que encuentran.
 static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id, const MoveList& legal, SearchResult& res) {
     int score = 0;
+    std::memset(th->nodos_raiz, 0, sizeof(th->nodos_raiz));
+    // manejo inteligente del tiempo (solo el hilo principal): cuánto cambió la mejor jugada en las últimas
+    // vueltas, cuánto bajó la evaluación y qué parte de la búsqueda se llevó la mejor jugada
+    Move mejor_antes = NO_MOVE;
+    double cambios = 0, media = 0;
     for (int depth = 1 + (id & 1); depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
         th->seldepth = 0;
         int alpha = -INF, beta = INF, delta = asp_delta;
@@ -596,7 +610,28 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
         res.depth = depth;
         res.pv.assign(th->pv_table[0], th->pv_table[0] + th->pv_len[0]);
         if (verbose && id == 0) print_info(depth, s);
-        if (id == 0 && soft_ms > 0 && elapsed() >= soft_ms * 6 / 10) break;
+        if (id == 0 && soft_ms > 0) {
+            if (depth > 1 && res.best != mejor_antes) cambios += 1;
+            mejor_antes = res.best;
+            double factor = 1.0;
+            if (depth >= 6 && !lim.movetime) {
+                // la mejor jugada viene cambiando: la posición es delicada, pensar más
+                double inestable = 1.0 + tiempo_cambio / 100.0 * cambios;
+                // la evaluación cae respecto de las vueltas anteriores: buscar la defensa con más tiempo
+                double caida = std::clamp(1.0 + (media - s) / double(tiempo_caida), 0.75, 1.6);
+                // la mejor jugada se llevó casi toda la búsqueda: es obvia, jugar antes
+                uint64_t total = th->nodes ? th->nodes : 1;
+                double frac = double(th->nodos_raiz[move_from(res.best) * 64 + move_to(res.best)]) / double(total);
+                double facil = std::clamp(1.65 - 1.15 * frac, 0.6, 1.3);
+                factor = std::clamp(inestable * caida * facil, 0.4, 2.5);
+            }
+            cambios *= 0.5;
+            media = depth == 1 ? s : (media + s) / 2;
+            // no empezar una vuelta nueva si ya pasó el 60% del tiempo pensado para esta jugada; y nunca
+            // empezarla pasada la mitad del límite duro (una vuelta nueva suele costar más que todas las anteriores)
+            int64_t t = elapsed();
+            if (t >= soft_ms * factor * 0.6 || (!lim.movetime && t >= hard_ms / 2)) break;
+        }
         if (legal.size == 1 && soft_ms > 0 && depth >= 4) break;
         if (std::abs(s) >= MATE_BOUND && !lim.infinite && depth > 2 * (MATE - std::abs(s)) + 4) break;
     }
@@ -610,6 +645,8 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     node_limit = lim.nodes;
     soft_ms = hard_ms = 0;
     int64_t mytime = pos.side == WHITE ? lim.wtime : lim.btime;
+    // margen por la demora en enviar la jugada (opción UCI "Move Overhead")
+    if (mytime > 0) mytime = std::max<int64_t>(1, mytime - margen_ms);
     int64_t myinc = pos.side == WHITE ? lim.winc : lim.binc;
     if (lim.movetime > 0) {
         soft_ms = hard_ms = std::max<int64_t>(1, lim.movetime - 20);

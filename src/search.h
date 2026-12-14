@@ -31,7 +31,8 @@ extern std::atomic<bool> stop;
 void init();
 void init_lmr_publico();   // recalcula la tabla de reducciones (después de cambiar un ajuste)
 void set_hash(int mb);
-void set_threads(int n);   // hilos que buscan a la vez (Lazy SMP); 1 = como antes
+void set_threads(int n);
+void set_margen(int ms);   // milisegundos que se descuentan del reloj por la demora en enviar la jugada   // hilos que buscan a la vez (Lazy SMP); 1 = como antes
 void clear();
 // verbose: imprime lineas "info" estilo UCI
 SearchResult think(Position& pos, const SearchLimits& limits, bool verbose);
