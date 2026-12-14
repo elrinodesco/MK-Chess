@@ -12,7 +12,7 @@ jobs:
       - run: pip install -q chess
       - name: Bajar las últimas partidas
         run: |
-          curl -sf -H "Accept: application/x-chess-pgn" "https://lichess.org/api/games/user/MK_CHESS_BOT?max=40&clocks=true&opening=true" -o p.pgn
+          curl -s -w "HTTP %{http_code}\n" -A "mkchess-diagnostico" "https://lichess.org/api/games/user/MK_CHESS_BOT?max=40&clocks=true&opening=true" -o p.pgn; head -c 600 p.pgn
           python3 - <<'PY'
           import chess.pgn, re
           f = open("p.pgn")
