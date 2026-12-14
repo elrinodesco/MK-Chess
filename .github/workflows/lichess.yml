@@ -71,11 +71,14 @@ jobs:
           # cuando no tiene partidas, desafía a otros bots (así tiene ELO real de Lichess)
           m = c["matchmaking"]
           m["allow_matchmaking"] = True
-          m["challenge_timeout"] = 5
+          m["challenge_timeout"] = 1   # minutos sin partida antes de desafiar a otro bot
           m["challenge_initial_time"] = [180, 300]
           m["challenge_increment"] = [2, 3]
           m["challenge_mode"] = "rated"
-          m["opponent_rating_difference"] = 400
+          # sin límite de rating: al principio Lichess le da 1500 provisorio y casi no hay bots tan cerca
+          m.pop("opponent_rating_difference", None)
+          m["opponent_min_rating"] = 600
+          m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
           c["greeting"] = {"hello": "Hola, soy MK Chess, un motor hecho desde cero. ¡Suerte!", "goodbye": "Gracias por la partida.",
                            "hello_spectators": "MK Chess: motor propio, alfa-beta + red neuronal.", "goodbye_spectators": "¡Gracias por mirar!"}
@@ -87,9 +90,21 @@ jobs:
           LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
         run: |
           date +%s000 > desde.txt   # desde cuándo buscar las partidas de esta tanda
+          # torneos: se anota solo a los de scripts/lichess_torneos.txt (links de arena o suizo que acepten
+          # bots), y lo reintenta cada 10 minutos por si el torneo todavía no abrió
+          ( while true; do
+              grep -v '^#' scripts/lichess_torneos.txt 2>/dev/null | grep -o 'lichess.org/[a-z]*/[A-Za-z0-9]*' | while read -r t; do
+                tipo=$(echo "$t" | cut -d/ -f2); id=$(echo "$t" | cut -d/ -f3)
+                case "$tipo" in tournament) url="https://lichess.org/api/tournament/$id/join" ;; swiss) url="https://lichess.org/api/swiss/$id/join" ;; *) continue ;; esac
+                echo "Torneo $tipo/$id: $(curl -s -X POST -H "Authorization: Bearer $LICHESS_BOT_TOKEN" "$url" | head -c 200)"
+              done
+              sleep 600
+            done ) &
+          TORNEOS=$!
           cd lb
           # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
           timeout -s INT 19200 python3 lichess-bot.py || true
+          pkill -P $TORNEOS || true; kill $TORNEOS 2>/dev/null || true
       - name: Aprender de las partidas jugadas
         # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
         # 12 veces más larga que la de las partidas contra sí mismo (60.000 nodos) y las guarda en la release
