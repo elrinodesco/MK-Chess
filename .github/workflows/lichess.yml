@@ -68,7 +68,7 @@ jobs:
           c["challenge"]["min_base"] = 60
           c["challenge"]["variants"] = ["standard"]
           c["quit_after_all_games_finish"] = True
-          c["move_overhead"] = 1000
+          c["move_overhead"] = 1000   # lichess-bot le descuenta 1 s al reloj por la demora de internet
           # cuando no tiene partidas, desafía a otros bots (así tiene ELO real de Lichess)
           m = c["matchmaking"]
           m["allow_matchmaking"] = True
@@ -82,8 +82,8 @@ jobs:
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
           # saludos neutros: no cuentan cómo está hecho el motor
-          c["greeting"] = {"hello": "¡Hola! Buena suerte.", "goodbye": "Gracias por la partida.",
-                           "hello_spectators": "¡Bienvenidos!", "goodbye_spectators": "¡Gracias por mirar!"}
+          c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
+                           "hello_spectators": "Motor de ajedrez desarrollado por Matías König", "goodbye_spectators": "¡Gracias por mirar!"}
           yaml.safe_dump(c, open("lb/config.yml", "w"), allow_unicode=True)
           PY
       - name: Jugar en Lichess (~5 h 20 min)
