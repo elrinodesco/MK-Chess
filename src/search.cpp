@@ -48,6 +48,11 @@ AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
 AJUSTE(tiempo_caida, 150, 60, 400, 20);
+// ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
+AJUSTE(probcut_margen, 200, 80, 400, 15);
+AJUSTE(probcut_prof, 5, 3, 8, 0.5);
+// historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
+AJUSTE(capt_div, 4, 1, 16, 1);
 
 static void init_lmr();
 
@@ -149,6 +154,8 @@ struct Hilo {
     int history_tbl[2][64][64];
     // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
     int16_t cont_hist[2][12 * 64][12 * 64];
+    // historial de capturas: qué tan seguido una captura (pieza, destino, víctima) produjo un corte
+    int capt_hist[12][64][6];
     Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
     int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
     Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
@@ -164,6 +171,7 @@ struct Hilo {
     void limpiar() {
         std::memset(history_tbl, 0, sizeof(history_tbl));
         std::memset(cont_hist, 0, sizeof(cont_hist));
+        std::memset(capt_hist, 0, sizeof(capt_hist));
         std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
         std::memset(killers, 0, sizeof(killers));
         std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
@@ -275,6 +283,16 @@ static int see(const Position& pos, Move m) {
 }
 
 // ---------------------------------------------------------------- orden de jugadas
+static inline int victima(const Position& pos, Move m) {
+    return move_flag(m) == EP_CAPTURE ? PAWN : ptype(pos.board[move_to(m)]);
+}
+static inline int& capt_ref(const Position& pos, Move m) {
+    return th->capt_hist[pos.board[move_from(m)]][move_to(m)][victima(pos, m)];
+}
+static void update_capt(const Position& pos, Move m, int bonus) {
+    int& h = capt_ref(pos, m);
+    h += bonus - h * std::abs(bonus) / 16384;
+}
 static int quiet_stat(const Position& pos, Move m, int ply) {
     int pt = pieza_destino(pos, m), s = th->history_tbl[pos.side][move_from(m)][move_to(m)];
     if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt];
@@ -289,9 +307,8 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         int s;
         if (m == tt_move) s = 1 << 30;
         else if (is_capture(m)) {
-            int victim = move_flag(m) == EP_CAPTURE ? PAWN : ptype(pos.board[move_to(m)]);
-            int attacker = ptype(pos.board[move_from(m)]);
-            int mvv = SEE_VAL[victim] * 10 - attacker;
+            int victim = victima(pos, m);
+            int mvv = SEE_VAL[victim] * 16 + capt_ref(pos, m) / capt_div;
             s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
@@ -459,6 +476,29 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             int s = qsearch(pos, alpha, beta, ply);
             if (s < alpha) return s;
         }
+        // ProbCut: una captura buena que con una búsqueda corta supera beta por bastante casi seguro corta
+        int rbeta = beta + probcut_margen;
+        if (depth >= probcut_prof && std::abs(beta) < MATE_BOUND &&
+            !(hit && tt_depth >= depth - 3 && tt_score < rbeta)) {
+            MoveList caps;
+            pos.generate(caps, true);
+            score_moves(pos, caps, tt_move, ply);
+            for (int i = 0; i < caps.size; i++) {
+                Move m = pick(caps, i);
+                if (!is_capture(m) && !is_promo(m)) continue;
+                if (see(pos, m) < rbeta - eval) continue;
+                th->ply_pt[ply] = pieza_destino(pos, m);
+                if (!pos.do_legal(m)) continue;
+                int s = -qsearch(pos, -rbeta, -rbeta + 1, ply + 1);
+                if (s >= rbeta) s = -search(pos, -rbeta, -rbeta + 1, depth - 4, ply + 1, true);
+                pos.undo_move();
+                if (stop) return 0;
+                if (s >= rbeta) {
+                    tt_store(pos.key, m, s, raw_eval, depth - 3, TT_LOWER, ply);
+                    return s;
+                }
+            }
+        }
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
     if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
@@ -474,6 +514,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     Move quiets[256];
     int quiets_pt[256];
     int nquiets = 0;
+    Move capts[64];
+    int ncapts = 0;
 
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
@@ -549,6 +591,9 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 th->pv_len[ply] = std::max(th->pv_len[ply + 1], ply + 1);
                 if (score >= beta) {
                     flag = TT_LOWER;
+                    int bonus_c = std::min(depth * depth * hist_mult, hist_max);
+                    if (!quiet) update_capt(pos, m, bonus_c);
+                    for (int q = 0; q < ncapts; q++) update_capt(pos, capts[q], -bonus_c);
                     if (quiet) {
                         if (th->killers[ply][0] != m) {
                             th->killers[ply][1] = th->killers[ply][0];
@@ -568,6 +613,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             }
         }
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
+        else if (!quiet && is_capture(m) && ncapts < 64) capts[ncapts++] = m;
     }
 
     if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : 0;

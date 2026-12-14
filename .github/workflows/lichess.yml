@@ -89,6 +89,7 @@ jobs:
         if: steps.tok.outputs.hay == 'si'
         env:
           LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           date +%s000 > desde.txt   # desde cuándo buscar las partidas de esta tanda
           # torneos: se anota solo a los de scripts/lichess_torneos.txt (links de arena o suizo que acepten
@@ -102,10 +103,23 @@ jobs:
               sleep 600
             done ) &
           TORNEOS=$!
+          # actualización automática: cada 2 minutos mira si en main cambió el motor, la red o este archivo
+          # (por ejemplo al aceptar un PR). Si cambió, le pide al bot que termine las partidas que está
+          # jugando sin aceptar nuevas; al salir, "Seguir jugando" arranca otra tanda con la versión nueva.
+          ( while sleep 120; do
+              CAMBIOS=$(gh api "repos/${{ github.repository }}/compare/${{ github.sha }}...main" --jq '.files[].filename' 2>/dev/null \
+                | grep -E '^(src/|red\.nnue$|weights\.txt$|Makefile$|\.github/workflows/lichess\.yml$)' | head -5)
+              if [ -n "$CAMBIOS" ]; then
+                echo "Hay una versión nueva en main ($CAMBIOS): termina las partidas en curso y se reinicia."
+                pkill -INT -f "^python3 lichess-bot.py" || true   # solo el bot (no "timeout", que reenviaría la señal)
+                break
+              fi
+            done ) &
+          VIGIA=$!
           cd lb
           # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
           timeout -s INT 19200 python3 lichess-bot.py || true
-          pkill -P $TORNEOS || true; kill $TORNEOS 2>/dev/null || true
+          for p in $TORNEOS $VIGIA; do pkill -P $p || true; kill $p 2>/dev/null || true; done
       - name: Aprender de las partidas jugadas
         # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
         # 12 veces más larga que la de las partidas contra sí mismo (60.000 nodos) y las guarda en la release
