@@ -165,13 +165,15 @@ def importar(red, ruta):
 
 
 def main():
-    global SCRELU, LAMBDA
+    global SCRELU, LAMBDA, H
     args = sys.argv[1:]
     desde, lr0, maximo = None, 1e-3, 0
     if "--cubos" in args:   # opción vieja (ahora siempre hay 8 salidas)
         args.remove("--cubos")
     if "--screlu" in args:
         args.remove("--screlu"); SCRELU = True
+    if "--neuronas" in args:   # neuronas de la capa oculta (512 por defecto; 256 = tan rápida como la red actual)
+        i = args.index("--neuronas"); H = int(args[i + 1]); del args[i:i + 2]
     for op in ("--desde", "--lr", "--lambda", "--max"):
         if op in args:
             i = args.index(op); v = args[i + 1]; del args[i:i + 2]
