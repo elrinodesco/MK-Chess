@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # para guardar las partidas de Lichess como datos de entrenamiento
   actions: write
 
 jobs:
@@ -86,9 +86,42 @@ jobs:
         env:
           LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
         run: |
+          date +%s000 > desde.txt   # desde cuándo buscar las partidas de esta tanda
           cd lb
           # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
           timeout -s INT 19200 python3 lichess-bot.py || true
+      - name: Aprender de las partidas jugadas
+        # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
+        # 12 veces más larga que la de las partidas contra sí mismo (60.000 nodos) y las guarda en la release
+        # partidas-lichess. El bucle de Entrenar las suma (con más peso) a los datos de cada red nueva.
+        if: always() && steps.tok.outputs.hay == 'si'
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f desde.txt ] || exit 0
+          U=$(curl -s -H "Authorization: Bearer $TOKEN" https://lichess.org/api/account | python3 -c "import json,sys;print(json.load(sys.stdin)['username'])")
+          curl -sf -H "Authorization: Bearer $TOKEN" -H "Accept: application/x-chess-pgn" \
+            "https://lichess.org/api/games/user/$U?since=$(cat desde.txt)&perfType=bullet,blitz,rapid,classical" -o lichess.pgn || true
+          python3 - <<'PY'
+          import chess.pgn
+          n = 0
+          with open("lichess.pgn") as f, open("lichess.txt", "w") as out:
+              while (g := chess.pgn.read_game(f)) is not None:
+                  if g.headers.get("Variant", "Standard") != "Standard": continue
+                  jug = [m.uci() for m in g.mainline_moves()]
+                  if len(jug) < 10: continue
+                  out.write("#H " + g.board().fen() + "\n" + " ".join(jug) + "\n")
+                  n += 1
+          print("partidas de Lichess:", n)
+          PY
+          [ -s lichess.txt ] || { echo "No hubo partidas en esta tanda."; exit 0; }
+          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt
+          ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt
+          gzip -9 lichess_${{ github.run_id }}.bin
+          gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
+            --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
+          gh release upload partidas-lichess lichess_${{ github.run_id }}.bin.gz --clobber
       - name: Seguir jugando
         if: always() && steps.tok.outputs.hay == 'si'
         env:

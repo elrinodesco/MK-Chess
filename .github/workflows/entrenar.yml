@@ -110,6 +110,13 @@ jobs:
           for a in $(gh release view datos-red --json assets --jq '.assets[].name' | grep -v "_${{ github.run_id }}\." | sort -t_ -k2 -n | tail -$RONDAS_RED); do
             gh release download datos-red -p "$a" -D previas && gunzip -f "previas/$a" || true
           done
+          # partidas del bot en Lichess (contra rivales de verdad, donde aparecen sus errores): todas las
+          # tandas, repetidas 3 veces para que pesen más que las partidas contra sí mismo
+          mkdir -p lichess
+          for a in $(gh release view partidas-lichess --json assets --jq '.assets[].name' 2>/dev/null | grep '\.bin\.gz$'); do
+            gh release download partidas-lichess -p "$a" -D lichess && gunzip -f "lichess/$a" || true
+          done
+          if ls lichess/*.bin >/dev/null 2>&1; then cat lichess/*.bin lichess/*.bin lichess/*.bin > previas/lichess_x3.bin; fi
           ls -la bin previas
           pip install -q numpy scipy
           # la red nueva arranca desde la actual y sigue aprendiendo
