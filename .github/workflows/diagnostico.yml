@@ -1,0 +1,36 @@
+# Diagnóstico de las últimas partidas del bot en Lichess (se corre a mano, solo lee)
+name: Diagnóstico Lichess
+on:
+  push:
+    branches: ["diagnostico/**"]
+jobs:
+  revisar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - run: pip install -q chess
+      - name: Bajar las últimas partidas
+        run: |
+          curl -sf -H "Accept: application/x-chess-pgn" "https://lichess.org/api/games/user/MK_CHESS_BOT?max=40&clocks=true&opening=true" -o p.pgn
+          python3 - <<'PY'
+          import chess.pgn, re
+          f = open("p.pgn")
+          while (g := chess.pgn.read_game(f)) is not None:
+              h = g.headers; yo_bl = h["White"] == "MK_CHESS_BOT"
+              riv = h["Black"] if yo_bl else h["White"]
+              elo = h.get("WhiteElo" if yo_bl else "BlackElo"); dif = h.get("WhiteRatingDiff" if yo_bl else "BlackRatingDiff")
+              relo = h.get("BlackElo" if yo_bl else "WhiteElo")
+              # relojes del bot
+              clks = []
+              node = g
+              ply = 0
+              while node.variations:
+                  node = node.variations[0]
+                  c = node.clock()
+                  if c is not None and ((ply % 2 == 0) == yo_bl): clks.append(c)
+                  ply += 1
+              print(f"{h['UTCDate']} {h['UTCTime']} {h['Site']} {h['TimeControl']} {'B' if yo_bl else 'N'} vs {riv}({relo}) {h['Result']} {h.get('Termination')} elo {elo} {dif} jugadas {ply} reloj_min {min(clks) if clks else '-'} reloj_fin {clks[-1] if clks else '-'} {h.get('Opening','')}")
+          PY
+      - name: Revisar errores
+        run: python3 scripts/revisar_partidas.py p.pgn MK_CHESS_BOT ./mkchess 300000
