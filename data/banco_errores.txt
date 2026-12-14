@@ -1,0 +1,6 @@
+# Banco fijo de errores graves. Ningún cambio de búsqueda entra si resuelve menos posiciones que la base.
+# Formato: FEN ; evitar=<jugada uci> o buscar=<jugada uci> ; origen
+# Las posiciones salen de errores reales en partidas (el motor las agrega solo desde Lichess).
+rnbq1rk1/4bppp/1pn1p3/p2pP3/3N3P/2PB1N2/PP2QPP1/R1B1K2R b KQ - 1 11;evitar=c6d4;lichess IxcCJAAs jugada 11 (derrota con Vic98lg)
+rnbq1rk1/4bppp/1p2p3/p2pP3/3n3P/2PB1N2/PP2QPP1/R1B1K2R w KQ - 0 12;buscar=d3h7;lichess IxcCJAAs jugada 12 (el ataque que no vio)
+rnbq1r2/4bppk/1p2p3/p2pP3/3n3P/2P2N2/PP2QPP1/R1B1K2R w KQ - 0 13;buscar=f3g5;lichess IxcCJAAs jugada 13 (seguir el ataque)

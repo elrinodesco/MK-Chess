@@ -68,6 +68,7 @@
   #resumen td:nth-child(2) { text-align: left; } #resumen th { font-size: 13px; color: var(--muted); font-weight: 600; }
   #resumen tr.prec td { font-size: 20px; font-weight: 800; padding-bottom: 10px; }
   #resumen td .ins { width: 20px; height: 20px; }
+  #resumen .cnt { font: inherit; font-weight: 700; min-width: 34px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; cursor: pointer; text-decoration: underline; }
   #grafico { width: 100%; height: 70px; display: block; margin-top: 12px; background: #403d39; border-radius: 6px; cursor: pointer; }
   #jugadas { display: grid; grid-template-columns: 34px 1fr 1fr; max-height: 260px; overflow: auto; font-size: 14px; margin-top: 12px; background: #161a20; border-radius: 6px; }
   #jugadas div { padding: 4px 6px; display: flex; align-items: center; gap: 5px; }
@@ -264,7 +265,10 @@ function esSacrificio(fenAntes, fenDespues, uci) {
 function clasificar(A, i) {
   // A.puntos[i]: evaluación de la posición i desde el lado que mueve; A.mejor[i]: mejor jugada según el motor
   const jug = A.jugadas[i];
-  const antes = A.puntos[i], despues = -A.puntos[i + 1];
+  // si la mejor jugada se verificó a fondo (A.alt: evaluación después de jugarla), se comparan las dos jugadas
+  // medidas igual; la posición vale lo mismo que la mejor de las dos
+  const despues = -A.puntos[i + 1];
+  const antes = A.alt && A.alt[i] != null ? Math.max(-A.alt[i], despues) : A.puntos[i];
   const pMejor = prob(antes), pJugada = prob(despues), perdida = Math.max(0, pMejor - pJugada);
   let c;
   if (jug === A.mejor[i] || perdida < 0.005) c = jug === A.mejor[i] ? "mejor" : "excelente";
@@ -368,6 +372,10 @@ function coach() {
   if (info.c === "brillante") extra = "<br>Sacrificio de pieza que el motor considera correcto.";
   if (info.c === "genial") extra = "<br>Aprovechó el error del rival.";
   if (info.c === "omision") extra += " No aprovechó el error del rival.";
+  // probabilidad de ganar de quien jugó, antes y después; si no se pudo confirmar a fondo, se dice
+  const pc = (x) => Math.round(x * 100) + "%";
+  extra += `<br><small>Probabilidad de ganar: ${pc(info.pAntes)} → ${pc(info.pDespues)}` +
+    (analizado >= A.jugadas.length ? (confirmada(i) ? " (revisada a fondo)" : " (análisis rápido, sin confirmar)") : "") + `</small>`;
   el.innerHTML = `<span class="ins ${info.c}">${TIPOS[info.c].s}</span><div class="txt"><b>${esc(san)} ${TIPOS[info.c].f}</b>${extra}</div><span class="ev">${ev}</span>`;
 }
 
@@ -390,9 +398,17 @@ function resumen() {
   const py = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === yo)), pr = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === rival));
   let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>${esc(P.rival || "MK Chess")}</th></tr>`;
   h += `<tr class="prec"><td>${py != null ? py.toFixed(1) : "–"}</td><td style="text-align:center;font-size:13px;color:var(--muted);font-weight:600">Precisión</td><td>${pr != null ? pr.toFixed(1) : "–"}</td></tr>`;
-  for (const k of ORDEN) h += `<tr><td>${cy[k] || 0}</td><td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td><td>${cr[k] || 0}</td></tr>`;
+  const celda = (col, k, n) => n ? `<td><button class="cnt" data-col="${col}" data-k="${k}" aria-label="Ir a ${NOMBRES[k]}">${n}</button></td>` : `<td>0</td>`;
+  for (const k of ORDEN) h += `<tr>${celda(yo, k, cy[k] || 0)}<td><span class="ins ${k}">${TIPOS[k].s}</span> ${NOMBRES[k]}</td>${celda(rival, k, cr[k] || 0)}</tr>`;
   $("resumen").innerHTML = h;
 }
+// tocar un número del resumen lleva a esa jugada; si hay varias, cada toque pasa a la siguiente (y vuelve a la primera)
+$("resumen").addEventListener("click", (e) => {
+  const b = e.target.closest(".cnt"); if (!b) return;
+  const idx = []; A.info.forEach((x, i) => { if (x && x.c === b.dataset.k && A.fens[i].split(" ")[1] === b.dataset.col) idx.push(i + 1); });
+  if (!idx.length) return;
+  pausar(); ir(idx.find((k) => k > ply) ?? idx[0]);
+});
 
 function grafico() {
   const svg = $("grafico"); const n = A.jugadas.length; if (!n) { svg.innerHTML = ""; return; }
@@ -463,6 +479,61 @@ $("bGuardar").onclick = () => {
 
 // ---------- carga y análisis
 const MS_POR_POSICION = 600;
+// segunda pasada: las jugadas donde la probabilidad cambia 5 puntos o más se vuelven a analizar mucho más a
+// fondo (esa posición, la siguiente y las dos anteriores, por si el error real vino antes), de atrás para
+// adelante para que lo que se descubre al final sirva para las posiciones de antes. Se repite hasta que no
+// aparezcan dudas nuevas. Así no quedan espejismos de un análisis corto (por ejemplo 90% → 4%).
+const MS_PROFUNDO = 5000, MAX_PROFUNDAS = 60, VERSION_ANALISIS = 2;
+async function analizarPos(i, ms) {
+  await motor("ponerFen", A.fens[i]);
+  const est = await motor("estado");
+  if (est === 1) { A.puntos[i] = -MATE; A.mejor[i] = null; }
+  else if (est === 2 || est === 3) { A.puntos[i] = 0; A.mejor[i] = null; }
+  else {
+    const r = await motor("pensar", ms);
+    A.puntos[i] = r.puntos; A.mejor[i] = r.jugada; A.mejorSan[i] = await motor("san", r.jugada);
+  }
+}
+async function repasarDudosas() {
+  A.profundo = A.profundo || [];
+  let hechas = 0;
+  for (let vuelta = 0; vuelta < 4 && hechas < MAX_PROFUNDAS; vuelta++) {
+    completarClases();
+    const pend = new Set();
+    for (let i = 0; i < A.jugadas.length; i++)
+      if (A.info[i].perdida >= 0.05 || Math.abs(A.info[i].pAntes - A.info[i].pDespues) >= 0.05)
+        for (let k = i - 2; k <= i + 1; k++) if (k >= 0 && k < A.fens.length && !A.profundo[k]) pend.add(k);
+    // además, en las jugadas que perdieron 5 puntos o más, se verifica a fondo la jugada que el motor proponía
+    A.alt = A.alt || [];
+    for (let i = 0; i < A.jugadas.length; i++)
+      if (A.info[i].perdida >= 0.05 && A.mejor[i] && A.mejor[i] !== A.jugadas[i] && A.alt[i] == null) pend.add("alt" + i);
+    if (!pend.size) break;
+    const orden = (x) => typeof x === "string" ? +x.slice(3) + 0.5 : x;
+    const lista = [...pend].sort((a, b) => orden(b) - orden(a));
+    $("progreso").style.display = "";
+    for (let n = 0; n < lista.length && hechas < MAX_PROFUNDAS; n++) {
+      $("estado").textContent = `Revisando a fondo las jugadas dudosas… ${n + 1} de ${lista.length}`;
+      $("progreso").firstElementChild.style.width = ((n + 1) / lista.length) * 100 + "%";
+      const k = lista[n];
+      if (typeof k === "string") {
+        const i = +k.slice(3);
+        await motor("ponerFen", A.fens[i]); await motor("jugar", A.mejor[i]);
+        const est = await motor("estado");
+        A.alt[i] = est === 1 ? -MATE : (est === 2 || est === 3) ? 0 : (await motor("pensar", MS_PROFUNDO)).puntos;
+      } else {
+        await analizarPos(k, MS_PROFUNDO);
+        A.profundo[k] = true;
+      }
+      hechas++;
+    }
+  }
+  completarClases();
+}
+// ¿el número de esta jugada está confirmado? (las dos posiciones revisadas a fondo, o la jugada no cambió nada)
+function confirmada(i) {
+  const x = A.info[i]; if (!x) return false;
+  return (A.profundo && A.profundo[i] && A.profundo[i + 1]) || (x.perdida < 0.05 && Math.abs(x.pAntes - x.pDespues) < 0.05);
+}
 function textoResultado() {
   const n = esc(P.nombre), gana = P.resultado === "1-0" ? "w" : P.resultado === "0-1" ? "b" : null;
   const quien = P.resultado === "*" ? "Partida sin terminar" : gana === null ? "Tablas" : gana === P.color ? `Ganó ${n}` : `Ganó ${esc(P.rival || "MK Chess")}`;
@@ -498,33 +569,29 @@ async function cargar() {
 
   // análisis: se reutiliza si ya estaba hecho para esta partida
   const prev = P.analisis;
-  if (prev && prev.puntos && prev.puntos.length === A.fens.length && prev.ms === MS_POR_POSICION) {
-    A.puntos = prev.puntos; A.mejor = prev.mejor; A.mejorSan = prev.mejorSan;
+  if (prev && prev.puntos && prev.puntos.length === A.fens.length && prev.ms === MS_POR_POSICION && prev.v === VERSION_ANALISIS) {
+    A.puntos = prev.puntos; A.mejor = prev.mejor; A.mejorSan = prev.mejorSan; A.profundo = prev.profundo || []; A.alt = prev.alt || [];
     analizado = A.jugadas.length; completarClases(); terminarAnalisis(); return;
   }
   $("estado").textContent = "Analizando la partida…";
   for (let i = 0; i < A.fens.length; i++) {
-    await motor("ponerFen", A.fens[i]);
-    const est = await motor("estado");
-    if (est === 1) { A.puntos[i] = -MATE; A.mejor[i] = null; }
-    else if (est === 2 || est === 3) { A.puntos[i] = 0; A.mejor[i] = null; }
-    else {
-      const r = await motor("pensar", MS_POR_POSICION);
-      A.puntos[i] = r.puntos; A.mejor[i] = r.jugada; A.mejorSan[i] = await motor("san", r.jugada);
-    }
+    await analizarPos(i, MS_POR_POSICION);
     if (i > 0) { analizado = i; A.info[i - 1] = clasificar(A, i - 1); A.clases[i - 1] = A.info[i - 1].c; }
     $("progreso").firstElementChild.style.width = ((i + 1) / A.fens.length) * 100 + "%";
     $("estado").textContent = `Analizando la partida… ${i + 1} de ${A.fens.length} posiciones`;
     if (i === 0 || i % 2 === 0 || i === A.fens.length - 1) dibujar();
   }
   analizado = A.jugadas.length;
-  if (!P.compartida) Partidas.guardarAnalisis(P.id, { ms: MS_POR_POSICION, puntos: A.puntos, mejor: A.mejor, mejorSan: A.mejorSan });
+  await repasarDudosas();
+  if (!P.compartida) Partidas.guardarAnalisis(P.id, { ms: MS_POR_POSICION, v: VERSION_ANALISIS, puntos: A.puntos, mejor: A.mejor, mejorSan: A.mejorSan, profundo: A.profundo, alt: A.alt });
   terminarAnalisis();
 }
 function completarClases() { for (let i = 0; i < A.jugadas.length; i++) { A.info[i] = clasificar(A, i); A.clases[i] = A.info[i].c; } }
 function terminarAnalisis() {
   $("progreso").style.display = "none";
-  $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición.`;
+  const prof = (A.profundo || []).filter(Boolean).length;
+  $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición` +
+    (prof ? `, y ${prof} posiciones dudosas revisadas a fondo (${MS_PROFUNDO / 1000} s cada una).` : ".");
   resumen(); ply = Math.max(0, Math.min(A.jugadas.length, +new URLSearchParams(location.search).get("j") || 0)); dibujar();
 }
 

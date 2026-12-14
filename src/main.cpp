@@ -135,7 +135,19 @@ static void go_cmd(Position& pos, std::istringstream& is) {
         else if (tok == "depth") is >> lim.depth;
         else if (tok == "nodes") is >> lim.nodes;
         else if (tok == "infinite") lim.infinite = true;
+        else if (tok == "ponder") lim.ponder = true;
+        else if (tok == "searchmoves") {
+            // solo se miran estas jugadas en la raíz: las demás se excluyen
+            std::vector<Move> buscar;
+            std::string mv;
+            while (is >> mv) { Move m = pos.parse_uci(mv); if (m != NO_MOVE) buscar.push_back(m); }
+            MoveList legales;
+            pos.legal_moves(legales);
+            for (int i = 0; i < legales.size; i++)
+                if (std::find(buscar.begin(), buscar.end(), legales.moves[i]) == buscar.end()) lim.excluir.push_back(legales.moves[i]);
+        }
     }
+    Search::pensando_rival = lim.ponder;
     join_search();
     Position copy = pos;
     if (nivel_uci < Nivel::MAXIMO) {
@@ -215,6 +227,7 @@ int main(int argc, char** argv) {
             printf("option name Hash type spin default 64 min 1 max 4096\n");
             printf("option name Threads type spin default 1 min 1 max 256\n");
             printf("option name Move Overhead type spin default 30 min 0 max 5000\n");
+            printf("option name Ponder type check default false\n");
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
             printf("option name Semilla type string default 0\n");
@@ -263,7 +276,11 @@ int main(int argc, char** argv) {
             position_cmd(pos, is);
         } else if (cmd == "go") {
             go_cmd(pos, is);
+        } else if (cmd == "ponderhit") {
+            // el rival jugó lo que esperábamos: lo pensado sirve y desde ahora corre nuestro reloj
+            Search::pensando_rival = false;
         } else if (cmd == "stop") {
+            Search::pensando_rival = false;
             Search::stop = true;
             join_search();
         } else if (cmd == "quit") {

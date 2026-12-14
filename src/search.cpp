@@ -24,15 +24,15 @@ namespace Search {
 // números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
 AJUSTE(rfp_margen, 79, 30, 160, 6);
 AJUSTE(rfp_mejora, 22, 0, 60, 4);
-AJUSTE(rfp_prof, 7, 4, 12, 0.5);
+AJUSTE(rfp_prof, 2, 1, 12, 0.5);
 AJUSTE(nula_base, 3, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
 AJUSTE(nula_div_eval, 200, 80, 400, 15);
-AJUSTE(razor_margen, 313, 100, 600, 25);
+AJUSTE(razor_margen, 900, 100, 2000, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
 AJUSTE(fut_base, 100, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
-AJUSTE(fut_prof, 6, 3, 10, 0.5);
+AJUSTE(fut_prof, 2, 1, 10, 0.5);
 AJUSTE(see_capt, 96, 40, 200, 8);
 AJUSTE(lmr_base_x100, 74, 20, 150, 6);
 AJUSTE(lmr_div_x100, 228, 150, 350, 10);
@@ -48,6 +48,11 @@ AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
 AJUSTE(tiempo_caida, 150, 60, 400, 20);
+// ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
+AJUSTE(probcut_margen, 200, 80, 400, 15);
+AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
+// historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
+AJUSTE(capt_div, 4, 1, 16, 1);
 
 static void init_lmr();
 
@@ -66,6 +71,7 @@ bool cambiar_ajuste(const std::string& nombre, int valor) {
 namespace Search {
 
 std::atomic<bool> stop{false};
+std::atomic<bool> pensando_rival{false};
 
 // ---------------------------------------------------------------- tabla de transposicion
 enum { TT_NONE = 0, TT_EXACT, TT_LOWER, TT_UPPER };
@@ -75,36 +81,61 @@ struct TTEntry {
     int16_t score = 0;
     int16_t eval = 0;
     uint8_t depth = 0;
-    uint8_t flag = TT_NONE;
+    uint8_t flag : 2;
+    uint8_t gen : 6;    // en qué búsqueda se guardó (para reemplazar primero lo viejo)
+    TTEntry() : flag(TT_NONE), gen(0) {}
 };
+// La tabla se arma en grupos de 4 entradas (64 bytes, una línea de caché): cada posición puede quedar en
+// cualquiera de las 4, y al guardar se reemplaza la menos valiosa (la más vieja y menos profunda).
+constexpr int TT_GRUPO = 4;
+static_assert(sizeof(TTEntry) == 16, "cada entrada ocupa 16 bytes");
 static std::vector<TTEntry> tt;
-static U64 tt_mask = 0;
+static U64 tt_mask = 0;     // cantidad de grupos - 1
+static uint8_t tt_gen = 0;
 
 void set_hash(int mb) {
-    size_t n = 1;
+    size_t n = TT_GRUPO;
     while (n * 2 * sizeof(TTEntry) <= size_t(mb) * 1024 * 1024) n *= 2;
     tt.assign(n, TTEntry{});
-    tt_mask = n - 1;
+    tt_mask = n / TT_GRUPO - 1;
 }
 
 static int to_tt(int s, int ply) { return s >= MATE_BOUND ? s + ply : s <= -MATE_BOUND ? s - ply : s; }
 static int from_tt(int s, int ply) { return s >= MATE_BOUND ? s - ply : s <= -MATE_BOUND ? s + ply : s; }
 
+static inline TTEntry* tt_grupo(U64 key) { return &tt[(key & tt_mask) * TT_GRUPO]; }
+
 static TTEntry* tt_probe(U64 key, bool& hit) {
-    TTEntry* e = &tt[key & tt_mask];
-    hit = e->key == key && e->flag != TT_NONE;
-    return e;
+    TTEntry* g = tt_grupo(key);
+    for (int i = 0; i < TT_GRUPO; i++)
+        if (g[i].key == key && g[i].flag != TT_NONE) { hit = true; return &g[i]; }
+    hit = false;
+    return g;
 }
 
+// valor de una entrada para decidir cuál se reemplaza: profundidad, menos 8 por cada búsqueda de antigüedad
+static inline int tt_valor(const TTEntry& e) { return e.depth - 8 * ((tt_gen - e.gen) & 63); }
+
 static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, int ply) {
-    TTEntry* e = &tt[key & tt_mask];
-    if (e->key != key || depth >= e->depth - 2 || flag == TT_EXACT) {
+    TTEntry* g = tt_grupo(key);
+    TTEntry* e = nullptr;
+    for (int i = 0; i < TT_GRUPO && !e; i++)
+        if (g[i].key == key && g[i].flag != TT_NONE) e = &g[i];
+    for (int i = 0; i < TT_GRUPO && !e; i++)
+        if (g[i].flag == TT_NONE) e = &g[i];
+    if (!e) {
+        e = &g[0];
+        for (int i = 1; i < TT_GRUPO; i++)
+            if (tt_valor(g[i]) < tt_valor(*e)) e = &g[i];
+    }
+    if (e->key != key || depth >= e->depth - 2 || flag == TT_EXACT || e->gen != (tt_gen & 63)) {
         if (m != NO_MOVE || e->key != key) e->move = m;
         e->key = key;
         e->score = int16_t(to_tt(score, ply));
         e->eval = int16_t(eval);
         e->depth = uint8_t(std::max(depth, 0));
         e->flag = uint8_t(flag);
+        e->gen = tt_gen & 63;
     }
 }
 
@@ -123,6 +154,8 @@ struct Hilo {
     int history_tbl[2][64][64];
     // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
     int16_t cont_hist[2][12 * 64][12 * 64];
+    // historial de capturas: qué tan seguido una captura (pieza, destino, víctima) produjo un corte
+    int capt_hist[12][64][6];
     Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
     int ply_pt[MAX_PLY + 2];         // pieza*64+destino de la jugada hecha en cada ply (-1 = nula)
     Move pv_table[MAX_PLY + 1][MAX_PLY + 1];
@@ -138,6 +171,7 @@ struct Hilo {
     void limpiar() {
         std::memset(history_tbl, 0, sizeof(history_tbl));
         std::memset(cont_hist, 0, sizeof(cont_hist));
+        std::memset(capt_hist, 0, sizeof(capt_hist));
         std::fill(std::begin(countermove), std::end(countermove), NO_MOVE);
         std::memset(killers, 0, sizeof(killers));
         std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
@@ -207,20 +241,29 @@ void set_threads(int n) { num_hilos = std::max(1, std::min(n, 256)); }
 
 static void check_time() {
     if ((th->nodes & 2047) == 0) {
-        if (hard_ms > 0 && elapsed() >= hard_ms) stop = true;
+        // mientras piensa en el tiempo del rival el reloj propio no corre: no se corta por tiempo
+        if (hard_ms > 0 && !pensando_rival && elapsed() >= hard_ms) stop = true;
     }
     if (node_limit && th->nodes >= node_limit) stop = true;
 }
 
 // ---------------------------------------------------------------- intercambio estatico (SEE)
-static const int SEE_VAL[6] = {100, 320, 330, 500, 950, 20000};
+// valores de las piezas para ordenar y filtrar capturas: arrancan en los clásicos, pero los ajusta el SPSA
+// según lo que gana el motor (no son conocimiento humano fijo)
+AJUSTE(see_peon, 100, 60, 160, 8);
+AJUSTE(see_caballo, 320, 220, 450, 15);
+AJUSTE(see_alfil, 330, 220, 450, 15);
+AJUSTE(see_torre, 500, 380, 700, 20);
+AJUSTE(see_dama, 950, 750, 1300, 30);
+static int* const SEE_PTR[6] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama, nullptr};
+static inline int SEE_V(int pt) { return pt == KING ? 20000 : *SEE_PTR[pt]; }
 
 static int see(const Position& pos, Move m) {
     int from = move_from(m), to = move_to(m), flag = move_flag(m);
     if (flag == KING_CASTLE || flag == QUEEN_CASTLE) return 0;
     int gain[32], d = 0;
     U64 occ = pos.all();
-    gain[0] = flag == EP_CAPTURE ? SEE_VAL[PAWN] : (pos.board[to] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[to])]);
+    gain[0] = flag == EP_CAPTURE ? SEE_V(PAWN) : (pos.board[to] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[to])));
     if (flag == EP_CAPTURE) occ ^= bit(to ^ 8);
     int apt = ptype(pos.board[from]);
     U64 from_set = bit(from);
@@ -230,7 +273,7 @@ static int see(const Position& pos, Move m) {
     U64 attackers = pos.attackers_to(to, occ);
     do {
         d++;
-        gain[d] = SEE_VAL[apt] - gain[d - 1];
+        gain[d] = SEE_V(apt) - gain[d - 1];
         if (std::max(-gain[d - 1], gain[d]) < 0) break;
         attackers ^= from_set;
         occ ^= from_set;
@@ -248,6 +291,16 @@ static int see(const Position& pos, Move m) {
 }
 
 // ---------------------------------------------------------------- orden de jugadas
+static inline int victima(const Position& pos, Move m) {
+    return move_flag(m) == EP_CAPTURE ? PAWN : ptype(pos.board[move_to(m)]);
+}
+static inline int& capt_ref(const Position& pos, Move m) {
+    return th->capt_hist[pos.board[move_from(m)]][move_to(m)][victima(pos, m)];
+}
+static void update_capt(const Position& pos, Move m, int bonus) {
+    int& h = capt_ref(pos, m);
+    h += bonus - h * std::abs(bonus) / 16384;
+}
 static int quiet_stat(const Position& pos, Move m, int ply) {
     int pt = pieza_destino(pos, m), s = th->history_tbl[pos.side][move_from(m)][move_to(m)];
     if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt];
@@ -262,9 +315,8 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         int s;
         if (m == tt_move) s = 1 << 30;
         else if (is_capture(m)) {
-            int victim = move_flag(m) == EP_CAPTURE ? PAWN : ptype(pos.board[move_to(m)]);
-            int attacker = ptype(pos.board[move_from(m)]);
-            int mvv = SEE_VAL[victim] * 10 - attacker;
+            int victim = victima(pos, m);
+            int mvv = SEE_V(victim) * 16 + capt_ref(pos, m) / capt_div;
             s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
@@ -336,7 +388,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         Move m = pick(list, i);
         if (!in_check) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
-            int gain = move_flag(m) == EP_CAPTURE ? 100 : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_VAL[ptype(pos.board[move_to(m)])]);
+            int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
             if (is_promo(m)) gain += 800;
             if (stand + gain + qs_delta <= alpha) continue;  // poda delta
         }
@@ -432,6 +484,29 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             int s = qsearch(pos, alpha, beta, ply);
             if (s < alpha) return s;
         }
+        // ProbCut: una captura buena que con una búsqueda corta supera beta por bastante casi seguro corta
+        int rbeta = beta + probcut_margen;
+        if (depth >= probcut_prof && std::abs(beta) < MATE_BOUND &&
+            !(hit && tt_depth >= depth - 3 && tt_score < rbeta)) {
+            MoveList caps;
+            pos.generate(caps, true);
+            score_moves(pos, caps, tt_move, ply);
+            for (int i = 0; i < caps.size; i++) {
+                Move m = pick(caps, i);
+                if (!is_capture(m) && !is_promo(m)) continue;
+                if (see(pos, m) < rbeta - eval) continue;
+                th->ply_pt[ply] = pieza_destino(pos, m);
+                if (!pos.do_legal(m)) continue;
+                int s = -qsearch(pos, -rbeta, -rbeta + 1, ply + 1);
+                if (s >= rbeta) s = -search(pos, -rbeta, -rbeta + 1, depth - 4, ply + 1, true);
+                pos.undo_move();
+                if (stop) return 0;
+                if (s >= rbeta) {
+                    tt_store(pos.key, m, s, raw_eval, depth - 3, TT_LOWER, ply);
+                    return s;
+                }
+            }
+        }
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
     if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
@@ -447,6 +522,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     Move quiets[256];
     int quiets_pt[256];
     int nquiets = 0;
+    Move capts[64];
+    int ncapts = 0;
 
     for (int i = 0; i < list.size; i++) {
         Move m = pick(list, i);
@@ -456,9 +533,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
         if (!root && best > -MATE_BOUND && !in_check) {
             if (quiet) {
-                // poda por cantidad de jugadas tardias
                 if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
-                // poda de futilidad
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
             } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
                 continue;
@@ -522,6 +597,9 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 th->pv_len[ply] = std::max(th->pv_len[ply + 1], ply + 1);
                 if (score >= beta) {
                     flag = TT_LOWER;
+                    int bonus_c = std::min(depth * depth * hist_mult, hist_max);
+                    if (!quiet) update_capt(pos, m, bonus_c);
+                    for (int q = 0; q < ncapts; q++) update_capt(pos, capts[q], -bonus_c);
                     if (quiet) {
                         if (th->killers[ply][0] != m) {
                             th->killers[ply][1] = th->killers[ply][0];
@@ -541,6 +619,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             }
         }
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
+        else if (!quiet && is_capture(m) && ncapts < 64) capts[ncapts++] = m;
     }
 
     if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : 0;
@@ -580,7 +659,15 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
     // vueltas, cuánto bajó la evaluación y qué parte de la búsqueda se llevó la mejor jugada
     Move mejor_antes = NO_MOVE;
     double cambios = 0, media = 0;
-    for (int depth = 1 + (id & 1); depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+    // los ayudantes se saltean algunas profundidades, cada uno con otro patrón: así no buscan todos lo mismo
+    // al mismo tiempo y la tabla compartida se llena con resultados de profundidades distintas
+    static const int SALTO_TAM[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+    static const int SALTO_FASE[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
+    for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
+        if (id > 0) {
+            int k = (id - 1) % 20;
+            if (((depth + SALTO_FASE[k]) / SALTO_TAM[k]) % 2) continue;
+        }
         th->seldepth = 0;
         int alpha = -INF, beta = INF, delta = asp_delta;
         if (depth >= 5) {
@@ -610,7 +697,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
         res.depth = depth;
         res.pv.assign(th->pv_table[0], th->pv_table[0] + th->pv_len[0]);
         if (verbose && id == 0) print_info(depth, s);
-        if (id == 0 && soft_ms > 0) {
+        if (id == 0 && soft_ms > 0 && !pensando_rival) {
             if (depth > 1 && res.best != mejor_antes) cambios += 1;
             mejor_antes = res.best;
             double factor = 1.0;
@@ -640,6 +727,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
 SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     start_time = Clock::now();
     th = &hilo(0);
+    tt_gen = (tt_gen + 1) & 63;
     pos.nn_sync();
     stop = false;
     node_limit = lim.nodes;
@@ -689,6 +777,10 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     }
 #endif
     iterar(pos, lim, verbose, 0, legal, res);
+    // UCI: pensando en el tiempo del rival no se puede contestar antes del "ponderhit" o "stop"
+#ifndef __wasm__
+    while (pensando_rival && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
     stop = true;   // el hilo principal terminó: los ayudantes también paran
 #ifndef __wasm__
     for (auto& t : ayudantes) t.join();

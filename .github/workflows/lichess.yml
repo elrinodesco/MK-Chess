@@ -16,6 +16,7 @@ concurrency:
 permissions:
   contents: write   # para guardar las partidas de Lichess como datos de entrenamiento
   actions: write
+  issues: write     # para avisar si algo anduvo mal en las partidas
 
 jobs:
   jugar:
@@ -45,6 +46,8 @@ jobs:
           esac
       - name: Preparar lichess-bot
         if: steps.tok.outputs.hay == 'si'
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
         run: |
           git clone -q --depth 1 https://github.com/lichess-bot-devs/lichess-bot lb
           pip install -q -r lb/requirements.txt
@@ -69,7 +72,7 @@ jobs:
           c["engine"]["dir"] = os.path.abspath(".")
           c["engine"]["name"] = "mkchess"
           c["engine"]["working_dir"] = os.path.abspath(".")   # ahí están red.nnue y weights.txt
-          c["engine"]["ponder"] = False   # el motor no piensa en el tiempo del rival (todavía)
+          c["engine"]["ponder"] = True   # piensa en el tiempo del rival (go ponder / ponderhit)
           # todos los núcleos de la máquina (Lazy SMP) y 1 GB de tabla (la máquina tiene 16 GB)
           c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
           # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)
@@ -99,6 +102,23 @@ jobs:
           m["opponent_min_rating"] = 600
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
+          # a quién desafía: mientras Lichess diga que su rating blitz es provisorio, a cualquier bot. Cuando
+          # deja de serlo, prefiere rivales de su rating para arriba (rating_preference "high") y como mucho
+          # 150 puntos por debajo, para no regalar rating ni perder tiempo con rivales mucho más débiles.
+          # Los desafíos que recibe los acepta de cualquiera, igual que antes.
+          import json, urllib.request
+          try:
+              req = urllib.request.Request("https://lichess.org/api/account",
+                                           headers={"Authorization": "Bearer " + os.environ["TOKEN"]})
+              blitz = json.load(urllib.request.urlopen(req, timeout=30)).get("perfs", {}).get("blitz", {})
+          except Exception as e:
+              print("no pude leer el rating:", e); blitz = {}
+          if blitz and not blitz.get("prov", True):
+              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 150)
+              m["rating_preference"] = "high"
+              print(f"rating blitz {blitz['rating']} (definitivo): desafía de {m['opponent_min_rating']} para arriba, prefiere más fuertes")
+          else:
+              print(f"rating blitz provisorio ({blitz.get('rating', '?')}): desafía a cualquier bot")
           # saludos neutros: no cuentan cómo está hecho el motor
           c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
                            "hello_spectators": "Motor de ajedrez desarrollado por Matías König", "goodbye_spectators": "¡Gracias por mirar!"}
@@ -108,6 +128,7 @@ jobs:
         if: steps.tok.outputs.hay == 'si'
         env:
           LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           date +%s000 > desde.txt   # desde cuándo buscar las partidas de esta tanda
           # torneos: se anota solo a los de scripts/lichess_torneos.txt (links de arena o suizo que acepten
@@ -121,10 +142,23 @@ jobs:
               sleep 600
             done ) &
           TORNEOS=$!
+          # actualización automática: cada 2 minutos mira si en main cambió el motor, la red o este archivo
+          # (por ejemplo al aceptar un PR). Si cambió, le pide al bot que termine las partidas que está
+          # jugando sin aceptar nuevas; al salir, "Seguir jugando" arranca otra tanda con la versión nueva.
+          ( while sleep 120; do
+              CAMBIOS=$(gh api "repos/${{ github.repository }}/compare/${{ github.sha }}...main" --jq '.files[].filename' 2>/dev/null \
+                | grep -E '^(src/|red\.nnue$|weights\.txt$|Makefile$|\.github/workflows/lichess\.yml$)' | head -5)
+              if [ -n "$CAMBIOS" ]; then
+                echo "Hay una versión nueva en main ($CAMBIOS): termina las partidas en curso y se reinicia."
+                pkill -INT -f "^python3 lichess-bot.py" || true   # solo el bot (no "timeout", que reenviaría la señal)
+                break
+              fi
+            done ) &
+          VIGIA=$!
           cd lb
           # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
           timeout -s INT 19200 python3 lichess-bot.py || true
-          pkill -P $TORNEOS || true; kill $TORNEOS 2>/dev/null || true
+          for p in $TORNEOS $VIGIA; do pkill -P $p || true; kill $p 2>/dev/null || true; done
       - name: Aprender de las partidas jugadas
         # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
         # 12 veces más larga que la de las partidas contra sí mismo (60.000 nodos) y las guarda en la release
@@ -151,12 +185,32 @@ jobs:
           print("partidas de Lichess:", n)
           PY
           [ -s lichess.txt ] || { echo "No hubo partidas en esta tanda."; exit 0; }
-          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt
-          ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt
+          # control de problemas: derrotas por tiempo, abandonos, caídas de rating y errores graves repetidos.
+          # Si encuentra algo, abre un aviso (issue) en GitHub con el detalle.
+          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 criticas.txt banco_${{ github.run_id }}.txt > informe.md 2> medida.txt || true
+          cat medida.txt; grep MEDIDA medida.txt >> "$GITHUB_STEP_SUMMARY" || true
+          cat informe.md
+          if [ -s informe.md ]; then
+            gh api repos/${{ github.repository }}/issues -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" \
+              -F body=@informe.md -f "labels[]=lichess" >/dev/null || gh api repos/${{ github.repository }}/issues \
+              -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" -F body=@informe.md >/dev/null || true
+          fi
+          # medición: ¿conviene predecir la jugada del rival con sus partidas anteriores? (no cambia el juego)
+          timeout 1800 python3 scripts/medir_rival.py lichess.pgn "$U" ./mkchess "$TOKEN" 100000 15 > rival_${{ github.run_id }}.md || true
+          cat rival_${{ github.run_id }}.md; cat rival_${{ github.run_id }}.md >> "$GITHUB_STEP_SUMMARY" || true
+          # todas las posiciones de todas las partidas (ganadas, perdidas y tablas, jugadas del bot y del
+          # rival), más las posiciones críticas (justo antes de un error grave de cualquiera de los dos)
+          # repetidas 5 veces para que pesen más
+          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt todas
+          touch criticas.txt
+          ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt criticas.txt criticas.txt criticas.txt criticas.txt criticas.txt
           gzip -9 lichess_${{ github.run_id }}.bin
           gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
             --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
           gh release upload partidas-lichess lichess_${{ github.run_id }}.bin.gz --clobber
+          # errores graves del bot: pasan al banco fijo que usa el banco de pruebas (probar.yml)
+          [ -s banco_${{ github.run_id }}.txt ] && gh release upload partidas-lichess banco_${{ github.run_id }}.txt --clobber || true
+          [ -s rival_${{ github.run_id }}.md ] && gh release upload partidas-lichess rival_${{ github.run_id }}.md --clobber || true
       - name: Seguir jugando
         if: always() && steps.tok.outputs.hay == 'si'
         env:
