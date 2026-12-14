@@ -62,7 +62,12 @@ def cargar(args):
     if args.datos == "todos":
         lista = sorted(bajar_lista("datos-red"), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
         archivos += [bajar(n, u) for n, u in lista[-args.rondas:]]
-    d = np.concatenate([np.fromfile(a, dtype=REG) for a in archivos])
+    # se arma de una sola vez (sin copiar dos veces en memoria)
+    tam = [os.path.getsize(a) // REG.itemsize for a in archivos]
+    d = np.empty(sum(tam), REG)
+    o = 0
+    for a, t in zip(archivos, tam):
+        d[o:o + t] = np.fromfile(a, dtype=REG, count=t); o += t
     print(f"{len(d):,} posiciones de {len(archivos)} archivos", flush=True)
     return d
 
