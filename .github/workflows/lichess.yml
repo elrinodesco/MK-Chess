@@ -57,9 +57,8 @@ jobs:
           c["engine"]["ponder"] = False   # el motor no piensa en el tiempo del rival (todavía)
           # todos los núcleos de la máquina (Lazy SMP) y 1 GB de tabla (la máquina tiene 16 GB)
           c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
-          c["engine"]["draw_or_resign"]["resign_enabled"] = True
-          c["engine"]["draw_or_resign"]["resign_score"] = -1000
-          c["engine"]["draw_or_resign"]["resign_moves"] = 5
+          # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)
+          c["engine"]["draw_or_resign"]["resign_enabled"] = False
           c["challenge"]["concurrency"] = 1
           c["challenge"]["accept_bot"] = True
           c["challenge"]["time_controls"] = ["bullet", "blitz", "rapid"]
