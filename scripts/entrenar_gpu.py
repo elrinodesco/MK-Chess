@@ -13,6 +13,7 @@ Opciones:
   --rondas N       cuántos archivos de partidas a 5.000 nodos sumar con --datos todos (por defecto 40)
   --neuronas N     neuronas por lado (por defecto 512; el motor acepta hasta 512)
   --salida F       archivo de la red (por defecto red_gpu.nnue)
+  --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
 
 Los datos se bajan solos de los releases públicos del repositorio (no hace falta cuenta de GitHub).
 Al terminar queda red_gpu.nnue: subila al chat del proyecto y la pruebo contra el motor actual.
@@ -62,12 +63,19 @@ def cargar(args):
     if args.datos == "todos":
         lista = sorted(bajar_lista("datos-red"), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
         archivos += [bajar(n, u) for n, u in lista[-args.rondas:]]
-    # se arma de una sola vez (sin copiar dos veces en memoria)
+    # se arma de una sola vez (sin copiar dos veces en memoria). Con --max se toma de cada archivo su parte
+    # al azar, para PCs con poca memoria RAM
     tam = [os.path.getsize(a) // REG.itemsize for a in archivos]
-    d = np.empty(sum(tam), REG)
+    frac = min(1.0, args.max / sum(tam)) if args.max else 1.0
+    rng = np.random.default_rng(7)
+    d = np.empty(sum(int(t * frac) for t in tam), REG)
     o = 0
     for a, t in zip(archivos, tam):
-        d[o:o + t] = np.fromfile(a, dtype=REG, count=t); o += t
+        k = int(t * frac)
+        m = np.memmap(a, dtype=REG, mode="r")
+        d[o:o + k] = m[np.sort(rng.choice(t, k, replace=False))] if k < t else m[:]
+        o += k
+        del m
     print(f"{len(d):,} posiciones de {len(archivos)} archivos", flush=True)
     return d
 
@@ -150,6 +158,7 @@ def main():
     ap.add_argument("--rondas", type=int, default=40)
     ap.add_argument("--neuronas", type=int, default=512)
     ap.add_argument("--salida", default="red_gpu.nnue")
+    ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
     ap.add_argument("--lote", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=1e-3)
     a = ap.parse_args()
@@ -159,7 +168,7 @@ def main():
     d = cargar(a)
     rng = np.random.default_rng(1)
     rng.shuffle(d)
-    nval = min(500000, len(d) // 50)
+    nval = min(200000, len(d) // 50)
     val, d = d[:nval], d[nval:]
     vval = a_tensores(val, dev)
     red = Red(a.neuronas).to(dev)
