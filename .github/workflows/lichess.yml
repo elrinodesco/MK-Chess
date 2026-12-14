@@ -1,0 +1,96 @@
+# MK Chess juega en Lichess como cuenta BOT (paso 6 del plan). Usa el programa oficial lichess-bot
+# (github.com/lichess-bot-devs/lichess-bot) con nuestro motor. Cada corrida juega ~5 h 20 min, termina las
+# partidas que tenga en curso y lanza la siguiente, así el bot queda siempre conectado.
+# Necesita el secreto LICHESS_TOKEN (token de la cuenta del bot con el permiso bot:play).
+name: Lichess
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 */6 * * *"   # respaldo por si la cadena se corta
+
+concurrency:
+  group: lichess
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  jugar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: ¿Hay token?
+        id: tok
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "Falta el secreto LICHESS_TOKEN: no se juega."; echo "hay=no" >> "$GITHUB_OUTPUT"; else echo "hay=si" >> "$GITHUB_OUTPUT"; fi
+      - name: Compilar el motor
+        if: steps.tok.outputs.hay == 'si'
+        run: make CXXFLAGS="-O3 -march=x86-64-v3 -std=c++17 -DNDEBUG"
+      - name: Convertir la cuenta en BOT (solo la primera vez)
+        if: steps.tok.outputs.hay == 'si'
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          TITULO=$(curl -s -H "Authorization: Bearer $TOKEN" https://lichess.org/api/account | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('title',''), d.get('username',''))")
+          echo "Cuenta: $TITULO"
+          case "$TITULO" in
+            BOT*) echo "Ya es una cuenta BOT." ;;
+            *) curl -sf -X POST -H "Authorization: Bearer $TOKEN" https://lichess.org/api/bot/account/upgrade && echo "Cuenta convertida en BOT." || { echo "No se pudo convertir (¿la cuenta ya jugó partidas?)"; exit 1; } ;;
+          esac
+      - name: Preparar lichess-bot
+        if: steps.tok.outputs.hay == 'si'
+        run: |
+          git clone -q --depth 1 https://github.com/lichess-bot-devs/lichess-bot lb
+          pip install -q -r lb/requirements.txt
+          python3 - <<'PY'
+          import yaml, os
+          c = yaml.safe_load(open("lb/config.yml.default"))
+          c["engine"]["dir"] = os.path.abspath(".")
+          c["engine"]["name"] = "mkchess"
+          c["engine"]["working_dir"] = os.path.abspath(".")   # ahí están red.nnue y weights.txt
+          c["engine"]["ponder"] = False   # el motor no piensa en el tiempo del rival (todavía)
+          c["engine"]["uci_options"] = {"Hash": 256}
+          c["engine"]["draw_or_resign"]["resign_enabled"] = True
+          c["engine"]["draw_or_resign"]["resign_score"] = -1000
+          c["engine"]["draw_or_resign"]["resign_moves"] = 5
+          c["challenge"]["concurrency"] = 1
+          c["challenge"]["accept_bot"] = True
+          c["challenge"]["time_controls"] = ["bullet", "blitz", "rapid"]
+          c["challenge"]["modes"] = ["casual", "rated"]
+          c["challenge"]["max_base"] = 900
+          c["challenge"]["min_base"] = 60
+          c["challenge"]["variants"] = ["standard"]
+          c["quit_after_all_games_finish"] = True
+          c["move_overhead"] = 1000
+          # cuando no tiene partidas, desafía a otros bots (así tiene ELO real de Lichess)
+          m = c["matchmaking"]
+          m["allow_matchmaking"] = True
+          m["challenge_timeout"] = 5
+          m["challenge_initial_time"] = [180, 300]
+          m["challenge_increment"] = [2, 3]
+          m["challenge_mode"] = "rated"
+          m["opponent_rating_difference"] = 400
+          m["challenge_filter"] = "coarse"
+          c["greeting"] = {"hello": "Hola, soy MK Chess, un motor hecho desde cero. ¡Suerte!", "goodbye": "Gracias por la partida.",
+                           "hello_spectators": "MK Chess: motor propio, alfa-beta + red neuronal.", "goodbye_spectators": "¡Gracias por mirar!"}
+          yaml.safe_dump(c, open("lb/config.yml", "w"), allow_unicode=True)
+          PY
+      - name: Jugar en Lichess (~5 h 20 min)
+        if: steps.tok.outputs.hay == 'si'
+        env:
+          LICHESS_BOT_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          cd lb
+          # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
+          timeout -s INT 19200 python3 lichess-bot.py || true
+      - name: Seguir jugando
+        if: always() && steps.tok.outputs.hay == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run lichess.yml --ref main
