@@ -7,7 +7,9 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
-#include <thread>
+#ifndef __wasm__
+#include <thread>   // en el navegador (WebAssembly) se busca con un solo hilo
+#endif
 #include <vector>
 #include "eval.h"
 #include "ajustes.h"
@@ -637,8 +639,8 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
         if (!root_excluir || !excluida(legal.moves[i])) res.best = legal.moves[i];
     if (res.best == NO_MOVE) { root_excluir = nullptr; return res; }
 
+#ifndef __wasm__
     std::vector<std::thread> ayudantes;
-#ifndef __EMSCRIPTEN__
     std::vector<SearchResult> res_ayud(num_hilos);
     std::vector<Position> copias(num_hilos, pos);   // cada ayudante busca sobre su propia copia
     for (int k = 1; k < num_hilos; k++) {
@@ -651,7 +653,9 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
 #endif
     iterar(pos, lim, verbose, 0, legal, res);
     stop = true;   // el hilo principal terminó: los ayudantes también paran
+#ifndef __wasm__
     for (auto& t : ayudantes) t.join();
+#endif
     res.nodes = 0;
     for (int k = 0; k < num_hilos; k++) res.nodes += hilo(k).nodes;
     root_excluir = nullptr;
