@@ -348,13 +348,16 @@ int aperturas(int argc, char** argv) {
     return 0;
 }
 
-//   mkchess etiquetar <pesos|-> <nodos> <entrada> <salida>
+//   mkchess etiquetar <pesos|-> <nodos> <entrada> <salida> [todas]
+// Con "todas" se usan todas las posiciones de cada partida (por ejemplo las de Lichess, que son pocas y
+// valiosas); sin eso, 1 de cada 3 (partidas humanas de la página).
 // Partidas jugadas por personas en la pagina: "#H <fen inicial>" y en la linea siguiente las jugadas (uci).
 // No se confia en nada de lo que llega: se reproducen las jugadas (las ilegales cortan la partida) y cada
 // posicion elegida se evalua con una busqueda propia. El objetivo de aprendizaje sale de esa evaluacion,
 // no del resultado de la partida.
 int etiquetar(int argc, char** argv) {
-    if (argc < 6) { fprintf(stderr, "uso: etiquetar <pesos|-> <nodos> <entrada> <salida>\n"); return 1; }
+    if (argc < 6) { fprintf(stderr, "uso: etiquetar <pesos|-> <nodos> <entrada> <salida> [todas]\n"); return 1; }
+    bool todas = argc > 6 && std::string(argv[6]) == "todas";
     load_weights(argv[2]);
     Search::set_hash(4);
     uint64_t nodes = strtoull(argv[3], nullptr, 10);
@@ -378,7 +381,7 @@ int etiquetar(int argc, char** argv) {
             if (m == NO_MOVE) break;
             pos.do_move(m);
             ply++;
-            if (ply < 8 || pos.in_check() || rng_next(rng) % 3) continue;  // ~1 de cada 3 posiciones
+            if (ply < 8 || pos.in_check() || (!todas && rng_next(rng) % 3)) continue;  // ~1 de cada 3 posiciones
             MoveList list;
             pos.legal_moves(list);
             if (list.size == 0) break;

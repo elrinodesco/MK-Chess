@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Revisa las partidas del bot en Lichess y escribe un informe con lo que anduvo mal.
 
-uso: revisar_partidas.py <partidas.pgn> <usuario_bot> <motor> [nodos]
+uso: revisar_partidas.py <partidas.pgn> <usuario_bot> <motor> [nodos] [criticas.txt]
 
 Busca: derrotas por tiempo, abandonos/desconexiones, partidas cortadas, cambio de rating de la tanda y
 errores graves (jugadas del bot que, según una búsqueda más larga de nuestro motor, empeoran la posición
 250 centipeones o más). Los errores se agrupan por fase (apertura, medio juego, final) para ver si se
 repiten. Si no hay nada para avisar, el informe queda vacío.
+
+Con [criticas.txt] además guarda las posiciones críticas (justo antes de un error grave, sea del bot o del
+rival) con la evaluación de la mejor jugada, en el formato de "mkchess redbin" (fen;puntos_blancas;resultado),
+para que la red las estudie con más peso.
 """
+import math
 import sys
 import chess
 import chess.engine
@@ -15,6 +20,8 @@ import chess.pgn
 
 pgn, bot, motor = sys.argv[1], sys.argv[2].lower(), sys.argv[3]
 nodos = int(sys.argv[4]) if len(sys.argv) > 4 else 300000
+salida_criticas = open(sys.argv[5], "w") if len(sys.argv) > 5 else None
+criticas = 0
 UMBRAL = 250
 
 def fase(b):
@@ -56,22 +63,39 @@ with open(pgn) as f:
         if term == "Rules infraction":
             avisos.append(f"Lichess marcó una infracción: {sitio}")
         # errores graves del bot
+        # se analizan las jugadas de los dos: los errores del bot (cómo pierde) y los del rival (cómo gana)
         b = g.board()
+        ant = None
         for ply, mv in enumerate(g.mainline_moves()):
-            if b.turn == yo and not b.is_check() and len(list(b.legal_moves)) > 1:
-                antes = eng.analyse(b, chess.engine.Limit(nodes=nodos))
-                pa = puntos(antes, yo)
+            quien = b.turn
+            if not b.is_check() and len(list(b.legal_moves)) > 1:
+                antes = ant if ant is not None else eng.analyse(b, chess.engine.Limit(nodes=nodos))
+                pa = puntos(antes, quien)
                 b2 = b.copy(); b2.push(mv)
+                ant = None
                 if not b2.is_game_over():
                     despues = eng.analyse(b2, chess.engine.Limit(nodes=nodos))
-                    pd = puntos(despues, yo)
+                    ant = despues
+                    pd = -puntos(despues, not quien)
                     if pa > -300 and pd < 5000 and pa - pd >= UMBRAL:
                         mejor = antes.get("pv", [None])[0]
-                        errores.append((fase(b), f"{sitio}#{ply + 1}: jugó {b.san(mv)}"
-                                        f"{' (mejor ' + b.san(mejor) + ')' if mejor else ''}, "
-                                        f"de {pa:+d} a {pd:+d} cp ({fase(b)})"))
+                        if quien == yo:
+                            errores.append((fase(b), f"{sitio}#{ply + 1}: jugó {b.san(mv)}"
+                                            f"{' (mejor ' + b.san(mejor) + ')' if mejor else ''}, "
+                                            f"de {pa:+d} a {pd:+d} cp ({fase(b)})"))
+                        # posición crítica para entrenar (solo si es tranquila: la mejor jugada no captura)
+                        if salida_criticas and mejor and not b.is_capture(mejor) and not mejor.promotion \
+                                and abs(pa) < 3000:
+                            pb = pa if quien == chess.WHITE else -pa
+                            salida_criticas.write(f"{b.fen()};{pb};{1 / (1 + math.exp(-pb * math.log(10) / 400)):.6f}\n")
+                            criticas += 1
+            else:
+                ant = None
             b.push(mv)
 eng.quit()
+if salida_criticas:
+    salida_criticas.close()
+    print(f"posiciones críticas guardadas: {criticas}", file=sys.stderr)
 
 if rating_ini is not None and rating_fin is not None and rating_fin - rating_ini <= -50:
     avisos.append(f"El rating bajó {rating_ini - rating_fin} puntos en esta tanda ({rating_ini} → {rating_fin}).")

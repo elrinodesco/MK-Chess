@@ -149,15 +149,19 @@ jobs:
           [ -s lichess.txt ] || { echo "No hubo partidas en esta tanda."; exit 0; }
           # control de problemas: derrotas por tiempo, abandonos, caídas de rating y errores graves repetidos.
           # Si encuentra algo, abre un aviso (issue) en GitHub con el detalle.
-          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 > informe.md || true
+          python3 scripts/revisar_partidas.py lichess.pgn "$U" ./mkchess 300000 criticas.txt > informe.md || true
           cat informe.md
           if [ -s informe.md ]; then
             gh api repos/${{ github.repository }}/issues -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" \
               -F body=@informe.md -f "labels[]=lichess" >/dev/null || gh api repos/${{ github.repository }}/issues \
               -f title="Lichess: revisar partidas de la tanda ${{ github.run_id }}" -F body=@informe.md >/dev/null || true
           fi
-          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt
-          ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt
+          # todas las posiciones de todas las partidas (ganadas, perdidas y tablas, jugadas del bot y del
+          # rival), más las posiciones críticas (justo antes de un error grave de cualquiera de los dos)
+          # repetidas 5 veces para que pesen más
+          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt todas
+          touch criticas.txt
+          ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt criticas.txt criticas.txt criticas.txt criticas.txt criticas.txt
           gzip -9 lichess_${{ github.run_id }}.bin
           gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
             --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
