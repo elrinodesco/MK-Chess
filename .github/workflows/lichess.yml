@@ -49,6 +49,21 @@ jobs:
         run: |
           git clone -q --depth 1 https://github.com/lichess-bot-devs/lichess-bot lb
           pip install -q -r lb/requirements.txt
+          # tablas: nunca las ofrece; solo acepta una oferta del rival si su propia búsqueda ve mate en contra
+          # (partida perdida con total seguridad). Se cambia una línea del programa lichess-bot para eso.
+          python3 - <<'PY'
+          p = "lb/lib/engine_wrapper.py"
+          s = open(p).read()
+          viejo = "        return self.offer_draw_or_resign(result, board)\n"
+          nuevo = ("        result = self.offer_draw_or_resign(result, board)\n"
+                   "        sc = result.info.get(\"score\")\n"
+                   "        perdido = sc is not None and sc.relative.is_mate() and (sc.relative.mate() or 0) < 0\n"
+                   "        result.draw_offered = bool(draw_offered and perdido)\n"
+                   "        return result\n")
+          assert s.count(viejo) == 1, "cambió lichess-bot: revisar la regla de tablas"
+          open(p, "w").write(s.replace(viejo, nuevo))
+          print("regla de tablas aplicada")
+          PY
           python3 - <<'PY'
           import yaml, os
           c = yaml.safe_load(open("lb/config.yml.default"))
@@ -60,7 +75,7 @@ jobs:
           c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
           # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)
           c["engine"]["draw_or_resign"]["resign_enabled"] = False
-          # nunca ofrece ni acepta tablas (sí puede haber tablas por reglas: repetición, ahogado, 50 jugadas)
+          # nunca ofrece tablas por su cuenta (ver la regla de tablas más arriba)
           c["engine"]["draw_or_resign"]["offer_draw_enabled"] = False
           c["engine"]["draw_or_resign"]["offer_draw_for_egtb_zero"] = False
           c["engine"]["draw_or_resign"]["resign_for_egtb_minus_two"] = False
