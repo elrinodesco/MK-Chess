@@ -76,36 +76,61 @@ struct TTEntry {
     int16_t score = 0;
     int16_t eval = 0;
     uint8_t depth = 0;
-    uint8_t flag = TT_NONE;
+    uint8_t flag : 2;
+    uint8_t gen : 6;    // en qué búsqueda se guardó (para reemplazar primero lo viejo)
+    TTEntry() : flag(TT_NONE), gen(0) {}
 };
+// La tabla se arma en grupos de 4 entradas (64 bytes, una línea de caché): cada posición puede quedar en
+// cualquiera de las 4, y al guardar se reemplaza la menos valiosa (la más vieja y menos profunda).
+constexpr int TT_GRUPO = 4;
+static_assert(sizeof(TTEntry) == 16, "cada entrada ocupa 16 bytes");
 static std::vector<TTEntry> tt;
-static U64 tt_mask = 0;
+static U64 tt_mask = 0;     // cantidad de grupos - 1
+static uint8_t tt_gen = 0;
 
 void set_hash(int mb) {
-    size_t n = 1;
+    size_t n = TT_GRUPO;
     while (n * 2 * sizeof(TTEntry) <= size_t(mb) * 1024 * 1024) n *= 2;
     tt.assign(n, TTEntry{});
-    tt_mask = n - 1;
+    tt_mask = n / TT_GRUPO - 1;
 }
 
 static int to_tt(int s, int ply) { return s >= MATE_BOUND ? s + ply : s <= -MATE_BOUND ? s - ply : s; }
 static int from_tt(int s, int ply) { return s >= MATE_BOUND ? s - ply : s <= -MATE_BOUND ? s + ply : s; }
 
+static inline TTEntry* tt_grupo(U64 key) { return &tt[(key & tt_mask) * TT_GRUPO]; }
+
 static TTEntry* tt_probe(U64 key, bool& hit) {
-    TTEntry* e = &tt[key & tt_mask];
-    hit = e->key == key && e->flag != TT_NONE;
-    return e;
+    TTEntry* g = tt_grupo(key);
+    for (int i = 0; i < TT_GRUPO; i++)
+        if (g[i].key == key && g[i].flag != TT_NONE) { hit = true; return &g[i]; }
+    hit = false;
+    return g;
 }
 
+// valor de una entrada para decidir cuál se reemplaza: profundidad, menos 8 por cada búsqueda de antigüedad
+static inline int tt_valor(const TTEntry& e) { return e.depth - 8 * ((tt_gen - e.gen) & 63); }
+
 static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, int ply) {
-    TTEntry* e = &tt[key & tt_mask];
-    if (e->key != key || depth >= e->depth - 2 || flag == TT_EXACT) {
+    TTEntry* g = tt_grupo(key);
+    TTEntry* e = nullptr;
+    for (int i = 0; i < TT_GRUPO && !e; i++)
+        if (g[i].key == key && g[i].flag != TT_NONE) e = &g[i];
+    for (int i = 0; i < TT_GRUPO && !e; i++)
+        if (g[i].flag == TT_NONE) e = &g[i];
+    if (!e) {
+        e = &g[0];
+        for (int i = 1; i < TT_GRUPO; i++)
+            if (tt_valor(g[i]) < tt_valor(*e)) e = &g[i];
+    }
+    if (e->key != key || depth >= e->depth - 2 || flag == TT_EXACT || e->gen != (tt_gen & 63)) {
         if (m != NO_MOVE || e->key != key) e->move = m;
         e->key = key;
         e->score = int16_t(to_tt(score, ply));
         e->eval = int16_t(eval);
         e->depth = uint8_t(std::max(depth, 0));
         e->flag = uint8_t(flag);
+        e->gen = tt_gen & 63;
     }
 }
 
@@ -642,6 +667,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
 SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     start_time = Clock::now();
     th = &hilo(0);
+    tt_gen = (tt_gen + 1) & 63;
     pos.nn_sync();
     stop = false;
     node_limit = lim.nodes;
