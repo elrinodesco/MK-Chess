@@ -46,6 +46,8 @@ jobs:
           esac
       - name: Preparar lichess-bot
         if: steps.tok.outputs.hay == 'si'
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
         run: |
           git clone -q --depth 1 https://github.com/lichess-bot-devs/lichess-bot lb
           pip install -q -r lb/requirements.txt
@@ -100,6 +102,23 @@ jobs:
           m["opponent_min_rating"] = 600
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
+          # a quién desafía: mientras Lichess diga que su rating blitz es provisorio, a cualquier bot. Cuando
+          # deja de serlo, prefiere rivales de su rating para arriba (rating_preference "high") y como mucho
+          # 150 puntos por debajo, para no regalar rating ni perder tiempo con rivales mucho más débiles.
+          # Los desafíos que recibe los acepta de cualquiera, igual que antes.
+          import json, urllib.request
+          try:
+              req = urllib.request.Request("https://lichess.org/api/account",
+                                           headers={"Authorization": "Bearer " + os.environ["TOKEN"]})
+              blitz = json.load(urllib.request.urlopen(req, timeout=30)).get("perfs", {}).get("blitz", {})
+          except Exception as e:
+              print("no pude leer el rating:", e); blitz = {}
+          if blitz and not blitz.get("prov", True):
+              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 150)
+              m["rating_preference"] = "high"
+              print(f"rating blitz {blitz['rating']} (definitivo): desafía de {m['opponent_min_rating']} para arriba, prefiere más fuertes")
+          else:
+              print(f"rating blitz provisorio ({blitz.get('rating', '?')}): desafía a cualquier bot")
           # saludos neutros: no cuentan cómo está hecho el motor
           c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
                            "hello_spectators": "Motor de ajedrez desarrollado por Matías König", "goodbye_spectators": "¡Gracias por mirar!"}
