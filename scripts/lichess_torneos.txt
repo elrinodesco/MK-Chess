@@ -1,0 +1,4 @@
+# Torneos de Lichess a los que el bot se anota solo (uno por línea, el link completo).
+# Solo sirven los torneos que aceptan bots. Ejemplos:
+#   https://lichess.org/tournament/AbCd1234
+#   https://lichess.org/swiss/AbCd1234
