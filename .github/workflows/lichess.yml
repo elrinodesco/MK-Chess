@@ -125,9 +125,9 @@ jobs:
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
           # a quién desafía. Lichess casi no da puntos por ganarle a alguien mucho más débil (con ~600 de
-          # diferencia el triunfo suma 0), así que solo desafía bots de su rating menos 200 para arriba y
-          # prefiere los más fuertes (rating_preference "high"). Ganarle a uno 200 por debajo suma ~5 puntos,
-          # a uno parejo ~10 y a uno más fuerte todavía más.
+          # diferencia el triunfo suma 0), así que solo desafía bots de su rating menos 100 para arriba y
+          # prefiere los más fuertes (rating_preference "high"). Pedido de Mati: rivales de su mismo rating o
+          # más, como mucho 100 por debajo.
           # Ojo: Lichess solo manda "prov": true cuando el rating es provisorio; si ya es definitivo, no manda
           # nada (antes se leía la falta del dato como "provisorio" y desafiaba a cualquiera, desde 600).
           import json, urllib.request
@@ -139,12 +139,12 @@ jobs:
               print("no pude leer el rating:", e); blitz = {}
           m["rating_preference"] = "high"
           if blitz.get("rating"):
-              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 200)
+              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 100)
           print(f"rating blitz {blitz.get('rating', '?')}{'?' if blitz.get('prov') else ''}: desafía bots de "
                 f"{m['opponent_min_rating']} para arriba, prefiere más fuertes")
-          # desafíos que recibe: con puntos (rated) solo de rivales de su rating menos 400 para arriba en ese
+          # desafíos que recibe: con puntos (rated) solo de rivales de su rating menos 100 para arriba en ese
           # ritmo; a los más débiles les contesta "mandalo sin puntos" (casual). Sin puntos acepta a cualquiera.
-          c["challenge"]["min_rating_rated_diff"] = 400
+          c["challenge"]["min_rating_rated_diff"] = 100
           # saludos neutros: no cuentan cómo está hecho el motor
           c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
                            "hello_spectators": "Motor de ajedrez desarrollado por Matías König", "goodbye_spectators": "¡Gracias por mirar!"}
