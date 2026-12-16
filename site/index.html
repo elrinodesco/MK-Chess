@@ -220,6 +220,10 @@
   .seg button.on { border-color: var(--accent); background: var(--panel2); }
   .seg button[hidden] { display: none; }
   .seg button .sub2 { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .avBot { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .avBot.mk { background: var(--accent); color: #2a1f00; font-weight: 900; font-size: 14px; box-shadow: 0 2px 0 var(--accent-d); }
+  .avBot.sf { background: #dfe6f6; } .avBot.sf img { width: 30px; height: 30px; }
+  .avBot.azar { background: var(--panel3); }
   .azar { position: relative; width: 34px; height: 34px; }
   .azar img { position: absolute; inset: 0; } .azar img + img { clip-path: inset(0 0 0 50%); }
   .fila.fin { justify-content: flex-end; margin-top: 18px; }
@@ -397,7 +401,7 @@
     </div>
     <p class="aviso" id="edError"></p>
     <button type="button" class="btn am grande" id="edAnalizar"><svg class="ic"><use href="#i-rayo"/></svg>Analizar posición</button>
-    <button type="button" class="btn grande" id="edJugar"><svg class="ic"><use href="#i-play"/></svg>Jugar contra MK Chess desde acá</button>
+    <button type="button" class="btn grande" id="edJugar"><svg class="ic"><use href="#i-play"/></svg>Jugar desde acá</button>
   </aside>
 </section>
 
@@ -476,6 +480,13 @@
 </dialog>
 <dialog id="dlgNueva" aria-labelledby="tituloNueva">
   <h2 id="tituloNueva">Nueva partida</h2>
+  <div class="etq">Jugar contra</div>
+  <div class="seg bots" id="segRival">
+    <button type="button" data-v="mk" class="on"><span class="avBot mk">MK</span>MK Chess<span class="sub2">nuestro motor</span></button>
+    <button type="button" data-v="sf"><span class="avBot sf"><img src="piezas/bR.svg" alt=""></span>Stockfish 19<span class="sub2">otro motor</span></button>
+    <button type="button" data-v="azar"><span class="avBot azar">🎲</span>Al azar<span class="sub2">cualquier jugada</span></button>
+  </div>
+  <p class="nota" id="notaRival" style="margin-top:8px"></p>
   <div class="etq">Tu nombre</div>
   <input type="text" id="nombre" maxlength="24" placeholder="Por ejemplo: Mati" autocomplete="nickname">
   <div class="etq">Jugás con</div>
@@ -483,10 +494,20 @@
     <button type="button" data-v="r"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Al azar</button>
     <button type="button" data-v="w" class="on"><img src="piezas/wK.svg" alt="">Blancas</button>
     <button type="button" data-v="b"><img src="piezas/bK.svg" alt="">Negras</button>
-    <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span>Simular sola</button>
+    <button type="button" data-v="m"><span class="azar"><img src="piezas/wK.svg" alt=""><img src="piezas/bK.svg" alt=""></span><span id="txtSimular">Simular sola</span></button>
   </div>
-  <p class="nota" id="notaAuto" hidden style="margin-top:8px">El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>.</p>
-  <div class="etq">Cómo mueve el motor</div>
+  <p class="nota" id="notaAuto" hidden style="margin-top:8px"></p>
+  <div id="opcSF" hidden>
+  <div class="etq">ELO de Stockfish</div>
+  <div class="eloElegir">
+    <input type="range" id="sfRango" min="1320" max="3190" step="10" aria-label="ELO de Stockfish">
+    <input type="number" id="sfNum" min="1320" max="3190" step="1" inputmode="numeric" aria-label="ELO de Stockfish (número)">
+    <button type="button" class="btn" id="sfMax">Máximo</button>
+  </div>
+  <p class="nota" id="sfNota" style="margin-top:8px"></p>
+  </div>
+  <div id="opcMK">
+  <div class="etq">Cómo mueve MK Chess</div>
   <div class="seg" id="segEstilo">
     <button type="button" data-v="ia" class="on">Movimiento IA<span class="sub2">la jugada más fuerte</span></button>
     <button type="button" data-v="humano">Movimiento humano<span class="sub2">como un humano fuerte</span></button>
@@ -499,17 +520,24 @@
     <button type="button" class="btn" id="eloMax">Máximo</button>
   </div>
   <p class="nota" id="eloNota" style="margin-top:8px"></p>
-  <div class="etq">Tiempo que piensa el motor por jugada</div>
+  </div>
+  <div id="opcTiempo">
+  <div class="etq" id="etqTiempo">Tiempo que piensa el motor por jugada</div>
   <select id="tiempo" aria-label="Tiempo del motor">
     <option value="300">0,3 segundos</option><option value="1000" selected>1 segundo</option>
     <option value="3000">3 segundos</option><option value="10000">10 segundos</option>
   </select>
+  </div>
   <div class="etq">Empezar desde</div>
   <div class="seg" id="segPos">
     <button type="button" data-v="normal" class="on">Posición inicial</button>
     <button type="button" data-v="editor" hidden>La posición que armaste</button>
   </div>
-  <p class="nota" style="margin-top:8px">Para empezar desde otra posición, desde un FEN o desde una foto, usá <b>Editar tablero</b> o <b>Foto</b>.</p>
+  <div class="dos" style="margin-top:8px">
+    <button type="button" class="btn az" id="nuevaArmar"><svg class="ic"><use href="#i-lapiz"/></svg>Armar posición</button>
+    <button type="button" class="btn borde" id="nuevaFoto"><svg class="ic"><use href="#i-foto"/></svg>Foto</button>
+  </div>
+  <p class="nota" style="margin-top:8px"><b>Armar posición</b> abre el editor (también podés pegar un FEN ahí). <b>Foto</b> reconoce el tablero de una captura o una foto y lo abre en el editor para revisarlo. Cuando esté lista, tocá <b>Jugar desde acá</b> y volvés a esta ventana.</p>
   <p class="aviso" id="nuevaError" style="margin-top:10px"></p>
   <div class="fila fin">
     <button type="button" class="btn" id="cancelarNueva">Cancelar</button>

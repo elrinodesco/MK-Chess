@@ -47,9 +47,87 @@ let automatico = false, pausado = false, analisis = false;
 let estilo = "ia";
 let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
 // Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
-function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; }
+function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; if (typeof SF !== "undefined") SF.cortar(); }
 // Vuelve a poner en el motor la posición de la partida actual
 async function reconstruir() { await motor("ponerFen", fenInicial); for (const j of historial) await motor("jugar", j); }
+
+// ---------------- otros bots para jugar en contra (no tienen nada que ver con cómo piensa MK Chess)
+// Stockfish 19 Lite (un solo hilo, WebAssembly, GPLv3, ver site/stockfish/LEEME.md). Corre en su propio Web Worker
+// y habla UCI. Se baja recién la primera vez que alguien juega contra él (~1,9 MB).
+const SF = (() => {
+  let w = null, arranque = null, pend = null, ultimaInfo = null;
+  const ruta = (ext) => new URL("stockfish/stockfish-19-lite-single." + ext + "?v=" + VERSION, location.href).href;
+  function crear() {
+    w = new Worker(ruta("js") + "#" + encodeURIComponent(ruta("wasm")));
+    let alListo = null;
+    arranque = new Promise((ok, mal) => { alListo = ok; setTimeout(() => { if (alListo) { alListo = null; mal(new Error("Stockfish no cargó a tiempo")); } }, 60000); });
+    arranque.catch(() => {});
+    w.onmessage = (e) => {
+      const l = String(e.data || "");
+      if (l === "uciok") w.postMessage("isready");
+      else if (l === "readyok" && alListo) { alListo(); alListo = null; }
+      else if (l.startsWith("info ") && / score /.test(l)) ultimaInfo = l;
+      else if (l.startsWith("bestmove") && pend) { const p = pend; pend = null; p.ok(l.split(" ")[1]); }
+    };
+    w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); cortar(new Error("Stockfish se cerró")); };
+    w.postMessage("uci");
+  }
+  function cortar(err) {
+    if (w) w.terminate();
+    w = null; arranque = null;
+    if (pend) { const p = pend; pend = null; p.mal(err || new Error("cortado")); }
+  }
+  return {
+    cargado: () => !!w,
+    cortar: () => cortar(),
+    // elo: null = fuerza máxima; si no, el modo limitado del propio Stockfish (1320 a 3190)
+    async pensar(fenIni, jugadas, ms, elo) {
+      if (!w) crear();
+      const este = w;
+      await arranque;
+      if (w !== este) throw new Error("cortado");
+      ultimaInfo = null;
+      const res = new Promise((ok, mal) => {
+        pend = { ok, mal };
+        setTimeout(() => { if (pend && pend.ok === ok) cortar(new Error("Stockfish no respondió a tiempo")); }, ms + 20000);
+      });
+      w.postMessage("setoption name UCI_LimitStrength value " + (elo ? "true" : "false"));
+      if (elo) w.postMessage("setoption name UCI_Elo value " + elo);
+      w.postMessage("position fen " + fenIni + (jugadas.length ? " moves " + jugadas.join(" ") : ""));
+      w.postMessage("go movetime " + ms);
+      const jugada = await res;
+      const info = ultimaInfo || "";
+      const prof = +((info.match(/ depth (\d+)/) || [])[1] || 0);
+      const cp = info.match(/ score cp (-?\d+)/), mate = info.match(/ score mate (-?\d+)/);
+      const puntos = mate ? Math.sign(+mate[1] || -1) * (32000 - (2 * Math.abs(+mate[1]) - 1)) : cp ? +cp[1] : null;
+      return { jugada, puntos, profundidad: prof };
+    },
+  };
+})();
+// Bot "Al azar": elige cualquier jugada legal, todas con la misma probabilidad.
+async function pensarAlAzar() {
+  const lista = await motor("legales");
+  await new Promise((r) => setTimeout(r, 350));  // si contestara en el acto no se llegaría a ver la jugada
+  const k = crypto.getRandomValues(new Uint32Array(1))[0] % lista.length;
+  return { jugada: lista[k], puntos: null, profundidad: 0, entre: lista.length };
+}
+// rival de la partida: { tipo: "mk" } | { tipo: "sf", elo } (elo null = fuerza máxima) | { tipo: "azar" }
+// mkColor: en "Simular" contra otro bot, el color con el que juega MK Chess
+let rival = { tipo: "mk" }, mkColor = "w";
+const contraOtro = () => rival.tipo !== "mk";
+function rivalTexto(r = rival) {
+  if (r.tipo === "sf") return "Stockfish 19 Lite" + (r.elo ? ` (ELO ${r.elo})` : " (fuerza máxima)");
+  if (r.tipo === "azar") return "Bot al azar";
+  return "MK Chess" + (versionMotor != null ? " v" + versionMotor : "");
+}
+const rivalCorto = (r = rival) => (r.tipo === "sf" ? "Stockfish" : r.tipo === "azar" ? "Bot al azar" : "MK Chess");
+// quién juega con ese color: "yo", "mk" o el tipo del otro bot
+function quienJuega(c) {
+  if (automatico) return contraOtro() && c !== mkColor ? rival.tipo : "mk";
+  return c === yo ? "yo" : rival.tipo;
+}
+// nombre para mostrar de quien juega con ese color (sin HTML)
+function nombreDe(c) { const q = quienJuega(c); return q === "yo" ? (Partidas.nombre() || "Vos") : q === "mk" ? "MK Chess" : rivalCorto(); }
 let versionMotor = null, eloMotor = null;
 // ELO elegido para MK Chess: null = fuerza máxima; si no, { nivel, elo, error } (un nivel de fuerza medido, ver data/niveles.json)
 let nivelJuego = null, nivelesMedidos = [];
@@ -80,7 +158,13 @@ function barras() {
   const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
   const mk = nivelJuego && !analisis && !editando ? `MK Chess <small>nivel ${nivelJuego.nivel} · ELO ~${nivelJuego.elo}</small>`
     : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
-  const nombre = (c) => editando || analisis ? (c === "w" ? "Blancas" : "Negras") : !automatico && c === yo ? esc(Partidas.nombre() || "Vos") : mk;
+  const otro = rival.tipo === "sf" ? `Stockfish 19 <small>${rival.elo ? "ELO " + rival.elo + " (limitado)" : "fuerza máxima"}</small>`
+    : `Bot al azar <small>jugadas al azar</small>`;
+  const nombre = (c) => {
+    if (editando || analisis) return c === "w" ? "Blancas" : "Negras";
+    const q = quienJuega(c);
+    return q === "yo" ? esc(Partidas.nombre() || "Vos") : q === "mk" ? mk : otro;
+  };
   const fila = (c) => {
     const ventaja = mat[c] - mat[c === "w" ? "b" : "w"];
     return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nombre(c)}</div>` +
@@ -187,7 +271,7 @@ async function actualizar() {
   $("estado").classList.remove("fin");
   if (est === 1) {
     const ganador = turno === "w" ? "b" : "w";
-    $("estado").innerHTML = `<b>${automatico || analisis ? (ganador === "w" ? "Ganan las blancas." : "Ganan las negras.") : ganador === yo ? "¡Ganaste!" : "Ganó MK Chess."}</b> Jaque mate.`;
+    $("estado").innerHTML = `<b>${analisis || (automatico && !contraOtro()) ? (ganador === "w" ? "Ganan las blancas." : "Ganan las negras.") : !automatico && ganador === yo ? "¡Ganaste!" : `Ganó ${nombreDe(ganador)}.`}</b> Jaque mate.`;
     $("estado").classList.add("fin"); barraEval(ganador === "w" ? 32000 : -32000);
     terminar(ganador === "w" ? "1-0" : "0-1", "por jaque mate"); return true;
   }
@@ -243,7 +327,10 @@ function nuevaId() { return Date.now().toString(36) + Math.random().toString(36)
 function datosPartida(resultado, motivo) {
   const d = { id: partidaId, fecha: partidaFecha, nombre: Partidas.nombre() || "Jugador", color: yo, fenInicial,
     jugadas: historial.slice(), resultado, motivo, version: versionMotor, tiempo: tiempoMs, estilo };
-  if (automatico) { const mk = "MK Chess" + (versionMotor != null ? " v" + versionMotor : ""); Object.assign(d, { nombre: mk, color: "w", rival: mk, auto: true }); }
+  const mk = "MK Chess" + (versionMotor != null ? " v" + versionMotor : "");
+  if (automatico && !contraOtro()) Object.assign(d, { nombre: mk, color: "w", rival: mk, auto: true });
+  else if (automatico) Object.assign(d, { nombre: mk, color: mkColor, rival: rivalTexto(), auto: true });
+  else if (contraOtro()) d.rival = rivalTexto();
   return d;
 }
 function registrarPartida(resultado, motivo) {
@@ -255,7 +342,7 @@ function registrarPartida(resultado, motivo) {
 // (nada personal). El entrenamiento vuelve a evaluar cada posición con su propia búsqueda.
 const partidasEnviadas = new Set();
 async function enviarParaAprender() {
-  if (automatico || analisis || !partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
+  if ((automatico && !contraOtro()) || rival.tipo === "azar" || analisis || !partidaId || historial.length < 10 || partidasEnviadas.has(partidaId)) return;
   partidasEnviadas.add(partidaId);
   try {
     const c = await (await fetch("voluntarios.json", { cache: "no-store" })).json();
@@ -273,7 +360,7 @@ function terminar(resultado, motivo) {
   setTimeout(() => Sonido.tocar("terminar"), 280);
   const n = Partidas.nombre() || "Vos";
   const gana = resultado === "1-0" ? "w" : resultado === "0-1" ? "b" : null;
-  $("finTitulo").textContent = gana === null ? "Tablas" : automatico ? (gana === "w" ? "Ganaron las blancas" : "Ganaron las negras") : gana === yo ? `¡Ganó ${n}!` : "Ganó MK Chess";
+  $("finTitulo").textContent = gana === null ? "Tablas" : automatico && !contraOtro() ? (gana === "w" ? "Ganaron las blancas" : "Ganaron las negras") : gana === yo && !automatico ? `¡Ganó ${n}!` : `Ganó ${nombreDe(gana)}`;
   $("pausa").hidden = true;
   $("finSub").textContent = motivo.charAt(0).toUpperCase() + motivo.slice(1);
   $("finYo").src = `piezas/${yo}K.svg`; $("finMotor").src = `piezas/${yo === "w" ? "b" : "w"}K.svg`;
@@ -407,7 +494,9 @@ async function mover(jug) {
 }
 
 // qué se muestra al lado de cada jugada del motor
-function notaJugada(r) {
+function notaJugada(r, quien = "mk") {
+  if (quien === "azar") return ` (elegida al azar entre ${r.entre} jugadas legales)`;
+  if (quien === "sf") return ` (Stockfish 19 Lite, ${rival.elo ? "limitado a ELO " + rival.elo : "fuerza máxima"}; vio ${r.profundidad} jugadas de profundidad)`;
   const base = ` (vio ${r.profundidad} jugadas de profundidad`;
   if (nivelJuego) return base + `; nivel ${nivelJuego.nivel}, ELO ~${nivelJuego.elo})`;
   if (estilo !== "humano") return base + ")";
@@ -420,26 +509,35 @@ async function turnoMotor(reintento = false) {
   if (analisis) { estadoTurno(); return analizar(true); }
   if (!automatico && turno === yo) { $("estado").textContent = "Tu turno."; return; }
   if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
-  pensando = true; $("estado").textContent = automatico ? `MK Chess está pensando con ${turno === "w" ? "blancas" : "negras"}…` : "MK Chess está pensando…";
+  const quien = quienJuega(turno), nom = quien === "mk" ? "MK Chess" : rivalCorto();
+  pensando = true; $("estado").textContent = automatico ? `${nom} está pensando con ${turno === "w" ? "blancas" : "negras"}…` : `${nom} está pensando…`;
+  if (quien === "sf" && !SF.cargado()) $("estado").textContent = "Cargando Stockfish (la primera vez baja unos 1,9 MB)…";
   try {
-    const r = nivelJuego ? await motor("pensarNivel", nivelJuego.nivel) : estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
+    let r;
+    if (quien === "sf") r = await SF.pensar(fenInicial, historial, tiempoMs, rival.elo);
+    else if (quien === "azar") r = await pensarAlAzar();
+    else r = nivelJuego ? await motor("pensarNivel", nivelJuego.nivel) : estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
+    if (gen !== partida) return;
+    if (!r.jugada || !legales.includes(r.jugada)) throw new Error(nom + " devolvió una jugada inválida (" + r.jugada + ")");
     const san = await motor("san", r.jugada);
     if (r.mejor && r.mejor !== r.jugada) r.mejorSan = await motor("san", r.mejor);
     await motor("jugar", r.jugada); if (gen !== partida) return;
     Sonido.jugada(san, automatico && turno === "w");
     historial.push(r.jugada); sanHist.push(san); ultima = r.jugada; pensando = false;
-    barraEval(turno === "w" ? r.puntos : -r.puntos);
+    // la barra muestra solo la evaluación de MK Chess (no la de otro bot)
+    if (quien === "mk" && r.puntos != null) barraEval(turno === "w" ? r.puntos : -r.puntos);
     if (await actualizar() || gen !== partida) return;
     if (automatico) {
-      $("estado").innerHTML = `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b>${notaJugada(r)}.`;
+      $("estado").innerHTML = contraOtro() ? `${nom} (${turno === "w" ? "blancas" : "negras"}) jugó <b>${san}</b>${notaJugada(r, quien)}.` : `${turno === "w" ? "Blancas" : "Negras"} jugaron <b>${san}</b>${notaJugada(r)}.`;
       setTimeout(() => { if (gen === partida && !pausado) turnoMotor(); }, 400);  // una pausa corta para poder ver cada jugada
       return;
     }
-    $("estado").innerHTML = `MK Chess jugó <b>${san}</b>${notaJugada(r)}. Tu turno.`;
+    $("estado").innerHTML = `${nom} jugó <b>${san}</b>${notaJugada(r, quien)}. Tu turno.`;
   } catch (e) {
     if (gen !== partida) return;
     pensando = false;
     if (!reintento) { partida++; turnoMotor(true); }  // un reintento automático
+    else if (quien !== "mk") $("estado").innerHTML = `<b>${nom} no pudo jugar</b> (${esc(e && e.message || e)}). Tocá <b>Deshacer</b> y volvé a mover, o empezá una partida nueva.`;
   }
 }
 
@@ -516,7 +614,8 @@ async function analizar(auto) {
 $("analizar").onclick = () => analizar(false);
 
 // Empieza una partida nueva. color: "w", "b", "m" (motor contra motor) o "a" (análisis).
-async function empezarPartida(f, color, ms) {
+// riv: contra quién (ver "rival"); en "m" con otro bot, MK Chess juega contra ese bot con un color al azar.
+async function empezarPartida(f, color, ms, riv = rival) {
   const auto = color === "m", anal = color === "a";
   if (auto || anal) color = "w";
   enviarParaAprender();  // la partida anterior, aunque haya quedado sin terminar
@@ -529,7 +628,10 @@ async function empezarPartida(f, color, ms) {
     return false;
   }
   if (gen !== partida) return true;
-  if (!anal) { yo = color; girado = yo === "b"; }
+  if (!anal) {
+    rival = riv; mkColor = Math.random() < 0.5 ? "w" : "b";
+    yo = color; girado = auto && riv.tipo !== "mk" ? mkColor === "b" : yo === "b";
+  }
   tiempoMs = ms; fenInicial = f;
   automatico = auto; analisis = anal; pausado = false; $("pausa").hidden = !auto; $("pausa").textContent = "Pausar";
   partidaId = nuevaId(); partidaFecha = new Date().toISOString(); finMostrado = false;
@@ -553,7 +655,51 @@ function elegirPos(v) {
   laPos = v; $("nuevaError").textContent = "";
   $("segPos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
 }
-segmento("segColor", (v) => { elColor = v; $("notaAuto").hidden = v !== "m"; });
+segmento("segColor", (v) => { elColor = v; pintarRival(); });
+// ---------------- "Jugar contra": MK Chess, Stockfish o el bot al azar
+let elRival = "mk", sfElo = null;  // sfElo null = fuerza máxima
+try { const v = localStorage.getItem("mkRival"); if (v === "sf" || v === "azar") elRival = v; } catch (e) {}
+try { const v = localStorage.getItem("mkSfElo"); if (v && /^\d+$/.test(v)) sfElo = Math.max(1320, Math.min(3190, +v)); } catch (e) {}
+const NOTA_RIVAL = {
+  mk: "Nuestro motor, con todo lo que aprendió. Abajo elegís cómo mueve y con qué ELO.",
+  sf: "Stockfish 19 es otro motor, hecho por otra gente (código abierto, licencia GPL). Corre en tu aparato, en la versión liviana para navegadores (red neuronal chica), que es más débil que el Stockfish completo. No tiene nada que ver con cómo piensa MK Chess: está acá solamente como rival.",
+  azar: "Elige cualquier jugada legal, todas con la misma probabilidad. No piensa nada: sirve para probar cosas o para practicar mates. No tiene un ELO medido.",
+};
+function pintarRival() {
+  $("segRival").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === elRival));
+  $("notaRival").textContent = NOTA_RIVAL[elRival];
+  const sim = elColor === "m", nom = elRival === "sf" ? "Stockfish" : "el bot al azar";
+  $("txtSimular").textContent = elRival === "mk" ? "Simular sola" : elRival === "sf" ? "MK Chess vs Stockfish" : "MK Chess vs al azar";
+  $("notaAuto").hidden = !sim;
+  $("notaAuto").innerHTML = elRival === "mk"
+    ? "El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>."
+    : `MK Chess juega contra ${nom} hasta el final (el color de MK Chess se sortea) y se ve quién gana. Podés pausarlo con <b>Pausar</b>.`;
+  $("opcMK").hidden = !(elRival === "mk" || sim);
+  $("opcSF").hidden = elRival !== "sf";
+  $("opcTiempo").hidden = elRival === "azar" && !sim;
+  $("etqTiempo").textContent = elRival === "mk" ? "Tiempo que piensa el motor por jugada" : sim && elRival === "azar" ? "Tiempo que piensa MK Chess por jugada" : "Tiempo que piensa cada motor por jugada";
+  pintarSf();
+}
+function pintarSf() {
+  const v = sfElo == null ? 3190 : sfElo;
+  $("sfRango").value = v; $("sfNum").value = v;
+  $("sfMax").classList.toggle("am", sfElo == null);
+  $("sfNota").innerHTML = (sfElo == null
+    ? "<b>Fuerza máxima</b>: juega lo mejor que puede en el tiempo por jugada que elijas abajo."
+    : `Stockfish se limita a sí mismo a <b>ELO ${sfElo}</b> eligiendo a propósito jugadas peores. Ese número lo dice Stockfish, no lo medimos nosotros: según Stockfish, su modo limitado está calibrado a 60 s + 0,6 s por partida y anclado a la lista CCRL 40/4, la misma escala con la que medimos el ELO de MK Chess. Como esta es la versión liviana, puede jugar algo más débil que ese número.`)
+    + " Va de 1320 (lo mínimo que permite Stockfish) a 3190.";
+}
+function ponerSf(v, guardar = true) {
+  if (!Number.isFinite(v)) return;
+  v = Math.round(Math.max(1320, Math.min(3190, v)));
+  sfElo = v >= 3190 ? null : v;
+  if (guardar) try { localStorage.setItem("mkSfElo", sfElo == null ? "" : String(sfElo)); } catch (e) {}
+  pintarSf();
+}
+$("sfRango").oninput = () => ponerSf(+$("sfRango").value);
+$("sfNum").onchange = () => ponerSf($("sfNum").value === "" ? 3190 : +$("sfNum").value);
+$("sfMax").onclick = () => ponerSf(3190);
+segmento("segRival", (v) => { elRival = v; try { localStorage.setItem("mkRival", v); } catch (e) {} pintarRival(); });
 let elEstilo = "ia";
 try { if (localStorage.getItem("mkEstilo") === "humano") elEstilo = "humano"; } catch (e) {}
 function elegirEstilo(v) {
@@ -614,13 +760,17 @@ async function cargarNiveles() {
 cargarNiveles();
 
 function abrirNueva(pos) {
-  pintarElo();
+  pintarElo(); pintarRival();
   $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
   $("segPos").querySelector('[data-v="editor"]').hidden = !fenEditor;
   elegirPos(pos === "editor" && fenEditor ? "editor" : "normal");
   if (!$("dlgNueva").open) $("dlgNueva").showModal();
 }
 $("nueva").onclick = () => abrirNueva();
+// "Empezar desde": armar la posición en el editor o sacarla de una foto. Al tocar "Jugar desde acá" en el editor,
+// vuelve esta ventana con "La posición que armaste" elegida.
+$("nuevaArmar").onclick = () => { $("dlgNueva").close(); abrirEditor(); };
+$("nuevaFoto").onclick = () => { $("dlgNueva").close(); abrirFoto(); };
 $("hNueva").onclick = () => abrirNueva();
 $("cancelarNueva").onclick = () => $("dlgNueva").close();
 $("dlgNueva").addEventListener("click", (e) => { if (e.target === $("dlgNueva")) $("dlgNueva").close(); });
@@ -633,10 +783,11 @@ $("empezar").onclick = async () => {
   try {
     if (editando) cerrarEditor(false);
     const antes = estilo, nivAntes = nivelJuego; estilo = elEstilo; nivelJuego = nivelElegido();
-    const ok = await empezarPartida(f, color, +$("tiempo").value);
+    const riv = elRival === "sf" ? { tipo: "sf", elo: sfElo } : { tipo: elRival };
+    const ok = await empezarPartida(f, color, +$("tiempo").value, riv);
     if (!ok) { estilo = antes; nivelJuego = nivAntes; }
     if (!ok) { $("nuevaError").textContent = "Esa posición no es válida. Revisala en el editor."; return; }
-    ultimaConfig = { f, color: elColor, ms: +$("tiempo").value };
+    ultimaConfig = { f, color: elColor, ms: +$("tiempo").value, riv };
     $("dlgNueva").close();
     if (!automatico && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin"))
       $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
@@ -726,7 +877,7 @@ $("finOtra").onclick = async () => {
   $("dlgFin").close();
   const c = ultimaConfig || { f: INICIAL, color: yo, ms: tiempoMs };
   const color = c.color === "r" ? (Math.random() < 0.5 ? "w" : "b") : c.color;
-  await empezarPartida(c.f, color, c.ms);
+  await empezarPartida(c.f, color, c.ms, c.riv || rival);
   if (!automatico && fen.split(" ")[1] === yo && !$("estado").classList.contains("fin")) $("estado").textContent = `Tu turno. Jugás con ${yo === "w" ? "blancas" : "negras"}.`;
 };
 const AVISO_GUARDAR = { ok: "Partida guardada. No se va a borrar.", ya: "Esta partida ya estaba guardada.",
@@ -775,7 +926,7 @@ function listarPartidas() {
     const movs = Math.ceil(p.jugadas.length / 2);
     const fecha = new Date(p.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
     return `<div class="partida" data-id="${esc(p.id)}"><div class="res ${cl}" title="${txt}">${letra}</div>
-      <div class="info"><b>${txt}</b> ${p.auto ? "MK Chess contra sí mismo" : `con ${p.color === "w" ? "blancas" : "negras"} vs MK Chess`}${p.version != null ? " v" + esc(p.version) : ""}<div>${fecha} · ${movs} jugada${movs === 1 ? "" : "s"}</div></div>
+      <div class="info"><b>${txt}</b> ${p.auto ? (p.rival && p.rival !== p.nombre ? `MK Chess${p.version != null ? " v" + esc(p.version) : ""} (${p.color === "w" ? "blancas" : "negras"}) vs ${esc(p.rival)}` : `MK Chess contra sí mismo${p.version != null ? " v" + esc(p.version) : ""}`) : p.rival ? `con ${p.color === "w" ? "blancas" : "negras"} vs ${esc(p.rival)}` : `con ${p.color === "w" ? "blancas" : "negras"} vs MK Chess${p.version != null ? " v" + esc(p.version) : ""}`}<div>${fecha} · ${movs} jugada${movs === 1 ? "" : "s"}</div></div>
       <div class="acc"><button type="button" class="btn" data-a="rev">Revisar</button>${tabPartidas === "recientes" && !guardadas.has(p.id) ? `<button type="button" class="btn" data-a="gua">Guardar</button>` : ""}<button type="button" class="btn" data-a="com">Compartir</button></div></div>`;
   }).join("");
 }
@@ -1215,6 +1366,7 @@ document.addEventListener("paste", (e) => {
     if (casillasDeFen(f)) {
       abrirEditor(f);
       fenEditor = fenDelEditor();
+      elRival = "mk";  // desde un ejercicio o el Laboratorio se sigue contra MK Chess
       abrirNueva("editor");
       const modo = q.get("modo") === "simular" ? "m" : /^[wb]$/.test(q.get("color") || "") ? q.get("color") : (f.split(" ")[1] === "b" ? "b" : "w");
       // ELO pedido desde un ejercicio (el del rival de esa partida); se puede cambiar con la barra antes de empezar
