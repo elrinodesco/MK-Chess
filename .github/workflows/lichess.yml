@@ -178,10 +178,24 @@ jobs:
               fi
             done ) &
           VIGIA=$!
+          # control cada 30 minutos (el primero a los 10): ¿tiene rivales? Partidas jugadas, puntos, desafíos
+          # enviados y rechazados. Queda en estado.txt de la release partidas-lichess; si no jugó ninguna
+          # partida en esos 30 minutos abre un aviso (una vez por tanda).
+          ( sleep 600; AVISADO=no; while true; do
+              python3 scripts/estado_lichess.py "$LICHESS_BOT_TOKEN" bot.log 30 > estado.txt 2>&1 || true
+              cat estado.txt
+              gh release upload partidas-lichess estado.txt --clobber >/dev/null 2>&1 || true
+              if head -1 estado.txt | grep -q '^ALERTA' && [ "$AVISADO" = no ]; then
+                gh api repos/${{ github.repository }}/issues -f title="Lichess: el bot no está jugando (tanda ${{ github.run_id }})" \
+                  -F body=@estado.txt >/dev/null && AVISADO=si || true
+              fi
+              sleep 1800
+            done ) &
+          CONTROL=$!
           cd lb
           # a las 5 h 20 min se le pide que termine: acaba la partida en curso y sale
-          timeout -s INT 19200 python3 lichess-bot.py || true
-          for p in $TORNEOS $VIGIA; do pkill -P $p || true; kill $p 2>/dev/null || true; done
+          timeout -s INT 19200 python3 lichess-bot.py --logfile ../bot.log || true
+          for p in $TORNEOS $VIGIA $CONTROL; do pkill -P $p || true; kill $p 2>/dev/null || true; done
       - name: Aprender de las partidas jugadas
         # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
         # 60 veces más larga que la de las partidas contra sí mismo (300.000 nodos) y las guarda en la release
