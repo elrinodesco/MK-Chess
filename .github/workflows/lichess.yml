@@ -94,8 +94,10 @@ jobs:
           m = c["matchmaking"]
           m["allow_matchmaking"] = True
           m["challenge_timeout"] = 1   # minutos sin partida antes de desafiar a otro bot
-          m["challenge_initial_time"] = [180, 300]
-          m["challenge_increment"] = [2, 3]
+          # solo 5+3: Lichess deja 100 partidas por día contra bots; con partidas de ~15 min se reparten en todo
+          # el día (con 3+2 las completaba en ~17 h y quedaba parado) y además piensa más por jugada
+          m["challenge_initial_time"] = [300]
+          m["challenge_increment"] = [3]
           m["challenge_mode"] = "rated"
           # sin límite de rating: al principio Lichess le da 1500 provisorio y casi no hay bots tan cerca
           m.pop("opponent_rating_difference", None)
