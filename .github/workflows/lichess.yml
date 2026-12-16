@@ -67,6 +67,26 @@ jobs:
           print("regla de tablas aplicada")
           PY
           python3 - <<'PY'
+          # desafíos con puntos de rivales mucho más débiles: se rechazan pidiendo que los manden sin puntos
+          # (casual), porque esos triunfos suman 0 y gastan partidas del límite diario contra bots
+          p = "lb/lib/model.py"
+          s = open(p).read()
+          viejo = "        return min_rating <= challenger_rating <= max_rating\n"
+          nuevo = ("        dif_rated = getattr(challenge_cfg, \"min_rating_rated_diff\", None)\n"
+                   "        if dif_rated and self.rated:\n"
+                   "            mio = user_profile.get(\"perfs\", {}).get(self.perf_name.lower(), {}).get(\"rating\")\n"
+                   "            if mio and challenger_rating < mio - dif_rated:\n"
+                   "                return False\n"
+                   "        return min_rating <= challenger_rating <= max_rating\n")
+          assert s.count(viejo) == 1, "cambió lichess-bot: revisar el filtro de rating"
+          s = s.replace(viejo, nuevo)
+          viejo2 = 'self.decline_due_to(self.is_supported_rating(config, user_profile), "generic")'
+          assert s.count(viejo2) == 1, "cambió lichess-bot: revisar el motivo de rechazo"
+          s = s.replace(viejo2, 'self.decline_due_to(self.is_supported_rating(config, user_profile), "casual")')
+          open(p, "w").write(s)
+          print("filtro de desafíos con puntos aplicado")
+          PY
+          python3 - <<'PY'
           import yaml, os
           c = yaml.safe_load(open("lb/config.yml.default"))
           c["engine"]["dir"] = os.path.abspath(".")
@@ -104,10 +124,12 @@ jobs:
           m["opponent_min_rating"] = 600
           m["opponent_max_rating"] = 4000
           m["challenge_filter"] = "coarse"
-          # a quién desafía: mientras Lichess diga que su rating blitz es provisorio, a cualquier bot. Cuando
-          # deja de serlo, prefiere rivales de su rating para arriba (rating_preference "high") y como mucho
-          # 150 puntos por debajo, para no regalar rating ni perder tiempo con rivales mucho más débiles.
-          # Los desafíos que recibe los acepta de cualquiera, igual que antes.
+          # a quién desafía. Lichess casi no da puntos por ganarle a alguien mucho más débil (con ~600 de
+          # diferencia el triunfo suma 0), así que solo desafía bots de su rating menos 200 para arriba y
+          # prefiere los más fuertes (rating_preference "high"). Ganarle a uno 200 por debajo suma ~5 puntos,
+          # a uno parejo ~10 y a uno más fuerte todavía más.
+          # Ojo: Lichess solo manda "prov": true cuando el rating es provisorio; si ya es definitivo, no manda
+          # nada (antes se leía la falta del dato como "provisorio" y desafiaba a cualquiera, desde 600).
           import json, urllib.request
           try:
               req = urllib.request.Request("https://lichess.org/api/account",
@@ -115,12 +137,14 @@ jobs:
               blitz = json.load(urllib.request.urlopen(req, timeout=30)).get("perfs", {}).get("blitz", {})
           except Exception as e:
               print("no pude leer el rating:", e); blitz = {}
-          if blitz and not blitz.get("prov", True):
-              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 150)
-              m["rating_preference"] = "high"
-              print(f"rating blitz {blitz['rating']} (definitivo): desafía de {m['opponent_min_rating']} para arriba, prefiere más fuertes")
-          else:
-              print(f"rating blitz provisorio ({blitz.get('rating', '?')}): desafía a cualquier bot")
+          m["rating_preference"] = "high"
+          if blitz.get("rating"):
+              m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 200)
+          print(f"rating blitz {blitz.get('rating', '?')}{'?' if blitz.get('prov') else ''}: desafía bots de "
+                f"{m['opponent_min_rating']} para arriba, prefiere más fuertes")
+          # desafíos que recibe: con puntos (rated) solo de rivales de su rating menos 400 para arriba en ese
+          # ritmo; a los más débiles les contesta "mandalo sin puntos" (casual). Sin puntos acepta a cualquiera.
+          c["challenge"]["min_rating_rated_diff"] = 400
           # saludos neutros: no cuentan cómo está hecho el motor
           c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
                            "hello_spectators": "Motor de ajedrez desarrollado por Matías König", "goodbye_spectators": "¡Gracias por mirar!"}
