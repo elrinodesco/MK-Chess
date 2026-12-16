@@ -67,8 +67,8 @@ jobs:
           print("regla de tablas aplicada")
           PY
           python3 - <<'PY'
-          # desafíos con puntos de rivales mucho más débiles: se rechazan pidiendo que los manden sin puntos
-          # (casual), porque esos triunfos suman 0 y gastan partidas del límite diario contra bots
+          # desafíos con puntos de rivales más de 100 por debajo: se rechazan, porque esos triunfos casi no
+          # suman y gastan partidas del límite diario contra bots
           p = "lb/lib/model.py"
           s = open(p).read()
           viejo = "        return min_rating <= challenger_rating <= max_rating\n"
@@ -80,9 +80,6 @@ jobs:
                    "        return min_rating <= challenger_rating <= max_rating\n")
           assert s.count(viejo) == 1, "cambió lichess-bot: revisar el filtro de rating"
           s = s.replace(viejo, nuevo)
-          viejo2 = 'self.decline_due_to(self.is_supported_rating(config, user_profile), "generic")'
-          assert s.count(viejo2) == 1, "cambió lichess-bot: revisar el motivo de rechazo"
-          s = s.replace(viejo2, 'self.decline_due_to(self.is_supported_rating(config, user_profile), "casual")')
           open(p, "w").write(s)
           print("filtro de desafíos con puntos aplicado")
           PY
@@ -104,7 +101,7 @@ jobs:
           c["challenge"]["concurrency"] = 1
           c["challenge"]["accept_bot"] = True
           c["challenge"]["time_controls"] = ["bullet", "blitz", "rapid"]
-          c["challenge"]["modes"] = ["casual", "rated"]
+          c["challenge"]["modes"] = ["rated"]   # solo con puntos: las sin puntos gastan el límite diario sin sumar
           c["challenge"]["max_base"] = 900
           c["challenge"]["min_base"] = 60
           c["challenge"]["variants"] = ["standard"]
@@ -142,8 +139,8 @@ jobs:
               m["opponent_min_rating"] = max(600, int(blitz["rating"]) - 100)
           print(f"rating blitz {blitz.get('rating', '?')}{'?' if blitz.get('prov') else ''}: desafía bots de "
                 f"{m['opponent_min_rating']} para arriba, prefiere más fuertes")
-          # desafíos que recibe: con puntos (rated) solo de rivales de su rating menos 100 para arriba en ese
-          # ritmo; a los más débiles les contesta "mandalo sin puntos" (casual). Sin puntos acepta a cualquiera.
+          # desafíos que recibe: solo con puntos (rated) y de rivales de su rating menos 100 para arriba en ese
+          # ritmo; el resto se rechaza (los sin puntos se rechazan siempre, ver "modes" más arriba).
           c["challenge"]["min_rating_rated_diff"] = 100
           # saludos neutros: no cuentan cómo está hecho el motor
           c["greeting"] = {"hello": "Motor de ajedrez desarrollado por Matías König. ¡Buena suerte!", "goodbye": "Gracias por la partida.",
