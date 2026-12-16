@@ -43,12 +43,33 @@ int selfplay(int argc, char** argv) {
     int wins = 0, draws = 0, losses = 0;
     size_t total = 0;
     int played = 0;
+    // posiciones de inicio opcionales (variable MKCHESS_INICIOS): posiciones justo antes de errores graves en
+    // partidas reales (Lichess). Una de cada 4 partidas arranca de una de ellas, con la cantidad de nodos
+    // variada para que cada vez se juegue distinto: así el motor juega muchas veces, solo, las posiciones donde
+    // se equivocó (él o el rival) y aprende de los resultados, sin ninguna regla de afuera.
+    std::vector<std::string> inicios;
+    if (const char* fi = getenv("MKCHESS_INICIOS")) {
+        std::ifstream in(fi);
+        std::string line;
+        Position tmp;
+        while (std::getline(in, line)) {
+            std::string fen = line.substr(0, line.find(';'));
+            if (!fen.empty() && tmp.set_fen(fen)) inicios.push_back(fen);
+        }
+        fprintf(stderr, "posiciones de inicio: %zu\n", inicios.size());
+    }
     for (int g = 0; g < games; g++) {
         if (max_secs > 0 && seconds_since(t0) >= max_secs) break;
         played++;
-        std::vector<Move> opening = random_opening(rng, 8 + int(rng_next(rng) % 5));
+        std::vector<Move> opening;
+        std::string fen0;
+        uint64_t nodos_partida = nodes;
+        if (!inicios.empty() && rng_next(rng) % 4 == 0) {
+            fen0 = inicios[rng_next(rng) % inicios.size()];
+            nodos_partida = nodes / 2 + rng_next(rng) % (nodes + 1);   // entre 0,5x y 1,5x
+        } else opening = random_opening(rng, 8 + int(rng_next(rng) % 5));
         std::vector<Sample> samples;
-        int res = play_game(opening, nodes, &w, &w, &samples);
+        int res = play_game(opening, nodos_partida, &w, &w, &samples, nullptr, nullptr, fen0);
         if (res > 0) wins++;
         else if (res < 0) losses++;
         else draws++;

@@ -43,9 +43,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: motor }
       - name: Partidas contra si mismo
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x mkchess
-          mkdir -p out
+          mkdir -p out ini
+          # posiciones justo antes de errores graves en Lichess (del bot o del rival): 1 de cada 4 partidas
+          # arranca de una de ellas (ver selfplay en src/learn.cpp)
+          gh release download partidas-lichess -R ${{ github.repository }} -p "criticas_*.txt" -D ini 2>/dev/null || true
+          cat ini/*.txt 2>/dev/null | sort -u > inicios.txt || true
+          [ -s inicios.txt ] && export MKCHESS_INICIOS=$PWD/inicios.txt
+          echo "posiciones de inicio: $(wc -l < inicios.txt 2>/dev/null || echo 0)"
           for p in $(seq 1 $(nproc)); do
             seed=$(( ${{ github.run_id }} % 100000 * 1000 + ${{ matrix.maquina }} * 32 + p ))
             ./mkchess selfplay out/datos_${{ matrix.maquina }}_$p.txt 10000000 $NODOS $seed weights.txt $SEG_SELFPLAY > out/sp_$p.log 2>/dev/null &

@@ -56,9 +56,10 @@ std::vector<Move> random_opening(uint64_t& rng, int plies) {
 // Juega una partida. Devuelve 1 (ganan blancas), 0 (tablas) o -1 (ganan negras).
 int play_game(const std::vector<Move>& opening, uint64_t nodes, const WeightSet* white,
                      const WeightSet* black, std::vector<Sample>* samples,
-                     const NNUE::Net* red_blancas, const NNUE::Net* red_negras) {
+                     const NNUE::Net* red_blancas, const NNUE::Net* red_negras, const std::string& fen_inicio) {
     Position pos;
-    for (Move m : opening) pos.do_move(m);
+    if (!fen_inicio.empty() && pos.set_fen(fen_inicio)) {}   // partida que arranca de una posición dada
+    else { pos = Position(); for (Move m : opening) pos.do_move(m); }
     int win_streak = 0, draw_streak = 0;
     for (int ply = 0; ply < 400; ply++) {
         MoveList list;

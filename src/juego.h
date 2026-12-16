@@ -20,7 +20,8 @@ std::vector<Move> random_opening(uint64_t& rng, int plies);
 // red_blancas/red_negras: red neuronal de cada bando (nullptr = la principal)
 int play_game(const std::vector<Move>& opening, uint64_t nodes, const WeightSet* white,
               const WeightSet* black, std::vector<Sample>* samples,
-              const NNUE::Net* red_blancas = nullptr, const NNUE::Net* red_negras = nullptr);
+              const NNUE::Net* red_blancas = nullptr, const NNUE::Net* red_negras = nullptr,
+              const std::string& fen_inicio = "");
 // Una partida de voluntario en texto: "#P <semilla> <resultado>" y las posiciones elegidas
 std::string partida_voluntario(uint64_t seed, uint64_t nodes);
 }  // namespace Learn
