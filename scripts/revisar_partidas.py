@@ -37,6 +37,8 @@ def puntos(info, color):
 avisos, errores = [], []
 partidas = ganadas = perdidas = tablas = 0
 rating_ini = rating_fin = None
+ratings = []        # (fecha, rating antes, rating después) de las partidas blitz con puntos
+gratis = []         # triunfos con puntos que sumaron 0 (rival demasiado débil)
 eng = chess.engine.SimpleEngine.popen_uci(motor)
 with open(pgn) as f:
     while (g := chess.pgn.read_game(f)) is not None:
@@ -54,8 +56,12 @@ with open(pgn) as f:
         try:
             elo = int(h.get("WhiteElo" if blancas else "BlackElo"))
             dif = int(h.get("WhiteRatingDiff" if blancas else "BlackRatingDiff", "0"))
-            if rating_ini is None: rating_ini = elo
-            rating_fin = elo + dif
+            rival = int(h.get("BlackElo" if blancas else "WhiteElo"))
+            con_puntos = "rated" in h.get("Event", "").lower()
+            if con_puntos and "blitz" in h.get("Event", "").lower():
+                ratings.append((h.get("UTCDate", "") + " " + h.get("UTCTime", ""), elo, elo + dif))
+            if con_puntos and gane and dif <= 0:
+                gratis.append(f"{sitio} (rival {rival}, yo {elo})")
         except ValueError:
             pass
         if perdi and term == "Time forfeit":
@@ -106,6 +112,13 @@ if salida_criticas:
     salida_criticas.close()
     print(f"posiciones críticas guardadas: {criticas}", file=sys.stderr)
 
+# Lichess manda las partidas de la más nueva a la más vieja: se ordenan por fecha
+if ratings:
+    ratings.sort()
+    rating_ini, rating_fin = ratings[0][1], ratings[-1][2]
+if len(gratis) >= 3:
+    avisos.append(f"{len(gratis)} triunfos con puntos sumaron 0 de rating (rivales demasiado débiles): "
+                  + ", ".join(gratis[:10]))
 if rating_ini is not None and rating_fin is not None and rating_fin - rating_ini <= -50:
     avisos.append(f"El rating bajó {rating_ini - rating_fin} puntos en esta tanda ({rating_ini} → {rating_fin}).")
 por_fase = {}
@@ -115,7 +128,7 @@ for fa, n in por_fase.items():
         avisos.append(f"Errores graves repetidos en {fa}: {n} en esta tanda.")
 if avisos or errores:
     print(f"Partidas: {partidas} (+{ganadas} ={tablas} -{perdidas})"
-          + (f", rating {rating_ini} → {rating_fin}" if rating_ini is not None else "") + "\n")
+          + (f", rating blitz {rating_ini} → {rating_fin}" if rating_ini is not None else "") + "\n")
     if avisos:
         print("### Avisos\n")
         for a in avisos: print(f"- {a}")
