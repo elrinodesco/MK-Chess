@@ -163,7 +163,7 @@ jobs:
           for p in $TORNEOS $VIGIA; do pkill -P $p || true; kill $p 2>/dev/null || true; done
       - name: Aprender de las partidas jugadas
         # Baja de Lichess las partidas de esta tanda, vuelve a evaluar cada posición elegida con una búsqueda
-        # 12 veces más larga que la de las partidas contra sí mismo (60.000 nodos) y las guarda en la release
+        # 60 veces más larga que la de las partidas contra sí mismo (300.000 nodos) y las guarda en la release
         # partidas-lichess. El bucle de Entrenar las suma (con más peso) a los datos de cada red nueva.
         if: always() && steps.tok.outputs.hay == 'si'
         env:
@@ -203,14 +203,16 @@ jobs:
           # todas las posiciones de todas las partidas (ganadas, perdidas y tablas, jugadas del bot y del
           # rival), más las posiciones críticas (justo antes de un error grave de cualquiera de los dos)
           # repetidas 5 veces para que pesen más
-          ./mkchess etiquetar weights.txt 60000 lichess.txt lichess_pos.txt todas
+          ./mkchess etiquetar weights.txt 300000 lichess.txt lichess_pos.txt todas
           touch criticas.txt
           ./mkchess redbin lichess_${{ github.run_id }}.bin lichess_pos.txt criticas.txt criticas.txt criticas.txt criticas.txt criticas.txt
           gzip -9 lichess_${{ github.run_id }}.bin
           gh release view partidas-lichess >/dev/null 2>&1 || gh release create partidas-lichess --target main \
-            --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 60.000 nodos (formato mkchess redbin)."
+            --title "Partidas de Lichess" --notes "Posiciones de las partidas del bot en Lichess, re-evaluadas con 300.000 nodos (formato mkchess redbin)."
           gh release upload partidas-lichess lichess_${{ github.run_id }}.bin.gz --clobber
           # errores graves del bot: pasan al banco fijo que usa el banco de pruebas (probar.yml)
+          # posiciones críticas: el entrenamiento juega partidas contra sí mismo arrancando desde ellas
+          [ -s criticas.txt ] && cp criticas.txt criticas_${{ github.run_id }}.txt && gh release upload partidas-lichess criticas_${{ github.run_id }}.txt --clobber || true
           [ -s banco_${{ github.run_id }}.txt ] && gh release upload partidas-lichess banco_${{ github.run_id }}.txt --clobber || true
           [ -s rival_${{ github.run_id }}.md ] && gh release upload partidas-lichess rival_${{ github.run_id }}.md --clobber || true
       - name: Seguir jugando
