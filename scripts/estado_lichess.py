@@ -28,7 +28,11 @@ def api(url, ndjson=False):
 cuenta = api("https://lichess.org/api/account")
 yo = cuenta["username"]
 blitz = cuenta.get("perfs", {}).get("blitz", {})
-partidas = api(f"https://lichess.org/api/games/user/{yo}?since={int(desde.timestamp() * 1000)}&moves=false", True)
+# partidas que tuvieron jugadas en la ventana: se piden las empezadas hasta 1 hora antes (una partida larga
+# empieza antes y termina adentro) y las que se están jugando ahora; se filtran por la última jugada
+antes = int((desde - datetime.timedelta(minutes=60)).timestamp() * 1000)
+partidas = api(f"https://lichess.org/api/games/user/{yo}?since={antes}&moves=false&ongoing=true", True)
+partidas = [g for g in partidas if g.get("lastMoveAt", g.get("createdAt", 0)) >= desde.timestamp() * 1000]
 
 lineas, puntos = [], 0
 for g in partidas:
