@@ -1539,6 +1539,67 @@
      "elo": 3491
     }
    }
+  },
+  {
+   "fecha": "2026-12-18T23:12:51Z",
+   "version": 21,
+   "elo": 3146,
+   "error": 45,
+   "partidas": 330,
+   "rivales": {
+    "2807": {
+     "ganadas": 24,
+     "tablas": 6,
+     "perdidas": 2,
+     "por_tiempo_motor": 0
+    },
+    "2907": {
+     "ganadas": 16,
+     "tablas": 9,
+     "perdidas": 3,
+     "por_tiempo_motor": 0
+    },
+    "3007": {
+     "ganadas": 8,
+     "tablas": 16,
+     "perdidas": 4,
+     "por_tiempo_motor": 0
+    },
+    "3107": {
+     "ganadas": 7,
+     "tablas": 15,
+     "perdidas": 2,
+     "por_tiempo_motor": 0
+    },
+    "n40000": {
+     "ganadas": 9,
+     "tablas": 27,
+     "perdidas": 18,
+     "por_tiempo_motor": 0,
+     "elo": 3238
+    },
+    "n80000": {
+     "ganadas": 1,
+     "tablas": 29,
+     "perdidas": 28,
+     "por_tiempo_motor": 0,
+     "elo": 3334
+    },
+    "n160000": {
+     "ganadas": 3,
+     "tablas": 17,
+     "perdidas": 34,
+     "por_tiempo_motor": 0,
+     "elo": 3404
+    },
+    "n320000": {
+     "ganadas": 1,
+     "tablas": 11,
+     "perdidas": 40,
+     "por_tiempo_motor": 0,
+     "elo": 3491
+    }
+   }
   }
  ],
  "nota": "ELO estimado jugando a 60 s + 0,6 s contra Stockfish con fuerza limitada (UCI_Elo), cuya escala está calibrada contra la lista CCRL 40/4. Por encima de 3190 se usa Stockfish completo con N nodos por jugada, con su ELO calibrado contra esos mismos niveles (data/regla.json). Es una estimación: no es un ELO FIDE."
