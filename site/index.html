@@ -224,6 +224,11 @@
   .avBot.mk { background: var(--accent); color: #2a1f00; font-weight: 900; font-size: 14px; box-shadow: 0 2px 0 var(--accent-d); }
   .avBot.sf { background: #dfe6f6; } .avBot.sf img { width: 30px; height: 30px; }
   .avBot.azar { background: var(--panel3); }
+  .avBot.sf10 { background: #3a4250; } .avBot.sf10 img { width: 30px; height: 30px; }
+  .avBot.fz { background: #cfe9f7; } .avBot.jsce { background: #f7df1e; color: #222; font-weight: 900; font-size: 14px; }
+  /* 6 rivales: dos filas de tres */
+  .seg.bots { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+  .seg.bots button { text-align: center; }
   .azar { position: relative; width: 34px; height: 34px; }
   .azar img { position: absolute; inset: 0; } .azar img + img { clip-path: inset(0 0 0 50%); }
   .fila.fin { justify-content: flex-end; margin-top: 18px; }
@@ -483,7 +488,10 @@
   <div class="etq">Jugar contra</div>
   <div class="seg bots" id="segRival">
     <button type="button" data-v="mk" class="on"><span class="avBot mk">MK</span>MK Chess<span class="sub2">nuestro motor</span></button>
-    <button type="button" data-v="sf"><span class="avBot sf"><img src="piezas/bR.svg" alt=""></span>Stockfish 19<span class="sub2">otro motor</span></button>
+    <button type="button" data-v="sf"><span class="avBot sf"><img src="piezas/bR.svg" alt=""></span>Stockfish 19<span class="sub2">red neuronal</span></button>
+    <button type="button" data-v="sf10"><span class="avBot sf10"><img src="piezas/wR.svg" alt=""></span>Stockfish 10<span class="sub2">clásico (2018)</span></button>
+    <button type="button" data-v="fz"><span class="avBot fz">❄️</span>Frozenight<span class="sub2">red neuronal</span></button>
+    <button type="button" data-v="jsce"><span class="avBot jsce">JS</span>JS Chess Engine<span class="sub2">para empezar</span></button>
     <button type="button" data-v="azar"><span class="avBot azar">🎲</span>Al azar<span class="sub2">cualquier jugada</span></button>
   </div>
   <p class="nota" id="notaRival" style="margin-top:8px"></p>
@@ -505,6 +513,10 @@
     <button type="button" class="btn" id="sfMax">Máximo</button>
   </div>
   <p class="nota" id="sfNota" style="margin-top:8px"></p>
+  </div>
+  <div id="opcNivel" hidden>
+  <div class="etq" id="etqNivel">Nivel</div>
+  <select id="nivelBot" aria-label="Nivel del motor"></select>
   </div>
   <div id="opcMK">
   <div class="etq">Cómo mueve MK Chess</div>

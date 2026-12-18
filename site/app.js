@@ -47,20 +47,20 @@ let automatico = false, pausado = false, analisis = false;
 let estilo = "ia";
 let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
 // Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
-function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; if (typeof SF !== "undefined") SF.cortar(); }
+function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; if (typeof SF !== "undefined") for (const b of [SF, SF10, FZ, JSCE]) b.cortar(); }
 // Vuelve a poner en el motor la posición de la partida actual
 async function reconstruir() { await motor("ponerFen", fenInicial); for (const j of historial) await motor("jugar", j); }
 
 // ---------------- otros bots para jugar en contra (no tienen nada que ver con cómo piensa MK Chess)
-// Stockfish 19 Lite (un solo hilo, WebAssembly, GPLv3, ver site/stockfish/LEEME.md). Corre en su propio Web Worker
-// y habla UCI. Se baja recién la primera vez que alguien juega contra él (~1,9 MB).
-const SF = (() => {
+// Cada uno corre en su propio Web Worker y se baja recién la primera vez que alguien juega contra él.
+// Ver site/stockfish/LEEME.md y site/bots/LEEME.md (origen y licencia de cada uno).
+// Motor que habla UCI (Stockfish 19 Lite y Stockfish 10). url(): dirección del worker.
+function crearUci(nombre, url) {
   let w = null, arranque = null, pend = null, ultimaInfo = null;
-  const ruta = (ext) => new URL("stockfish/stockfish-19-lite-single." + ext + "?v=" + VERSION, location.href).href;
   function crear() {
-    w = new Worker(ruta("js") + "#" + encodeURIComponent(ruta("wasm")));
+    w = new Worker(url());
     let alListo = null;
-    arranque = new Promise((ok, mal) => { alListo = ok; setTimeout(() => { if (alListo) { alListo = null; mal(new Error("Stockfish no cargó a tiempo")); } }, 60000); });
+    arranque = new Promise((ok, mal) => { alListo = ok; setTimeout(() => { if (alListo) { alListo = null; mal(new Error(nombre + " no cargó a tiempo")); } }, 60000); });
     arranque.catch(() => {});
     w.onmessage = (e) => {
       const l = String(e.data || "");
@@ -69,7 +69,7 @@ const SF = (() => {
       else if (l.startsWith("info ") && / score /.test(l)) ultimaInfo = l;
       else if (l.startsWith("bestmove") && pend) { const p = pend; pend = null; p.ok(l.split(" ")[1]); }
     };
-    w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); cortar(new Error("Stockfish se cerró")); };
+    w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); cortar(new Error(nombre + " se cerró")); };
     w.postMessage("uci");
   }
   function cortar(err) {
@@ -80,8 +80,8 @@ const SF = (() => {
   return {
     cargado: () => !!w,
     cortar: () => cortar(),
-    // elo: null = fuerza máxima; si no, el modo limitado del propio Stockfish (1320 a 3190)
-    async pensar(fenIni, jugadas, ms, elo) {
+    // opciones: líneas "setoption ..." que se mandan antes de cada jugada (para limitar la fuerza)
+    async pensar(fenIni, jugadas, ms, opciones = []) {
       if (!w) crear();
       const este = w;
       await arranque;
@@ -89,10 +89,9 @@ const SF = (() => {
       ultimaInfo = null;
       const res = new Promise((ok, mal) => {
         pend = { ok, mal };
-        setTimeout(() => { if (pend && pend.ok === ok) cortar(new Error("Stockfish no respondió a tiempo")); }, ms + 20000);
+        setTimeout(() => { if (pend && pend.ok === ok) cortar(new Error(nombre + " no respondió a tiempo")); }, ms + 20000);
       });
-      w.postMessage("setoption name UCI_LimitStrength value " + (elo ? "true" : "false"));
-      if (elo) w.postMessage("setoption name UCI_Elo value " + elo);
+      for (const o of opciones) w.postMessage(o);
       w.postMessage("position fen " + fenIni + (jugadas.length ? " moves " + jugadas.join(" ") : ""));
       w.postMessage("go movetime " + ms);
       const jugada = await res;
@@ -103,6 +102,90 @@ const SF = (() => {
       return { jugada, puntos, profundidad: prof };
     },
   };
+}
+const rutaSitio = (r) => new URL(r + (r.includes("?") ? "&" : "?") + "v=" + VERSION, location.href).href;
+// Stockfish 19 Lite (un solo hilo, WebAssembly, GPLv3): el worker recibe la dirección del .wasm después del #
+const SF = crearUci("Stockfish 19", () => rutaSitio("stockfish/stockfish-19-lite-single.js") + "#" + encodeURIComponent(rutaSitio("stockfish/stockfish-19-lite-single.wasm")));
+// Stockfish 10 (2018, evaluación clásica sin red neuronal, compilado por lichess; GPLv3): busca solo stockfish.wasm al lado
+const SF10 = crearUci("Stockfish 10", () => rutaSitio("bots/stockfish10/stockfish.wasm.js"));
+// Frozenight (motor en Rust con red neuronal propia, MIT/Apache; compilado a WebAssembly por chess-engine-kit).
+// Su worker recibe el .wasm ya compilado y contesta a pedidos "analyze" (una búsqueda a la vez).
+const FZ = (() => {
+  let w = null, arranque = null, pend = null, n = 0;
+  const DIR = "bots/frozenight/", WASM = "engine-48fc920b7d700b64.wasm", WORKER = "worker-7277835d120e808f.js";
+  function crear() {
+    const este = w = new Worker(rutaSitio(DIR + WORKER), { type: "module" });
+    arranque = (async () => {
+      const r = await fetch(rutaSitio(DIR + WASM)); if (!r.ok) throw new Error("no se pudo bajar Frozenight");
+      const mod = await WebAssembly.compile(await r.arrayBuffer());
+      await new Promise((ok, mal) => {
+        este.onmessage = (e) => { if (e.data && e.data.type === "ready") ok(); else if (e.data && e.data.type === "failed") mal(new Error(e.data.error && e.data.error.message)); };
+        setTimeout(() => mal(new Error("Frozenight no cargó a tiempo")), 60000);
+        este.postMessage({ type: "initialize", module: mod });
+      });
+      este.onmessage = (e) => {
+        const d = e.data || {}; if (!pend || d.jobId !== pend.id) return;
+        if (d.type === "completed") { const p = pend; pend = null; p.ok(d.result); }
+        else if (d.type === "failed") { const p = pend; pend = null; p.mal(new Error((d.error && d.error.message) || "Frozenight falló")); }
+      };
+    })();
+    arranque.catch(() => {});
+    este.onerror = (e) => { if (e.preventDefault) e.preventDefault(); cortar(new Error("Frozenight se cerró")); };
+  }
+  function cortar(err) {
+    if (w) w.terminate();
+    w = null; arranque = null;
+    if (pend) { const p = pend; pend = null; p.mal(err || new Error("cortado")); }
+  }
+  return {
+    cargado: () => !!w,
+    cortar: () => cortar(),
+    // nodos: tope de posiciones que mira por jugada (así se le baja la fuerza); ms: tope de tiempo
+    async pensar(fenIni, jugadas, ms, nodos) {
+      if (!w) crear();
+      const este = w;
+      await arranque;
+      if (w !== este) throw new Error("cortado");
+      const id = "j" + ++n, t0 = Date.now();
+      const res = new Promise((ok, mal) => {
+        pend = { id, ok, mal };
+        setTimeout(() => { if (pend && pend.id === id) cortar(new Error("Frozenight no respondió a tiempo")); }, ms + 20000);
+      });
+      w.postMessage({ type: "analyze", hashMiB: 32, request: { apiVersion: 1, jobId: id, positionId: id,
+        position: { rootFen: fenIni, movesUci: jugadas.slice() }, limits: { maxNodes: nodos, maxTimeMs: Math.max(10, Math.min(30000, ms)) }, multiPv: 1 } });
+      const r = await res, l = r.lines && r.lines[0];
+      if (Date.now() - t0 < 350) await new Promise((ok) => setTimeout(ok, 350 - (Date.now() - t0)));  // en niveles bajos contesta en el acto
+      if (!l) throw new Error("Frozenight no devolvió jugada");
+      // su puntaje viene desde el lado de las blancas
+      const blancas = l.score.kind === "mate" ? Math.sign(l.score.value) * (32000 - Math.abs(l.score.value)) : l.score.value;
+      const turno = (fenIni.split(" ")[1] === "w") === (jugadas.length % 2 === 0) ? 1 : -1;
+      return { jugada: l.rootMove, puntos: blancas * turno, profundidad: r.depth || 0, nodos: r.nodes };
+    },
+  };
+})();
+// JS Chess Engine (minimax simple en JavaScript, MIT): niveles 0 a 3. Corre en site/bots/jsce/worker.js.
+const JSCE = (() => {
+  let w = null, pend = null, n = 0;
+  function cortar(err) { if (w) w.terminate(); w = null; if (pend) { const p = pend; pend = null; p.mal(err || new Error("cortado")); } }
+  return {
+    cargado: () => !!w,
+    cortar: () => cortar(),
+    async pensar(fenActual, nivel) {
+      if (!w) {
+        w = new Worker(rutaSitio("bots/jsce/worker.js"));
+        w.onmessage = (e) => { const d = e.data || {}; if (pend && d.id === pend.id) { const p = pend; pend = null; d.error ? p.mal(new Error(d.error)) : p.ok(d.jugada); } };
+        w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); cortar(new Error("JS Chess Engine se cerró")); };
+      }
+      const id = ++n, t0 = Date.now();
+      const jugada = await new Promise((ok, mal) => {
+        pend = { id, ok, mal };
+        setTimeout(() => { if (pend && pend.id === id) cortar(new Error("JS Chess Engine no respondió a tiempo")); }, 120000);
+        w.postMessage({ id, fen: fenActual, nivel });
+      });
+      if (Date.now() - t0 < 350) await new Promise((r) => setTimeout(r, 350 - (Date.now() - t0)));  // para que se llegue a ver
+      return { jugada, puntos: null, profundidad: 0 };
+    },
+  };
 })();
 // Bot "Al azar": elige cualquier jugada legal, todas con la misma probabilidad.
 async function pensarAlAzar() {
@@ -111,16 +194,34 @@ async function pensarAlAzar() {
   const k = crypto.getRandomValues(new Uint32Array(1))[0] % lista.length;
   return { jugada: lista[k], puntos: null, profundidad: 0, entre: lista.length };
 }
-// rival de la partida: { tipo: "mk" } | { tipo: "sf", elo } (elo null = fuerza máxima) | { tipo: "azar" }
+// Los otros bots y sus niveles. Los niveles los define cada motor (no son ELO medidos por nosotros).
+const BOTS = {
+  sf: { nombre: "Stockfish 19 Lite", corto: "Stockfish 19", mb: "1,9 MB" },
+  sf10: { nombre: "Stockfish 10", corto: "Stockfish 10", mb: "0,6 MB", porDefecto: 20,
+    niveles: Array.from({ length: 21 }, (_, i) => ({ v: i, t: i === 20 ? "Nivel 20 de 20 (fuerza máxima)" : `Nivel ${i} de 20` })) },
+  fz: { nombre: "Frozenight", corto: "Frozenight", mb: "3,2 MB", porDefecto: 10000000,
+    niveles: [[1000, "Muy fácil: mira hasta 1.000 posiciones por jugada"], [10000, "Fácil: hasta 10.000 posiciones"], [100000, "Medio: hasta 100.000 posiciones"],
+      [1000000, "Difícil: hasta 1 millón de posiciones"], [10000000, "Máximo: hasta 10 millones de posiciones"]].map(([v, t]) => ({ v, t })) },
+  jsce: { nombre: "JS Chess Engine", corto: "JS Chess Engine", mb: "26 KB", porDefecto: 1,
+    niveles: [[0, "Nivel 0: mira 1 o 2 jugadas"], [1, "Nivel 1 (principiante): 2 a 4 jugadas"], [2, "Nivel 2 (intermedio): 2 a 4 jugadas, más a fondo"], [3, "Nivel 3 (avanzado): 3 a 5 jugadas, tarda más"]].map(([v, t]) => ({ v, t })) },
+  azar: { nombre: "Bot al azar", corto: "Bot al azar" },
+};
+function nivelCorto(r) {
+  if (r.tipo === "sf10") return r.nivel === 20 ? "nivel máximo" : `nivel ${r.nivel} de 20`;
+  if (r.tipo === "fz") return r.nivel >= 10000000 ? "fuerza máxima" : `hasta ${r.nivel.toLocaleString("es-AR")} posiciones`;
+  if (r.tipo === "jsce") return `nivel ${r.nivel}`;
+  return "";
+}
+// rival de la partida: { tipo: "mk" } | { tipo: "sf", elo } (elo null = fuerza máxima) | { tipo: "sf10" | "fz" | "jsce", nivel } | { tipo: "azar" }
 // mkColor: en "Simular" contra otro bot, el color con el que juega MK Chess
 let rival = { tipo: "mk" }, mkColor = "w";
 const contraOtro = () => rival.tipo !== "mk";
 function rivalTexto(r = rival) {
   if (r.tipo === "sf") return "Stockfish 19 Lite" + (r.elo ? ` (ELO ${r.elo})` : " (fuerza máxima)");
-  if (r.tipo === "azar") return "Bot al azar";
+  if (BOTS[r.tipo]) return BOTS[r.tipo].nombre + (r.nivel != null ? ` (${nivelCorto(r)})` : "");
   return "MK Chess" + (versionMotor != null ? " v" + versionMotor : "");
 }
-const rivalCorto = (r = rival) => (r.tipo === "sf" ? "Stockfish" : r.tipo === "azar" ? "Bot al azar" : "MK Chess");
+const rivalCorto = (r = rival) => (BOTS[r.tipo] ? BOTS[r.tipo].corto : "MK Chess");
 // quién juega con ese color: "yo", "mk" o el tipo del otro bot
 function quienJuega(c) {
   if (automatico) return contraOtro() && c !== mkColor ? rival.tipo : "mk";
@@ -159,7 +260,8 @@ function barras() {
   const mk = nivelJuego && !analisis && !editando ? `MK Chess <small>nivel ${nivelJuego.nivel} · ELO ~${nivelJuego.elo}</small>`
     : `MK Chess <small>${versionMotor != null ? "v" + versionMotor : ""}${eloMotor ? " · ELO ~" + eloMotor : ""}</small>`;
   const otro = rival.tipo === "sf" ? `Stockfish 19 <small>${rival.elo ? "ELO " + rival.elo + " (limitado)" : "fuerza máxima"}</small>`
-    : `Bot al azar <small>jugadas al azar</small>`;
+    : rival.tipo === "azar" ? `Bot al azar <small>jugadas al azar</small>`
+    : BOTS[rival.tipo] ? `${BOTS[rival.tipo].corto} <small>${nivelCorto(rival)}</small>` : "";
   const nombre = (c) => {
     if (editando || analisis) return c === "w" ? "Blancas" : "Negras";
     const q = quienJuega(c);
@@ -497,6 +599,8 @@ async function mover(jug) {
 function notaJugada(r, quien = "mk") {
   if (quien === "azar") return ` (elegida al azar entre ${r.entre} jugadas legales)`;
   if (quien === "sf") return ` (Stockfish 19 Lite, ${rival.elo ? "limitado a ELO " + rival.elo : "fuerza máxima"}; vio ${r.profundidad} jugadas de profundidad)`;
+  if (quien === "sf10" || quien === "fz") return ` (${BOTS[quien].corto}, ${nivelCorto(rival)}; vio ${r.profundidad} jugadas de profundidad)`;
+  if (quien === "jsce") return ` (JS Chess Engine, ${nivelCorto(rival)})`;
   const base = ` (vio ${r.profundidad} jugadas de profundidad`;
   if (nivelJuego) return base + `; nivel ${nivelJuego.nivel}, ELO ~${nivelJuego.elo})`;
   if (estilo !== "humano") return base + ")";
@@ -511,10 +615,15 @@ async function turnoMotor(reintento = false) {
   if (automatico && pausado) { $("estado").textContent = "Pausado. Tocá \"Seguir\" para que el motor siga jugando."; return; }
   const quien = quienJuega(turno), nom = quien === "mk" ? "MK Chess" : rivalCorto();
   pensando = true; $("estado").textContent = automatico ? `${nom} está pensando con ${turno === "w" ? "blancas" : "negras"}…` : `${nom} está pensando…`;
-  if (quien === "sf" && !SF.cargado()) $("estado").textContent = "Cargando Stockfish (la primera vez baja unos 1,9 MB)…";
+  const bot = { sf: SF, sf10: SF10, fz: FZ, jsce: JSCE }[quien];
+  if (bot && !bot.cargado()) $("estado").textContent = `Cargando ${BOTS[quien].corto} (la primera vez baja unos ${BOTS[quien].mb})…`;
   try {
     let r;
-    if (quien === "sf") r = await SF.pensar(fenInicial, historial, tiempoMs, rival.elo);
+    if (quien === "sf") r = await SF.pensar(fenInicial, historial, tiempoMs, rival.elo
+      ? ["setoption name UCI_LimitStrength value true", "setoption name UCI_Elo value " + rival.elo] : ["setoption name UCI_LimitStrength value false"]);
+    else if (quien === "sf10") r = await SF10.pensar(fenInicial, historial, tiempoMs, ["setoption name Skill Level value " + rival.nivel]);
+    else if (quien === "fz") r = await FZ.pensar(fenInicial, historial, tiempoMs, rival.nivel);
+    else if (quien === "jsce") r = await JSCE.pensar(fen, rival.nivel);
     else if (quien === "azar") r = await pensarAlAzar();
     else r = nivelJuego ? await motor("pensarNivel", nivelJuego.nivel) : estilo === "humano" ? await motor("pensarHumano", tiempoMs) : await motor("pensar", tiempoMs);
     if (gen !== partida) return;
@@ -656,30 +765,52 @@ function elegirPos(v) {
   $("segPos").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
 }
 segmento("segColor", (v) => { elColor = v; pintarRival(); });
-// ---------------- "Jugar contra": MK Chess, Stockfish o el bot al azar
+// ---------------- "Jugar contra": MK Chess (siempre elegido al abrir la ventana), otros motores o el bot al azar
 let elRival = "mk", sfElo = null;  // sfElo null = fuerza máxima
-try { const v = localStorage.getItem("mkRival"); if (v === "sf" || v === "azar") elRival = v; } catch (e) {}
 try { const v = localStorage.getItem("mkSfElo"); if (v && /^\d+$/.test(v)) sfElo = Math.max(1320, Math.min(3190, +v)); } catch (e) {}
+// nivel elegido para cada bot (se acuerda en este navegador)
+const nivelesBot = {};
+for (const k in BOTS) if (BOTS[k].niveles) nivelesBot[k] = BOTS[k].porDefecto;
+try {
+  const g = JSON.parse(localStorage.getItem("mkNivelBot") || "{}");
+  for (const k in nivelesBot) if (BOTS[k].niveles.some((n) => n.v === g[k])) nivelesBot[k] = g[k];
+} catch (e) {}
 const NOTA_RIVAL = {
   mk: "Nuestro motor, con todo lo que aprendió. Abajo elegís cómo mueve y con qué ELO.",
   sf: "Stockfish 19 es otro motor, hecho por otra gente (código abierto, licencia GPL). Corre en tu aparato, en la versión liviana para navegadores (red neuronal chica), que es más débil que el Stockfish completo. No tiene nada que ver con cómo piensa MK Chess: está acá solamente como rival.",
+  sf10: "Stockfish 10 es la versión de 2018 de Stockfish, de antes de que usara red neuronal: evalúa la posición con reglas escritas a mano por sus autores. Hecho por otra gente (licencia GPL), compilado para el navegador por lichess. Corre en tu aparato. Su nivel (Skill Level, de 0 a 20) lo define Stockfish: nosotros no lo medimos, así que no tiene un ELO medido.",
+  fz: "Frozenight es un motor hecho por otra persona (MinusKelvin), escrito en Rust, con su propia red neuronal (licencia MIT/Apache). Corre en tu aparato. Se le baja la fuerza limitando cuántas posiciones mira por jugada. Nosotros no medimos su ELO.",
+  jsce: "JS Chess Engine es un motor sencillo escrito en JavaScript (licencia MIT): mira pocas jugadas adelante y no tiene red neuronal. Sirve para empezar o practicar. Los niveles 0 a 3 los define la librería; no tiene un ELO medido.",
   azar: "Elige cualquier jugada legal, todas con la misma probabilidad. No piensa nada: sirve para probar cosas o para practicar mates. No tiene un ELO medido.",
 };
 function pintarRival() {
   $("segRival").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === elRival));
   $("notaRival").textContent = NOTA_RIVAL[elRival];
-  const sim = elColor === "m", nom = elRival === "sf" ? "Stockfish" : "el bot al azar";
-  $("txtSimular").textContent = elRival === "mk" ? "Simular sola" : elRival === "sf" ? "MK Chess vs Stockfish" : "MK Chess vs al azar";
+  const sim = elColor === "m", nom = elRival === "azar" ? "el bot al azar" : BOTS[elRival] ? BOTS[elRival].corto : "";
+  $("txtSimular").textContent = elRival === "mk" ? "Simular sola" : elRival === "azar" ? "MK Chess vs al azar" : "MK Chess vs " + BOTS[elRival].corto;
   $("notaAuto").hidden = !sim;
   $("notaAuto").innerHTML = elRival === "mk"
     ? "El motor juega con los dos colores solo hasta el final y te dice quién gana. Podés pausarlo cuando quieras con el botón <b>Pausar</b>."
     : `MK Chess juega contra ${nom} hasta el final (el color de MK Chess se sortea) y se ve quién gana. Podés pausarlo con <b>Pausar</b>.`;
   $("opcMK").hidden = !(elRival === "mk" || sim);
   $("opcSF").hidden = elRival !== "sf";
-  $("opcTiempo").hidden = elRival === "azar" && !sim;
-  $("etqTiempo").textContent = elRival === "mk" ? "Tiempo que piensa el motor por jugada" : sim && elRival === "azar" ? "Tiempo que piensa MK Chess por jugada" : "Tiempo que piensa cada motor por jugada";
+  const b = BOTS[elRival];
+  $("opcNivel").hidden = !(b && b.niveles);
+  if (b && b.niveles) {
+    $("etqNivel").textContent = "Nivel de " + b.corto;
+    $("nivelBot").innerHTML = b.niveles.map((n) => `<option value="${n.v}"${n.v === nivelesBot[elRival] ? " selected" : ""}>${n.t}</option>`).join("");
+  }
+  // JS Chess Engine y el bot al azar no usan el tiempo por jugada (sí MK Chess cuando los enfrenta en "Simular")
+  const sinTiempo = elRival === "azar" || elRival === "jsce";
+  $("opcTiempo").hidden = sinTiempo && !sim;
+  $("etqTiempo").textContent = elRival === "mk" ? "Tiempo que piensa el motor por jugada" : sim && sinTiempo ? "Tiempo que piensa MK Chess por jugada" : "Tiempo que piensa cada motor por jugada";
   pintarSf();
 }
+$("nivelBot").onchange = () => {
+  if (!BOTS[elRival] || !BOTS[elRival].niveles) return;
+  nivelesBot[elRival] = +$("nivelBot").value;
+  try { localStorage.setItem("mkNivelBot", JSON.stringify(nivelesBot)); } catch (e) {}
+};
 function pintarSf() {
   const v = sfElo == null ? 3190 : sfElo;
   $("sfRango").value = v; $("sfNum").value = v;
@@ -699,7 +830,7 @@ function ponerSf(v, guardar = true) {
 $("sfRango").oninput = () => ponerSf(+$("sfRango").value);
 $("sfNum").onchange = () => ponerSf($("sfNum").value === "" ? 3190 : +$("sfNum").value);
 $("sfMax").onclick = () => ponerSf(3190);
-segmento("segRival", (v) => { elRival = v; try { localStorage.setItem("mkRival", v); } catch (e) {} pintarRival(); });
+segmento("segRival", (v) => { elRival = v; pintarRival(); });
 let elEstilo = "ia";
 try { if (localStorage.getItem("mkEstilo") === "humano") elEstilo = "humano"; } catch (e) {}
 function elegirEstilo(v) {
@@ -760,6 +891,7 @@ async function cargarNiveles() {
 cargarNiveles();
 
 function abrirNueva(pos) {
+  elRival = "mk";  // al tocar "Nueva partida" siempre aparece elegido MK Chess (los otros motores se eligen a mano)
   pintarElo(); pintarRival();
   $("nuevaError").textContent = ""; $("nombre").value = Partidas.nombre();
   $("segPos").querySelector('[data-v="editor"]').hidden = !fenEditor;
@@ -783,7 +915,7 @@ $("empezar").onclick = async () => {
   try {
     if (editando) cerrarEditor(false);
     const antes = estilo, nivAntes = nivelJuego; estilo = elEstilo; nivelJuego = nivelElegido();
-    const riv = elRival === "sf" ? { tipo: "sf", elo: sfElo } : { tipo: elRival };
+    const riv = elRival === "sf" ? { tipo: "sf", elo: sfElo } : nivelesBot[elRival] != null ? { tipo: elRival, nivel: nivelesBot[elRival] } : { tipo: elRival };
     const ok = await empezarPartida(f, color, +$("tiempo").value, riv);
     if (!ok) { estilo = antes; nivelJuego = nivAntes; }
     if (!ok) { $("nuevaError").textContent = "Esa posición no es válida. Revisala en el editor."; return; }
