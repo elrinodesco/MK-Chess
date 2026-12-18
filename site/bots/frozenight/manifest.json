@@ -1,0 +1,47 @@
+{
+  "apiVersion": 1,
+  "packageVersion": "0.1.0",
+  "descriptor": {
+    "engineId": "frozenight",
+    "engineName": "Frozenight",
+    "engineVersion": "0.1.0+f4d5a00725b2",
+    "sourceRevision": "f4d5a00725b2cd5f1c32910d57a84c77b66cc670",
+    "buildHash": "e95fab3d8347636d52178c635a98085e1bd16f6b977f058324c1ac90d53a9f00",
+    "modelHash": "3b2ed542427de7de8ddb7b3eff6f47a40c682fd82b0cd8f9f5e2c5a793e58cac",
+    "adapterHash": "7277835d120e808ff9e93d35058eb5b13f50cd00d658a6b9653a66b49763abe6"
+  },
+  "wasm": {
+    "file": "engine-48fc920b7d700b64.wasm",
+    "sha256": "48fc920b7d700b64d0b96747e90feba57d18c4985f8f8aa04ff7c938db657b9b",
+    "bytes": 3207045
+  },
+  "worker": {
+    "file": "worker-7277835d120e808f.js",
+    "sha256": "7277835d120e808ff9e93d35058eb5b13f50cd00d658a6b9653a66b49763abe6",
+    "bytes": 43220
+  },
+  "notices": [
+    {
+      "file": "LICENSE-APACHE.txt",
+      "sha256": "315f747d2faea38f5debf4455690e43dc66f25e5aa65396f9e3c9ec99b427fd3",
+      "bytes": 11341
+    },
+    {
+      "file": "LICENSE-MIT.txt",
+      "sha256": "e383efe3b52ecd918f2730feaa1e9ecfb4e41a463c414972459dae85ecbd1b0e",
+      "bytes": 1068
+    },
+    {
+      "file": "THIRD-PARTY-NOTICES.txt",
+      "sha256": "02e22ef23da6df173726866431438cc30b523b235d8ca3a819b454036bf13a76",
+      "bytes": 77394
+    },
+    {
+      "file": "engine-manifest.json",
+      "sha256": "40ae76e2bd07aee4be7d906d27d27d8e22dc10f06a25ee44e511e32896d1a91f",
+      "bytes": 1255
+    }
+  ],
+  "toolchain": "Rust 1.90.0",
+  "maximumLinearMemoryMiB": 256
+}

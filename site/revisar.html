@@ -26,7 +26,10 @@
   .jugador .av img { width: 28px; height: 28px; }
   .jugador .nom { font-weight: 600; font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jugador .nom small { color: var(--muted); font-weight: 400; }
-  .jugador .prec { font-size: 13px; color: var(--muted); }
+  .jugador .prec { flex: none; display: flex; align-items: baseline; gap: 2px; background: #f0f0f0; color: #161933; border-radius: 6px; padding: 3px 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .jugador .prec b { font-size: 17px; font-weight: 800; }
+  .jugador .prec small { margin-left: 5px; font-size: 11.5px; color: #4b5078; }
+  .jugador .prec.prov { background: #353b74; color: var(--text); } .jugador .prec.prov small { color: var(--muted); }
   .tabzona { display: flex; gap: 6px; }
   #evalbar { position: relative; width: 14px; flex: none; background: #403d39; border-radius: 3px; overflow: hidden; }
   #evalblanco { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f0f0f0; transition: height .35s; }
@@ -165,6 +168,7 @@
     </div>
     <div id="aviso"></div>
     <p class="nota">La calidad de cada jugada la decide MK Chess analizando cada posición unos segundos: compara la evaluación de la mejor jugada con la de la jugada hecha. Es la opinión de este motor, no de Stockfish ni de chess.com.</p>
+    <p class="nota"><b>Precisión:</b> se calcula con el mismo método público que usa Lichess, con las evaluaciones de MK Chess. Cada jugada vale de 0 a 100 según cuánta probabilidad de ganar se perdió (100 si no se perdió nada); la precisión de la partida mezcla el promedio de las jugadas (pesan más los momentos tensos) con un promedio que castiga mucho los errores graves. Mientras se analiza se ve una precisión provisoria, que puede cambiar cuando se revisan a fondo las jugadas dudosas.</p>
   </section>
 </main>
 <dialog id="dlgPgn">
@@ -288,15 +292,39 @@ function clasificar(A, i) {
   }
   return { c, perdida, pAntes: pMejor, pDespues: pJugada };
 }
-function precision(lista) {
-  // por jugada: 103.1668 * e^(-0.04354 * pérdida en %) - 3.1669 (fórmula pública de lichess), y se promedia
-  if (!lista.length) return null;
-  const v = lista.map((x) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * x.perdida * 100) - 3.1669)));
-  return v.reduce((a, b) => a + b, 0) / v.length;
+// Precisión, con el mismo método público que usa Lichess (lila, AccuracyPercent.scala), pero con las
+// evaluaciones de MK Chess:
+// 1) cada jugada: 103,1668 · e^(−0,04354 · puntos de % de ganar que se perdieron) − 3,1669 + 1, entre 0 y 100
+//    (si no se perdió nada, 100);
+// 2) la partida de cada jugador: la mitad es el promedio ponderado de sus jugadas (pesan más los momentos en que
+//    la partida estaba movida: desvío estándar del % de ganar en una ventana de jugadas, entre 0,5 y 12) y la
+//    otra mitad es el promedio armónico (un error grave baja mucho la precisión, como en Lichess).
+function precisionJugada(x) { return x.perdida <= 0 ? 100 : Math.max(0, Math.min(100, 103.1668100711649 * Math.exp(-0.04354415386753951 * x.perdida * 100) - 3.166924740191411 + 1)); }
+// precisión de cada color usando las jugadas 0..hasta-1 (las que ya están analizadas)
+function precisiones(hasta = A.jugadas.length) {
+  const res = { w: null, b: null }, n = Math.min(hasta, A.jugadas.length);
+  if (n < 1) return res;
+  const win = []; for (let i = 0; i <= n; i++) win.push(prob(blancas(i)) * 100);  // % de ganar de las blancas en cada posición
+  const tam = Math.max(2, Math.min(8, Math.floor(n / 10)));
+  const ventanas = [];
+  for (let k = 0; k < tam - 2; k++) ventanas.push(win.slice(0, tam));
+  for (let k = 0; k + tam <= win.length; k++) ventanas.push(win.slice(k, k + tam));
+  const desvio = (xs) => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length); };
+  const pesos = ventanas.map((v) => Math.max(0.5, Math.min(12, desvio(v))));
+  for (const col of ["w", "b"]) {
+    let sp = 0, sw = 0, sinv = 0, c = 0;
+    for (let i = 0; i < n; i++) {
+      if (!A.info[i] || A.fens[i].split(" ")[1] !== col) continue;
+      const a = precisionJugada(A.info[i]), w = pesos[i] ?? 0.5;
+      sp += a * w; sw += w; sinv += 1 / Math.max(1, a); c++;
+    }
+    if (c) res[col] = { valor: (sp / sw + c / sinv) / 2, jugadas: c };
+  }
+  return res;
 }
 
 // ---------- estado de la revisión
-let P = null, A = null, ply = 0, girado = false, reproduciendo = null, analizado = 0;
+let P = null, A = null, ply = 0, girado = false, reproduciendo = null, analizado = 0, terminado = false;
 
 function evalTexto(cpBlancas) {
   if (Math.abs(cpBlancas) > 31000) return (cpBlancas > 0 ? "" : "-") + "M" + Math.ceil((MATE - Math.abs(cpBlancas)) / 2);
@@ -306,13 +334,13 @@ const blancas = (i) => (A.fens[i].split(" ")[1] === "w" ? A.puntos[i] : -A.punto
 
 function barras() {
   const abajo = girado ? "b" : "w", arriba = abajo === "w" ? "b" : "w";
-  const acc = { w: null, b: null };
-  if (analizado >= A.jugadas.length) for (const col of ["w", "b"]) acc[col] = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === col));
+  // la precisión se va mostrando mientras se analiza (provisoria) y queda fija cuando termina el análisis
+  const acc = precisiones(analizado);
   const fila = (c) => {
     const yo = c === P.color;
     const nom = yo ? esc(P.nombre) : P.rival ? esc(P.rival) : `MK Chess <small>${P.version != null ? "v" + esc(P.version) : ""}</small>`;
     return `<div class="av"><img src="piezas/${c}K.svg" alt=""></div><div class="nom">${nom}</div>` +
-      (acc[c] != null ? `<div class="prec">Precisión ${acc[c].toFixed(1)}</div>` : "");
+      (acc[c] ? `<div class="prec${terminado ? "" : " prov"}" title="${terminado ? "Precisión de toda la partida" : "Provisoria: todavía se está analizando"}"><b>${acc[c].valor.toFixed(1)}</b>%<small>precisión${terminado ? "" : " (analizando…)"}</small></div>` : "");
   };
   $("barraArriba").innerHTML = fila(arriba); $("barraAbajo").innerHTML = fila(abajo);
 }
@@ -374,7 +402,7 @@ function coach() {
   if (info.c === "omision") extra += " No aprovechó el error del rival.";
   // probabilidad de ganar de quien jugó, antes y después; si no se pudo confirmar a fondo, se dice
   const pc = (x) => Math.round(x * 100) + "%";
-  extra += `<br><small>Probabilidad de ganar: ${pc(info.pAntes)} → ${pc(info.pDespues)}` +
+  extra += `<br><small>Precisión de esta jugada: ${Math.round(precisionJugada(info))}%. Probabilidad de ganar: ${pc(info.pAntes)} → ${pc(info.pDespues)}` +
     (analizado >= A.jugadas.length ? (confirmada(i) ? " (revisada a fondo)" : " (análisis rápido, sin confirmar)") : "") + `</small>`;
   el.innerHTML = `<span class="ins ${info.c}">${TIPOS[info.c].s}</span><div class="txt"><b>${esc(san)} ${TIPOS[info.c].f}</b>${extra}</div><span class="ev">${ev}</span>`;
 }
@@ -395,7 +423,7 @@ function resumen() {
   const yo = P.color, rival = yo === "w" ? "b" : "w";
   const cuenta = (col) => { const c = {}; A.info.forEach((x, i) => { if (x && A.fens[i].split(" ")[1] === col) c[x.c] = (c[x.c] || 0) + 1; }); return c; };
   const cy = cuenta(yo), cr = cuenta(rival);
-  const py = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === yo)), pr = precision(A.info.filter((x, i) => x && A.fens[i].split(" ")[1] === rival));
+  const acc = precisiones(), py = acc[yo] && acc[yo].valor, pr = acc[rival] && acc[rival].valor;
   let h = `<tr><th>${esc(P.nombre)}</th><th></th><th>${esc(P.rival || "MK Chess")}</th></tr>`;
   h += `<tr class="prec"><td>${py != null ? py.toFixed(1) : "–"}</td><td style="text-align:center;font-size:13px;color:var(--muted);font-weight:600">Precisión</td><td>${pr != null ? pr.toFixed(1) : "–"}</td></tr>`;
   const celda = (col, k, n) => n ? `<td><button class="cnt" data-col="${col}" data-k="${k}" aria-label="Ir a ${NOMBRES[k]}">${n}</button></td>` : `<td>0</td>`;
@@ -588,6 +616,7 @@ async function cargar() {
 }
 function completarClases() { for (let i = 0; i < A.jugadas.length; i++) { A.info[i] = clasificar(A, i); A.clases[i] = A.info[i].c; } }
 function terminarAnalisis() {
+  terminado = true;
   $("progreso").style.display = "none";
   const prof = (A.profundo || []).filter(Boolean).length;
   $("estado").textContent = `Análisis terminado: ${A.jugadas.length} jugadas, ${(MS_POR_POSICION / 1000).toLocaleString("es-AR")} s por posición` +
