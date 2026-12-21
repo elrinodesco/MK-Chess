@@ -412,6 +412,13 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     return best;
 }
 
+// ¿el que mueve no tiene ninguna jugada legal?
+static bool sin_jugadas(Position& pos) {
+    MoveList list;
+    pos.legal_moves(list);
+    return list.size == 0;
+}
+
 // ---------------------------------------------------------------- busqueda principal
 static int search(Position& pos, int alpha, int beta, int depth, int ply, bool allow_null) {
     bool pv_node = beta - alpha > 1;
@@ -565,7 +572,12 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         int new_depth = depth - 1 + ext;
         int score;
 
-        if (legal == 1) {
+        if (root && new_depth <= 0 && !gives_check && sin_jugadas(pos)) {
+            // la búsqueda de capturas no se da cuenta de un rey ahogado (le parece que se va ganando): en la
+            // primera vuelta se mira aparte, porque con poco tiempo o en los niveles bajos es la única que hay
+            score = 0;
+            th->pv_len[ply + 1] = ply + 1;
+        } else if (legal == 1) {
             score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
         } else {
             int r = 0;

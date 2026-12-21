@@ -54,6 +54,14 @@ async function cargarMotor(bytes) {
     fen: () => leer(e.get_fen()),
     jugar: (uci) => { escribir(uci); return e.play_move() === 1; },
     deshacer: () => e.undo(),
+    // ¿esa jugada deja al rival ahogado? (no cambia la posición)
+    ahoga: (uci) => {
+      escribir(uci);
+      if (e.play_move() !== 1) return false;
+      const si = e.status() === 2;
+      e.undo();
+      return si;
+    },
     san: (uci) => { escribir(uci); return leer(e.san()); },
     legales: () => leer(e.legal_moves()).trim().split(" ").filter(Boolean),
     estado: () => e.status(),
