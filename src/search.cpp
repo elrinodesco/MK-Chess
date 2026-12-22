@@ -250,11 +250,11 @@ static void check_time() {
 // ---------------------------------------------------------------- intercambio estatico (SEE)
 // valores de las piezas para ordenar y filtrar capturas: arrancan en los clásicos, pero los ajusta el SPSA
 // según lo que gana el motor (no son conocimiento humano fijo)
-AJUSTE(see_peon, 100, 60, 160, 8);
-AJUSTE(see_caballo, 320, 220, 450, 15);
-AJUSTE(see_alfil, 330, 220, 450, 15);
-AJUSTE(see_torre, 500, 380, 700, 20);
-AJUSTE(see_dama, 950, 750, 1300, 30);
+AJUSTE(see_peon, 220, 110, 440, 14);
+AJUSTE(see_caballo, 689, 344, 1378, 45);
+AJUSTE(see_alfil, 811, 405, 1622, 54);
+AJUSTE(see_torre, 1191, 595, 2382, 79);
+AJUSTE(see_dama, 2270, 1135, 4540, 151);
 static int* const SEE_PTR[6] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama, nullptr};
 static inline int SEE_V(int pt) { return pt == KING ? 20000 : *SEE_PTR[pt]; }
 
