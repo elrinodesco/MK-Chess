@@ -39,7 +39,9 @@ const fs = require("fs");
     return x;
   };
   const AHOGO = "8/8/8/8/8/4n1kp/8/7K b - - 0 1";
-  for (const red of [false, true]) {
+  // solo con la red: sin red el motor no tiene evaluación (no sabe nada salvo las reglas), así que no puede saber
+  // que va ganando
+  for (const red of [true]) {
     const x = await nuevo(red);
     const ver = (modo, jug) => { if (x.ahoga(jug)) throw new Error(`${modo} ahogó con ${jug} (red: ${red})`); };
     x.ponerFen(AHOGO);
