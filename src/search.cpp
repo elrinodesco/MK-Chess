@@ -248,13 +248,14 @@ static void check_time() {
 }
 
 // ---------------------------------------------------------------- intercambio estatico (SEE)
-// valores de las piezas para ordenar y filtrar capturas: arrancan en los clásicos, pero los ajusta el SPSA
-// según lo que gana el motor (no son conocimiento humano fijo)
-AJUSTE(see_peon, 100, 60, 160, 8);
-AJUSTE(see_caballo, 320, 220, 450, 15);
-AJUSTE(see_alfil, 330, 220, 450, 15);
-AJUSTE(see_torre, 500, 380, 700, 20);
-AJUSTE(see_dama, 950, 750, 1300, 30);
+// valores de las piezas para ordenar y filtrar capturas: los midió la propia red (22-dic: cuánto baja su
+// evaluación al sacar cada pieza, en 2.900 posiciones de sus partidas, con el peón en 100). Ya no son los de los
+// libros; después los sigue ajustando el SPSA según lo que gana el motor.
+AJUSTE(see_peon, 100, 50, 200, 6);
+AJUSTE(see_caballo, 313, 156, 626, 20);
+AJUSTE(see_alfil, 369, 184, 738, 24);
+AJUSTE(see_torre, 541, 270, 1082, 36);
+AJUSTE(see_dama, 1032, 516, 2064, 68);
 static int* const SEE_PTR[6] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama, nullptr};
 static inline int SEE_V(int pt) { return pt == KING ? 20000 : *SEE_PTR[pt]; }
 
@@ -477,7 +478,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
         // jugada nula
-        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
+        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
             pos.do_null();
