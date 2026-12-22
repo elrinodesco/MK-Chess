@@ -84,6 +84,27 @@ jobs:
           print("filtro de desafíos con puntos aplicado")
           PY
           python3 - <<'PY'
+          # dos partidas a la vez (pasa si se desafía a mano desde la cuenta del bot mientras juega otra): cada
+          # motor usa todos los núcleos, así que pensar en el tiempo del rival le saca la mitad de la velocidad
+          # a la otra partida. Mientras haya más de un motor andando, ninguno piensa en el tiempo del rival.
+          p = "lb/lib/lichess_bot.py"
+          s = open(p).read()
+          viejo = ("                                             move_overhead,\n"
+                   "                                             can_ponder,\n")
+          nuevo = ("                                             move_overhead,\n"
+                   "                                             can_ponder and motores_andando() < 2,\n")
+          assert s.count(viejo) == 1, "cambió lichess-bot: revisar el pensar en el tiempo del rival"
+          s = s.replace(viejo, nuevo)
+          viejo = "def start_game_thread(active_games: ActiveGames, game_id: str, opponent_name: str,\n"   # sin decorador encima
+          assert s.count(viejo) == 1, "cambió lichess-bot: revisar start_game_thread"
+          s = s.replace(viejo, "def motores_andando() -> int:\n"
+                               "    import subprocess\n"
+                               "    r = subprocess.run([\"pgrep\", \"-xc\", \"mkchess\"], capture_output=True, text=True)\n"
+                               "    return int(r.stdout.strip() or 0)\n\n\n" + viejo)
+          open(p, "w").write(s)
+          print("sin pensar en el tiempo del rival con dos partidas a la vez")
+          PY
+          python3 - <<'PY'
           import yaml, os
           c = yaml.safe_load(open("lb/config.yml.default"))
           c["engine"]["dir"] = os.path.abspath(".")
