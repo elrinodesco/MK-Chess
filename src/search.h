@@ -36,6 +36,8 @@ void set_hash(int mb);
 void set_threads(int n);
 void set_margen(int ms);   // milisegundos que se descuentan del reloj por la demora en enviar la jugada   // hilos que buscan a la vez (Lazy SMP); 1 = como antes
 void clear();
+// valores de las piezas para ordenar y filtrar capturas, medidos por la red cargada (ver search.cpp)
+void valores_desde_red();
 // verbose: imprime lineas "info" estilo UCI
 SearchResult think(Position& pos, const SearchLimits& limits, bool verbose);
 }  // namespace Search

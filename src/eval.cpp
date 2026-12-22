@@ -191,22 +191,10 @@ int evaluate(const Position& pos) {
         NNUE::refresh(pos.board, a);
         return NNUE::evaluate(a, pos.side, piezas);
     }
-    ScoreAcc acc;
-    eval_side(pos, WHITE, acc);
-    eval_side(pos, BLACK, acc);
-    acc.add(P_TEMPO, pos.side == WHITE ? 1 : -1);
-    int ph = game_phase(pos);
-    int score = (acc.mg * ph + acc.eg * (24 - ph)) / 24;
-    // finales sin peones con poca ventaja tienden a tablas
-    int strong = score > 0 ? WHITE : BLACK;
-    if (!pos.bb(strong, PAWN)) {
-        int diff = 0;
-        const int v[5] = {0, 3, 3, 5, 9};
-        for (int pt = KNIGHT; pt <= QUEEN; pt++)
-            diff += v[pt] * (popcount(pos.bb(strong, pt)) - popcount(pos.bb(strong ^ 1, pt)));
-        if (diff <= 3) score /= 8;
-    }
-    return pos.side == WHITE ? score : -score;
+    // sin red no hay evaluación hecha a mano: el motor no sabe nada de ajedrez salvo las reglas (mate, tablas),
+    // así que toda posición sin terminar vale 0. La evaluación la aprende la red de sus propias partidas.
+    (void)pos;
+    return 0;
 }
 
 void trace(const Position& pos, Trace& t) {

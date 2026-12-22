@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
         if (mode == "bench") { bench(); return 0; }
         // si hay red neuronal junto al programa, todo (partidas, verificación, etiquetas) se juega con ella,
         // igual que en el navegador
-        NNUE::load("red.nnue");
+        if (NNUE::load("red.nnue")) Search::valores_desde_red();
         if (mode == "humano") return partido_humano(argc, argv);
         if (mode == "selfplay") return Learn::selfplay(argc, argv);
         if (mode == "tune") return Learn::tune(argc, argv);
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
     // si existe weights.txt junto al ejecutable/directorio actual, se usa
     Eval::load("weights.txt");
     // y si existe red.nnue, la evaluacion la hace la red neuronal
-    if (NNUE::load("red.nnue")) pos.nn_sync();
+    if (NNUE::load("red.nnue")) { pos.nn_sync(); Search::valores_desde_red(); }
 
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -258,7 +258,7 @@ int main(int argc, char** argv) {
                 Search::set_margen(std::atoi(value.c_str()));
             } else if (name == "RedFile") {
                 if (value != "<empty>" && !value.empty())
-                    printf("info string RedFile %s %s\n", value.c_str(), NNUE::load(value) ? "cargada" : "NO encontrada");
+                    printf("info string RedFile %s %s\n", value.c_str(), NNUE::load(value) ? (Search::valores_desde_red(), "cargada") : "NO encontrada");
                 pos.nn_sync();
             } else if (name == "Nivel") {
                 nivel_uci = std::clamp(std::stoi(value), 0, int(Nivel::MAXIMO));

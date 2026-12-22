@@ -42,6 +42,7 @@ EXPORT("net_buffer") unsigned char* net_buffer(int n) {
 }
 EXPORT("load_net") int load_net(int n) {
     int ok = net_buf && NNUE::load_from_memory(net_buf, (size_t)n) ? 1 : 0;
+    if (ok) Search::valores_desde_red();   // valores de las piezas medidos por la red
     delete[] net_buf;
     net_buf = nullptr;
     pos.nn_sync();
