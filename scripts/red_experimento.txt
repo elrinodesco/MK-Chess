@@ -1,6 +1,6 @@
-# Experimento: ¿pesar más el resultado de las partidas que el puntaje de la búsqueda? (control con 0.75)
+# Experimento: ¿pesar más el resultado de las partidas que el puntaje de la búsqueda? (prueba con 0.5)
 script=entrenar_red.py
 release=datos-red
 ultimas=12
 minutos=150
-opciones=--cubos --desde red.nnue --lr 0.0003 --lambda 0.75
+opciones=--cubos --desde red.nnue --lr 0.0003 --lambda 0.5
