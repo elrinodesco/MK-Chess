@@ -47,7 +47,8 @@ let automatico = false, pausado = false, analisis = false;
 let estilo = "ia";
 let yo = "w", tiempoMs = 1000, fenInicial = INICIAL, partida = 0, eligiendo = false, jaqueActual = false;
 // Corta lo que el motor esté pensando: el worker se descarta y se crea uno nuevo (las respuestas viejas nunca llegan).
-function cortarMotor() { worker.terminate(); esperando = {}; crearWorker(); pensando = false; if (typeof SF !== "undefined") for (const b of [SF, SF10, FZ, JSCE]) b.cortar(); }
+let moviendo = null;  // la jugada (o el corte de línea) que se está terminando de pasar al motor: hasta que termine no entra otra
+function cortarMotor() { moviendo = null; worker.terminate(); esperando = {}; crearWorker(); pensando = false; if (typeof SF !== "undefined") for (const b of [SF, SF10, FZ, JSCE]) b.cortar(); }
 // Vuelve a poner en el motor la posición de la partida actual
 async function reconstruir() { await motor("ponerFen", fenInicial); for (const j of historial) await motor("jugar", j); }
 
@@ -331,7 +332,7 @@ function dibujar(jaque = jaqueActual) {
     coordenadas(d, i, r, c);
     t.appendChild(d);
   }
-  if (enVivo) dibujarFlechas();
+  dibujarFlechas();
   $("navAtras").disabled = posActual() === 0; $("navAdelante").disabled = enVivo;
   barras(); listaJugadas(); mostrarFen();
 }
@@ -396,7 +397,7 @@ function irA(i) {
   i = Math.max(0, Math.min(n, i));
   if (i === posActual() + 1) Sonido.jugada(sanHist[i - 1], true);  // avanzar de a una jugada suena como en chess.com
   verIdx = i === n ? null : i; sel = null;
-  dibujar();
+  pintarAnalisis(); dibujar();
   const vf = fenVista();
   $("navAtras").disabled = i === 0; $("navAdelante").disabled = i === n;
   if (verIdx !== null) $("estado").textContent = analisis ? `Mirando la jugada ${i} de ${n}. Si movés desde acá, la línea sigue desde esta posición.` : `Mirando la jugada ${i} de ${n}. Tocá el tablero o la flecha de la derecha para volver a la partida.`;
@@ -418,11 +419,12 @@ function estadoTurno() {
 }
 // en modo análisis, mover desde una posición vieja corta la línea ahí
 async function cortarLineaEn(i) {
+  if (moviendo) return;
   if (pensando) { ++partida; cortarMotor(); }
+  const yoM = moviendo = {};
   historial = historial.slice(0, i); sanHist = sanHist.slice(0, i);
   ultima = historial[i - 1] || null; verIdx = null;
-  await reconstruir();
-  await actualizar();
+  try { await reconstruir(); await actualizar(); } finally { if (moviendo === yoM) moviendo = null; }
 }
 
 // ---------------- registro de partidas
@@ -585,16 +587,21 @@ window.addEventListener("pointercancel", (e) => soltar(e, true));
 document.addEventListener("touchmove", (e) => { if (arrastre) e.preventDefault(); }, { passive: false });
 
 async function mover(jug) {
-  if (analisis && pensando) { ++partida; cortarMotor(); await reconstruir(); }
-  const gen = partida;
+  // de a una: si entraran dos juntas, el tablero, la lista de jugadas y el motor podrían quedar en posiciones distintas
+  if (moviendo) return;
+  const cortar = analisis && pensando;
+  if (cortar) { ++partida; cortarMotor(); }
+  const yoM = moviendo = {}, gen = partida;
   try {
+    if (cortar) await reconstruir();
     const san = await motor("san", jug);
-    await motor("jugar", jug); if (gen !== partida) return;
+    if (gen !== partida || !(await motor("jugar", jug)) || gen !== partida) return;
     Sonido.jugada(san, true);
     historial.push(jug); sanHist.push(san); ultima = jug;
     if (await actualizar() || gen !== partida) return;
+    moviendo = null;
     await turnoMotor();
-  } catch (e) {}
+  } catch (e) {} finally { if (moviendo === yoM) moviendo = null; }
 }
 
 // qué se muestra al lado de cada jugada del motor
@@ -663,12 +670,20 @@ $("tAnalisis").oninput = () => { $("tAnalisisTxt").textContent = textoSeg(segAna
 $("tAnalisisTxt").textContent = textoSeg(segAnalisis());
 function limpiarLineas() {
   $("mejorJug").className = "jug vacio";
-  $("mejorJug").innerHTML = analisis ? "Analizando…" : "Tocá <b>Analizar</b> para ver qué jugaría MK Chess acá.";
+  $("mejorJug").innerHTML = pensando && analizandoFen === fenVista() ? "Analizando…" : "Tocá <b>Analizar</b> para ver qué jugaría MK Chess acá.";
   $("mejorEval").hidden = true; $("mejorPieza").hidden = true;
   $("lineas").innerHTML = "";
 }
 let lineasActuales = [];
-function mostrarLineas(lineas, f) {
+// Lo analizado de cada posición (fen -> { lineas, seg }). El panel y las flechas muestran siempre el análisis de la
+// posición que se ve en el tablero: antes, al volver atrás, quedaba la mejor jugada de otra posición.
+const analizadas = new Map();
+let analizandoFen = null;
+function pintarAnalisis() {
+  const f = fenVista(), a = analizadas.get(f);
+  if (a) mostrarLineas(a.lineas, f, a.seg); else { flechas = []; lineasActuales = []; limpiarLineas(); }
+}
+function mostrarLineas(lineas, f, seg) {
   const turno = f.split(" ")[1], num = +(f.split(" ")[5] || 1);
   const blancas = (p) => (turno === "w" ? p : -p);
   lineasActuales = lineas;
@@ -691,40 +706,51 @@ function mostrarLineas(lineas, f) {
     });
     const e = blancas(l.puntos);
     return `<button type="button" class="linea" data-k="${k}" title="Profundidad ${l.profundidad}"><span class="num">${k + 1}</span><span class="ev${e >= 0 ? " blanca" : ""}">${textoPuntos(e)}</span><span class="mov">${s.trim()}${l.ahoga ? " <b>(ahoga: tablas)</b>" : ""}</span></button>`;
-  }).join("") + (corona(b) && corona(b) !== "q" ? `<p class="nota"><b>Ojo: acá hay que coronar ${NOMBRES[corona(b)]}, no dama.</b></p>` : "") + `<p class="nota">Profundidad ${lineas.map((l) => l.profundidad).join(" / ")} en ${textoSeg(segAnalisis())} · evaluación desde el lado de las blancas.${analisis ? " Tocá una línea para jugar su primera jugada." : ""}</p>`;
+  }).join("") + (corona(b) && corona(b) !== "q" ? `<p class="nota"><b>Ojo: acá hay que coronar ${NOMBRES[corona(b)]}, no dama.</b></p>` : "") + `<p class="nota">Profundidad ${lineas.map((l) => l.profundidad).join(" / ")} en ${textoSeg(seg)} · evaluación desde el lado de las blancas.${analisis ? " Tocá una línea para jugar su primera jugada." : ""}</p>`;
   // las jugadas que ahogan no llevan flecha (salvo que sean la mejor: ahí empatar es lo que conviene)
   flechas = lineas.map((l, k) => ({ desde: l.uci[0].slice(0, 2), hasta: l.uci[0].slice(2, 4), n: k + 1, ahoga: l.ahoga,
     corona: corona(l) && (turno === "w" ? "w" : "b") + corona(l).toUpperCase() })).filter((x) => x.n === 1 || !x.ahoga);
   barraEval(ev);
 }
-$("lineas").addEventListener("click", (e) => {
-  const b = e.target.closest(".linea"); if (!b || !analisis || verIdx !== null) return;
-  const l = lineasActuales[+b.dataset.k]; if (l) mover(l.uci[0]);
+$("lineas").addEventListener("click", async (e) => {
+  const b = e.target.closest(".linea"); if (!b || !analisis || moviendo) return;
+  const l = lineasActuales[+b.dataset.k]; if (!l) return;
+  if (verIdx !== null) await cortarLineaEn(verIdx);
+  mover(l.uci[0]);
 });
+// analiza la posición que se ve en el tablero (también si se volvió a una jugada anterior)
 async function analizar(auto) {
-  if (eligiendo || editando || $("estado").classList.contains("fin")) return;
+  const i = posActual(), atras = verIdx !== null;
+  if (eligiendo || editando || moviendo || (!atras && $("estado").classList.contains("fin"))) return;
   if (pensando && !analisis) return;
   if (automatico && !pausado) { $("estado").textContent = "Para analizar, primero pausá la partida."; return; }
-  if (verIdx !== null) irA(historial.length);
-  if (pensando) { ++partida; cortarMotor(); await reconstruir(); }
-  const gen = partida, f = fen; pensando = true;
-  limpiarLineas(); $("mejorJug").textContent = "Analizando…";
-  if (!auto) $("estado").textContent = "Analizando…";
+  const f = fenVista(), seg = segAnalisis();
+  if (pensando) { const g = ++partida; cortarMotor(); await reconstruir(); if (g !== partida || moviendo) return; }
+  const gen = partida; pensando = true; analizandoFen = f;
+  flechas = []; limpiarLineas(); dibujar();
+  if (!auto && !atras) $("estado").textContent = "Analizando…";
   $("analizar").disabled = true;
   try {
-    const r = await motor("analizar", Math.round(segAnalisis() * 1000), 3);
+    if (atras) {
+      await motor("ponerFen", fenInicial);
+      for (const j of historial.slice(0, i)) { if (gen !== partida) return; await motor("jugar", j); }
+    }
+    const r = await motor("analizar", Math.round(seg * 1000), 3);
     if (gen !== partida) return;
     for (const l of r) l.ahoga = l.uci.length === 1 && l.puntos === 0 && await motor("ahoga", l.uci[0]);
     if (gen !== partida) return;
-    pensando = false;
-    if (!r.length) { limpiarLineas(); return; }
+    if (atras) await reconstruir();   // el motor vuelve a la última jugada
+    if (gen !== partida) return;
+    pensando = false; analizandoFen = null;
     // la 1 es la de la búsqueda más larga; las otras se ordenan por evaluación
-    const resto = r.slice(1).sort((a, b) => b.puntos - a.puntos);
-    mostrarLineas([r[0], ...resto], f); dibujar();
-    if (!auto) estadoTurno();
-    if (!auto && !analisis && fen.split(" ")[1] === yo) $("estado").textContent = "Tu turno.";
+    if (r.length) analizadas.set(f, { lineas: [r[0], ...r.slice(1).sort((a, b) => b.puntos - a.puntos)], seg });
+    pintarAnalisis(); dibujar();
+    if (!auto && verIdx === null && !$("estado").classList.contains("fin")) {
+      estadoTurno();
+      if (!analisis && fen.split(" ")[1] === yo) $("estado").textContent = "Tu turno.";
+    }
   } catch (e) {
-    if (gen === partida) { pensando = false; limpiarLineas(); $("mejorJug").textContent = "No se pudo analizar. Probá de nuevo."; }
+    if (gen === partida) { pensando = false; analizandoFen = null; limpiarLineas(); $("mejorJug").textContent = "No se pudo analizar. Probá de nuevo."; }
   }
   finally { $("analizar").disabled = false; }
 }
@@ -753,6 +779,7 @@ async function empezarPartida(f, color, ms, riv = rival) {
   automatico = auto; analisis = anal; pausado = false; $("pausa").hidden = !auto; $("pausa").textContent = "Pausar";
   partidaId = nuevaId(); partidaFecha = new Date().toISOString(); finMostrado = false;
   historial = []; sanHist = []; ultima = null; sel = null; fenHist = []; verIdx = null;
+  analizadas.clear();
   numInicial = +(f.split(" ")[5] || 1); turnoInicial = f.split(" ")[1] || "w";
   barraEval(0);
   if (await actualizar() || gen !== partida) return true;
@@ -935,7 +962,7 @@ $("empezar").onclick = async () => {
 };
 
 async function deshacer() {
-  if (editando || !historial.length) return;
+  if (editando || moviendo || !historial.length) return;
   if (automatico) return deshacerAuto();
   const gen = ++partida;
   const quitar = $("promo"); if (quitar) quitar.remove(); eligiendo = false;
