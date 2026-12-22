@@ -352,7 +352,9 @@ function dibujarFlechas() {
     s += `<g opacity="${opac[k]}"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${colores[k]}" stroke-width="0.17" stroke-linecap="round"/>` +
       `<polygon points="${x2},${y2} ${ex + px * 0.24},${ey + py * 0.24} ${ex - px * 0.24},${ey - py * 0.24}" fill="${colores[k]}"/>` +
       `<circle cx="${x1 + ux * 0.62}" cy="${y1 + uy * 0.62}" r="0.21" fill="${colores[k]}" stroke="#fff" stroke-width="0.03"/>` +
-      `<text x="${x1 + ux * 0.62}" y="${y1 + uy * 0.62 + 0.075}" font-size="0.22" font-weight="900" text-anchor="middle" fill="#0b2a17" font-family="system-ui,sans-serif">${f.n}</text></g>`;
+      `<text x="${x1 + ux * 0.62}" y="${y1 + uy * 0.62 + 0.075}" font-size="0.22" font-weight="900" text-anchor="middle" fill="#0b2a17" font-family="system-ui,sans-serif">${f.n}</text>` +
+      // si corona, se dibuja en qué pieza (a veces coronar dama ahoga y hay que pedir torre)
+      (f.corona ? `<circle cx="${x2}" cy="${y2}" r="0.36" fill="#fff" stroke="${colores[k]}" stroke-width="0.06"/><image href="piezas/${f.corona}.svg" x="${x2 - 0.3}" y="${y2 - 0.3}" width="0.6" height="0.6"/>` : "") + `</g>`;
   });
   $("tablero").insertAdjacentHTML("beforeend", s + "</svg>");
 }
@@ -674,6 +676,8 @@ function mostrarLineas(lineas, f) {
   const { tablero } = parseFen(f);
   const pieza = tablero[b.uci[0].slice(0, 2)];
   $("mejorPieza").src = `piezas/${pieza === pieza.toUpperCase() ? "w" : "b"}${pieza.toUpperCase()}.svg`; $("mejorPieza").hidden = false;
+  const NOMBRES = { q: "dama", r: "torre", b: "alfil", n: "caballo" };
+  const corona = (l) => l.uci[0][4] || "";
   $("mejorJug").className = "jug"; $("mejorJug").textContent = b.san[0];
   const ev = blancas(b.puntos);
   $("mejorEval").hidden = false; $("mejorEval").textContent = textoPuntos(ev); $("mejorEval").className = "pastilla" + (ev >= 0 ? " blanca" : "");
@@ -686,9 +690,11 @@ function mostrarLineas(lineas, f) {
       t = t === "w" ? "b" : "w";
     });
     const e = blancas(l.puntos);
-    return `<button type="button" class="linea" data-k="${k}" title="Profundidad ${l.profundidad}"><span class="num">${k + 1}</span><span class="ev${e >= 0 ? " blanca" : ""}">${textoPuntos(e)}</span><span class="mov">${s.trim()}</span></button>`;
-  }).join("") + `<p class="nota">Profundidad ${lineas.map((l) => l.profundidad).join(" / ")} en ${textoSeg(segAnalisis())} · evaluación desde el lado de las blancas.${analisis ? " Tocá una línea para jugar su primera jugada." : ""}</p>`;
-  flechas = lineas.map((l, k) => ({ desde: l.uci[0].slice(0, 2), hasta: l.uci[0].slice(2, 4), n: k + 1 }));
+    return `<button type="button" class="linea" data-k="${k}" title="Profundidad ${l.profundidad}"><span class="num">${k + 1}</span><span class="ev${e >= 0 ? " blanca" : ""}">${textoPuntos(e)}</span><span class="mov">${s.trim()}${l.ahoga ? " <b>(ahoga: tablas)</b>" : ""}</span></button>`;
+  }).join("") + (corona(b) && corona(b) !== "q" ? `<p class="nota"><b>Ojo: acá hay que coronar ${NOMBRES[corona(b)]}, no dama.</b></p>` : "") + `<p class="nota">Profundidad ${lineas.map((l) => l.profundidad).join(" / ")} en ${textoSeg(segAnalisis())} · evaluación desde el lado de las blancas.${analisis ? " Tocá una línea para jugar su primera jugada." : ""}</p>`;
+  // las jugadas que ahogan no llevan flecha (salvo que sean la mejor: ahí empatar es lo que conviene)
+  flechas = lineas.map((l, k) => ({ desde: l.uci[0].slice(0, 2), hasta: l.uci[0].slice(2, 4), n: k + 1, ahoga: l.ahoga,
+    corona: corona(l) && (turno === "w" ? "w" : "b") + corona(l).toUpperCase() })).filter((x) => x.n === 1 || !x.ahoga);
   barraEval(ev);
 }
 $("lineas").addEventListener("click", (e) => {
@@ -707,6 +713,8 @@ async function analizar(auto) {
   $("analizar").disabled = true;
   try {
     const r = await motor("analizar", Math.round(segAnalisis() * 1000), 3);
+    if (gen !== partida) return;
+    for (const l of r) l.ahoga = l.uci.length === 1 && l.puntos === 0 && await motor("ahoga", l.uci[0]);
     if (gen !== partida) return;
     pensando = false;
     if (!r.length) { limpiarLineas(); return; }
