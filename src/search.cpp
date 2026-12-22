@@ -168,6 +168,9 @@ struct Hilo {
     uint64_t nodos_raiz[4096];
     // historial de corrección por estructura de peones
     int corr_hist[2][CORR_N];
+    // historial de corrección por material: cuánto se equivocó la evaluación con esta cantidad de piezas de
+    // cada tipo (lo aprende mientras juega, de su propia búsqueda: nadie le dice cuánto vale el material)
+    int corr_mat[2][CORR_N];
     void limpiar() {
         std::memset(history_tbl, 0, sizeof(history_tbl));
         std::memset(cont_hist, 0, sizeof(cont_hist));
@@ -176,6 +179,7 @@ struct Hilo {
         std::memset(killers, 0, sizeof(killers));
         std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
         std::memset(corr_hist, 0, sizeof(corr_hist));
+        std::memset(corr_mat, 0, sizeof(corr_mat));
         std::memset(pv_len, 0, sizeof(pv_len));
     }
 };
@@ -200,8 +204,13 @@ static inline int corr_idx(const Position& pos) {
     U64 k = pos.pieces[make_piece(WHITE, PAWN)] * 0x9E3779B97F4A7C15ULL ^ pos.pieces[make_piece(BLACK, PAWN)] * 0xC2B2AE3D27D4EB4FULL;
     return int((k >> 40) & (CORR_N - 1));
 }
+static inline int corr_mat_idx(const Position& pos) {
+    U64 k = 0;
+    for (int p = 0; p < 12; p++) k = (k + popcount(pos.pieces[p])) * 0x9E3779B97F4A7C15ULL;
+    return int((k >> 40) & (CORR_N - 1));
+}
 static inline int corregir(const Position& pos, int ev) {
-    int c = ev + th->corr_hist[pos.side][corr_idx(pos)] / CORR_GRANO;
+    int c = ev + (th->corr_hist[pos.side][corr_idx(pos)] + th->corr_mat[pos.side][corr_mat_idx(pos)]) / CORR_GRANO;
     return std::clamp(c, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff) {
@@ -209,6 +218,9 @@ static inline void actualizar_corr(const Position& pos, int depth, int diff) {
     int w = std::min(depth + 1, corr_peso);
     h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
+    int& m = th->corr_mat[pos.side][corr_mat_idx(pos)];
+    m = (m * (256 - w) + diff * CORR_GRANO * w) / 256;
+    m = std::clamp(m, -CORR_MAX, CORR_MAX);
 }
 
 using Clock = std::chrono::steady_clock;
