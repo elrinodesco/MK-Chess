@@ -46,6 +46,7 @@ jobs:
         run: |
           chmod +x motor/mkchess
           MIN=$(sed -n 's/^minutos=//p' scripts/spsa_tanda.txt); MIN=${MIN:-290}
+          export SPSA_TC=$(sed -n 's/^tc=//p' scripts/spsa_tanda.txt)
           python3 scripts/spsa.py jugar motor/mkchess motor/aperturas.txt $MIN spsa_${{ matrix.maquina }}.json $(nproc) | tail -40
       - uses: actions/upload-artifact@v4
         with: { name: "spsa-${{ matrix.maquina }}", path: "spsa_*.json", retention-days: 5 }

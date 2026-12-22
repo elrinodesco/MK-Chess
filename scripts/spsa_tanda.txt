@@ -1,2 +1,3 @@
 minutos=290
-tanda=1
+tanda=2
+tc=8+0.08

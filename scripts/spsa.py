@@ -18,6 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sprt   # mismo manejo de motores y partidas que el banco de pruebas
 
 BASE, INC = 4.0, 0.04      # partidas cortas: muchas más partidas por hora
+# ritmo elegible (SPSA_TC="8+0.08"): con partidas muy cortas el ajuste elige podas demasiado agresivas,
+# que después pierden a ritmos más largos (pasó en la tanda 1)
+if os.environ.get("SPSA_TC"):
+    BASE, INC = (float(x) for x in os.environ["SPSA_TC"].split("+"))
 R_FINAL = 0.002            # tasa de aprendizaje al final (fishtest)
 A_FRAC = 0.1               # estabilidad al principio
 
