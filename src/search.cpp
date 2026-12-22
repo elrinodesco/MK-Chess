@@ -210,7 +210,7 @@ static inline int corr_mat_idx(const Position& pos) {
     return int((k >> 40) & (CORR_N - 1));
 }
 static inline int corregir(const Position& pos, int ev) {
-    int c = ev + (th->corr_hist[pos.side][corr_idx(pos)] + th->corr_mat[pos.side][corr_mat_idx(pos)]) / CORR_GRANO;
+    int c = ev + (th->corr_hist[pos.side][corr_idx(pos)] + th->corr_mat[pos.side][corr_mat_idx(pos)] / 2) / CORR_GRANO;
     return std::clamp(c, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff) {
@@ -219,7 +219,7 @@ static inline void actualizar_corr(const Position& pos, int depth, int diff) {
     h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
     int& m = th->corr_mat[pos.side][corr_mat_idx(pos)];
-    m = (m * (256 - w) + diff * CORR_GRANO * w) / 256;
+    m = (m * (512 - w) + diff * CORR_GRANO * w) / 512;   // más despacio: junta más posiciones antes de corregir
     m = std::clamp(m, -CORR_MAX, CORR_MAX);
 }
 
