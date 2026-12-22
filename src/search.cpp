@@ -477,7 +477,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
         // jugada nula
-        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
+        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
             pos.do_null();
