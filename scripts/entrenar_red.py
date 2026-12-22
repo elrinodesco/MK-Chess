@@ -129,7 +129,7 @@ def importar(red, ruta):
 
 
 def main():
-    global CUBOS
+    global CUBOS, LAMBDA
     args = sys.argv[1:]
     desde, lr0 = None, 1e-3
     if "--cubos" in args:
@@ -138,6 +138,8 @@ def main():
         i = args.index("--desde"); desde = args[i + 1]; del args[i:i + 2]
     if "--lr" in args:
         i = args.index("--lr"); lr0 = float(args[i + 1]); del args[i:i + 2]
+    if "--lambda" in args:   # cuánto pesa el puntaje de la búsqueda frente al resultado (0 = solo resultados)
+        i = args.index("--lambda"); LAMBDA = float(args[i + 1]); del args[i:i + 2]
     salida, minutos, archivos = args[0], float(args[1]), args[2:]
     rng = np.random.default_rng(1)
     d = np.concatenate([np.fromfile(a, dtype=REG) for a in archivos])
