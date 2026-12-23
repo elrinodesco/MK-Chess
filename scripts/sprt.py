@@ -12,10 +12,13 @@ mejora con 95% de confianza; si LLR <= -2,94, no lo es.
 import glob, json, math, os, random, subprocess, sys, threading, time
 
 BASE, INC = 8.0, 0.08
+# para probar contra un rival más débil: la base juega con esta fracción del tiempo (1 = igual que la prueba)
+FACTOR_BASE = float(os.environ.get("FACTOR_BASE", "1"))
 
 
 class Motor:
-    def __init__(self, ruta):
+    def __init__(self, ruta, factor=1.0):
+        self.factor = factor
         ruta = os.path.abspath(ruta)
         self.p = subprocess.Popen([ruta], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
                                   cwd=os.path.dirname(os.path.abspath(ruta)))
@@ -34,9 +37,9 @@ class Motor:
             if l.startswith(pref):
                 return l.strip()
 
-    def jugada(self, fen, movs, wt, bt):
+    def jugada(self, fen, movs, wt, bt, wi=INC, bi=INC):
         self.mandar(f"position fen {fen}" + (" moves " + " ".join(movs) if movs else ""))
-        self.mandar(f"go wtime {int(wt*1000)} btime {int(bt*1000)} winc {int(INC*1000)} binc {int(INC*1000)}")
+        self.mandar(f"go wtime {int(wt*1000)} btime {int(bt*1000)} winc {int(wi*1000)} binc {int(bi*1000)}")
         return self.esperar("bestmove").split()[1]
 
     def nueva(self):
@@ -53,18 +56,19 @@ def partida(blancas, negras, fen):
     """Devuelve 1, 0.5 o 0 desde el punto de vista de las blancas."""
     import chess
     b = chess.Board(fen)
-    movs, reloj = [], {chess.WHITE: BASE, chess.BLACK: BASE}
+    inc = {chess.WHITE: INC * blancas.factor, chess.BLACK: INC * negras.factor}
+    movs, reloj = [], {chess.WHITE: BASE * blancas.factor, chess.BLACK: BASE * negras.factor}
     for m in (blancas, negras):
         m.nueva()
     while not b.is_game_over(claim_draw=True) and len(movs) < 400:
         turno = b.turn
         m = blancas if turno == chess.WHITE else negras
         t0 = time.monotonic()
-        uci = m.jugada(fen, movs, reloj[chess.WHITE], reloj[chess.BLACK])
+        uci = m.jugada(fen, movs, reloj[chess.WHITE], reloj[chess.BLACK], inc[chess.WHITE], inc[chess.BLACK])
         reloj[turno] -= time.monotonic() - t0
         if reloj[turno] < -0.2:
             return 0.0 if turno == chess.WHITE else 1.0  # perdió por tiempo
-        reloj[turno] += INC
+        reloj[turno] += inc[turno]
         mv = chess.Move.from_uci(uci)
         if mv not in b.legal_moves:
             return 0.0 if turno == chess.WHITE else 1.0  # jugada ilegal
@@ -83,7 +87,7 @@ def jugar(base, prueba, ruta_ap, minutos, salida, paralelas):
     rnd = random.Random(int(time.time() * 1000) ^ os.getpid())
 
     def trabajo():
-        mb, mp = Motor(base), Motor(prueba)
+        mb, mp = Motor(base, FACTOR_BASE), Motor(prueba)
         try:
             while time.monotonic() < fin - 60:
                 fen = rnd.choice(aperturas)

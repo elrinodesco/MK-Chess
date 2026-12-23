@@ -1,1 +1,2 @@
-main
+3829186b00171a7b4b445ddd0d0dba3fb9e74ce8
+factor_base=0.5

@@ -40,6 +40,7 @@ jobs:
           ls -la motores/*/
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
           cp prueba/scripts/sprt.py prueba/scripts/banco_errores.py prueba/scripts/verificar_banco.py prueba/data/banco_errores.txt motores/
+          cp prueba/scripts/base_prueba.txt motores/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with: { name: motores, path: motores, retention-days: 3 }
 
@@ -56,6 +57,7 @@ jobs:
       - name: Partidas prueba contra base
         run: |
           chmod +x motores/*/mkchess
+          export FACTOR_BASE=$(sed -n 's/^factor_base=//p' motores/base_prueba.txt 2>/dev/null || true); [ -n "$FACTOR_BASE" ] || export FACTOR_BASE=1
           python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt $MINUTOS res_${{ matrix.maquina }}.json $(nproc)
       - uses: actions/upload-artifact@v4
         with: { name: "res-${{ matrix.maquina }}", path: "res_*.json", retention-days: 3 }
