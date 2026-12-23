@@ -49,7 +49,7 @@ AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
 AJUSTE(tiempo_caida, 150, 60, 400, 20);
-AJUSTE(tiempo_parejo, 40, 0, 150, 10);   // % de tiempo extra cuando la posición está pareja y tranquila
+AJUSTE(tiempo_parejo, 15, 0, 150, 10);   // % de tiempo extra cuando la posición está pareja y tranquila
 AJUSTE(tiempo_ancho, 50, 10, 200, 8);    // hasta qué evaluación se considera "pareja"
 // ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
 AJUSTE(probcut_margen, 200, 80, 400, 15);
