@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <queue>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -58,13 +59,28 @@ int selfplay(int argc, char** argv) {
         }
         fprintf(stderr, "posiciones de inicio: %zu\n", inicios.size());
     }
+    // ejercicios propios (variable MKCHESS_EJERCICIOS=1): mientras juega, guarda las posiciones donde su primera
+    // impresión (la red sola) y lo que encontró pensando (la búsqueda) más difieren; algunas partidas arrancan
+    // de ellas. Nadie le dice qué está mal ni cuál es la respuesta: las encuentra y las resuelve él.
+    const bool ejercicios = getenv("MKCHESS_EJERCICIOS") && atoi(getenv("MKCHESS_EJERCICIOS")) > 0;
+    const size_t POZO = 4000;
+    // montículo de mínimos: arriba la de menor diferencia, que es la que se reemplaza
+    std::priority_queue<std::pair<int, std::string>, std::vector<std::pair<int, std::string>>, std::greater<>> pozo;
+    int jugados_ejercicio = 0;
     for (int g = 0; g < games; g++) {
         if (max_secs > 0 && seconds_since(t0) >= max_secs) break;
         played++;
         std::vector<Move> opening;
         std::string fen0;
         uint64_t nodos_partida = nodes;
-        if (!inicios.empty() && rng_next(rng) % 4 == 0) {
+        if (ejercicios && pozo.size() >= 200 && rng_next(rng) % 4 == 0) {
+            // una al azar del pozo (se recorre el contenedor interno: el orden no importa)
+            auto copia = pozo;
+            int k = int(rng_next(rng) % pozo.size());
+            for (int i = 0; i <= k; i++) { if (i == k) fen0 = copia.top().second; copia.pop(); }
+            nodos_partida = nodes / 2 + rng_next(rng) % (nodes + 1);
+            jugados_ejercicio++;
+        } else if (!inicios.empty() && rng_next(rng) % 4 == 0) {
             fen0 = inicios[rng_next(rng) % inicios.size()];
             nodos_partida = nodes / 2 + rng_next(rng) % (nodes + 1);   // entre 0,5x y 1,5x
         } else opening = random_opening(rng, 8 + int(rng_next(rng) % 5));
@@ -74,6 +90,18 @@ int selfplay(int argc, char** argv) {
         else if (res < 0) losses++;
         else draws++;
         const char* rs = res > 0 ? "1.0" : res < 0 ? "0.0" : "0.5";
+        if (ejercicios)
+            for (auto& s : samples) {
+                if (std::abs(s.score_white) >= 3000) continue;
+                Position p;
+                if (!p.set_fen(s.fen) || p.in_check()) continue;
+                p.nn_sync();
+                int est = Eval::evaluate(p);
+                if (p.side == BLACK) est = -est;
+                int dif = std::abs(s.score_white - est);
+                if (pozo.size() < POZO) pozo.emplace(dif, s.fen);
+                else if (dif > pozo.top().first) { pozo.pop(); pozo.emplace(dif, s.fen); }
+            }
         // se guarda ~1 de cada 8 posiciones: posiciones de la misma partida se parecen mucho
         for (auto& s : samples) {
             if (rng_next(rng) % 8) continue;
@@ -85,6 +113,8 @@ int selfplay(int argc, char** argv) {
             f.flush();
         }
     }
+    if (ejercicios) fprintf(stderr, "ejercicios propios: %d partidas, pozo %zu (diferencia mínima %d)\n",
+                            jugados_ejercicio, pozo.size(), pozo.empty() ? 0 : pozo.top().first);
     printf("SELFPLAY partidas=%d posiciones=%zu ganan_blancas=%d tablas=%d ganan_negras=%d\n", played, total, wins, draws, losses);
     return 0;
 }

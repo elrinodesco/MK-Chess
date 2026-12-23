@@ -1,0 +1,68 @@
+# Experimento: ¿la red aprende más si parte de las partidas arrancan desde sus propios "ejercicios"
+# (posiciones donde la red sola y la búsqueda más difieren)? Juega una ronda con ejercicios y otra sin,
+# entrena una red con cada una igual que Entrenar, y guarda las dos redes en esta rama para compararlas
+# en el banco de pruebas.
+name: Experimento ejercicios propios
+on:
+  push:
+    branches: ["claude/ejercicios-propios"]
+    paths: ["src/learn.cpp", ".github/workflows/experimento_ejercicios.yml"]
+permissions: { contents: write }
+env:
+  NODOS: 5000
+  SEG_SELFPLAY: 3000
+  MIN_RED: 35
+  RONDAS_RED: 12
+jobs:
+  selfplay:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        modo: [con, sin]
+        maquina: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - run: |
+          mkdir -p out
+          [ "${{ matrix.modo }}" = con ] && export MKCHESS_EJERCICIOS=1
+          for p in $(seq 1 $(nproc)); do
+            seed=$(( ${{ github.run_id }} % 100000 * 1000 + ${{ matrix.maquina }} * 32 + p ))
+            ./mkchess selfplay out/datos_${{ matrix.maquina }}_$p.txt 10000000 $NODOS $seed weights.txt $SEG_SELFPLAY > out/sp_$p.log 2> out/err_$p.log &
+          done
+          wait
+          cat out/sp_*.log; grep -h "ejercicios" out/err_*.log || true
+      - uses: actions/upload-artifact@v4
+        with: { name: "sp-${{ matrix.modo }}-${{ matrix.maquina }}", path: "out/datos_*.txt", retention-days: 2 }
+  red:
+    needs: selfplay
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        modo: [con, sin]
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - uses: actions/download-artifact@v4
+        with: { pattern: "sp-${{ matrix.modo }}-*", path: datos }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p bin previas lichess
+          ./mkchess redbin bin/ronda.bin datos/*/*.txt
+          for a in $(gh release view datos-red --json assets --jq '.assets[].name' | sort -t_ -k2 -n | tail -$RONDAS_RED); do
+            gh release download datos-red -p "$a" -D previas && gunzip -f "previas/$a" || true
+          done
+          for a in $(gh release view partidas-lichess --json assets --jq '.assets[].name' 2>/dev/null | grep '\.bin\.gz$'); do
+            gh release download partidas-lichess -p "$a" -D lichess && gunzip -f "lichess/$a" || true
+          done
+          if ls lichess/*.bin >/dev/null 2>&1; then cat lichess/*.bin lichess/*.bin lichess/*.bin > previas/lichess_x3.bin; fi
+          ls -la bin
+          pip install -q numpy scipy
+          python3 scripts/entrenar_red_cubos.py red_${{ matrix.modo }}.nnue $MIN_RED --neuronas 256 --desde red.nnue --lr 0.0003 bin/*.bin previas/*.bin > red.log
+          tail -3 red.log
+          mkdir -p data/experimento
+          cp red_${{ matrix.modo }}.nnue data/experimento/
+          git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f data/experimento/red_${{ matrix.modo }}.nnue
+          git commit -qm "Experimento ejercicios: red ${{ matrix.modo }}"
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 7; done
