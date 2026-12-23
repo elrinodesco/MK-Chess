@@ -371,9 +371,9 @@ static int quiet_stat(const Position& pos, Move m, int ply) {
     return s;
 }
 
-static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply) {
+static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply, int desde = 0) {
     Move counter = ply >= 1 && th->ply_pt[ply - 1] >= 0 ? th->countermove[th->ply_pt[ply - 1]] : NO_MOVE;
-    for (int i = 0; i < list.size; i++) {
+    for (int i = desde; i < list.size; i++) {
         Move m = list.moves[i];
         int s;
         if (m == tt_move) s = 1 << 30;
@@ -583,7 +583,18 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     MoveList list;
     pos.generate(list, false);
-    score_moves(pos, list, tt_move, ply);
+    // la jugada de la tabla va primero sin ordenar las demás: si corta (lo más común), ordenar el resto
+    // habría sido trabajo tirado
+    bool tt_primero = false;
+    if (tt_move != NO_MOVE)
+        for (int i = 0; i < list.size; i++)
+            if (list.moves[i] == tt_move) {
+                std::swap(list.moves[0], list.moves[i]);
+                list.scores[0] = 1 << 30;
+                tt_primero = true;
+                break;
+            }
+    if (!tt_primero) score_moves(pos, list, tt_move, ply);
 
     int best = -INF;
     Move best_move = NO_MOVE;
@@ -596,7 +607,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     int ncapts = 0;
 
     for (int i = 0; i < list.size; i++) {
-        Move m = pick(list, i);
+        if (tt_primero && i == 1) score_moves(pos, list, tt_move, ply, 1);
+        Move m = tt_primero && i == 0 ? list.moves[0] : pick(list, i);
         if (root && root_excluir && excluida(m)) continue;
         if (m == excl) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
