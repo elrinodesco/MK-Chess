@@ -34,6 +34,7 @@ void init();
 void init_lmr_publico();   // recalcula la tabla de reducciones (después de cambiar un ajuste)
 void set_hash(int mb);
 void set_threads(int n);
+void set_desprecio(int cp);  // cuánto menos que 0 valen las tablas para el que piensa
 void set_margen(int ms);   // milisegundos que se descuentan del reloj por la demora en enviar la jugada   // hilos que buscan a la vez (Lazy SMP); 1 = como antes
 void clear();
 // valores de las piezas para ordenar y filtrar capturas, medidos por la red cargada (ver search.cpp)
