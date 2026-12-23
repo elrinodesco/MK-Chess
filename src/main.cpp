@@ -119,6 +119,9 @@ static void join_search() {
     if (search_thread.joinable()) search_thread.join();
 }
 
+// tablas contra rivales más débiles: valor medido contra una versión con la mitad del tiempo
+// (23-dic-2026: 0 → 70,6%, 30 → 71,9%, 80 → 71,7%; derrotas 8,2%, 8,1%, 8,3%)
+static int desprecio_uci = 30, ventaja_rating = 0;
 static int nivel_uci = Nivel::MAXIMO;     // "setoption name Nivel value N" (0 a 20; 20 = fuerza completa)
 static uint64_t nivel_semilla = 0x9E3779B97F4A7C15ULL;
 
@@ -227,6 +230,9 @@ int main(int argc, char** argv) {
             printf("option name Hash type spin default 64 min 1 max 4096\n");
             printf("option name Threads type spin default 1 min 1 max 256\n");
             printf("option name Move Overhead type spin default 30 min 0 max 5000\n");
+            printf("option name Desprecio type spin default 30 min 0 max 300\n");
+            printf("option name UCI_RatingAdv type spin default 0 min -10000 max 10000\n");
+            printf("option name UCI_Opponent type string default <empty>\n");
             printf("option name Ponder type check default false\n");
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
@@ -254,6 +260,15 @@ int main(int argc, char** argv) {
                 Search::stop = true;
                 join_search();
                 Search::set_threads(std::atoi(value.c_str()));
+            } else if (name == "Desprecio") {
+                desprecio_uci = std::atoi(value.c_str());
+                Search::set_desprecio(ventaja_rating > 0 ? desprecio_uci : 0);
+            } else if (name == "UCI_RatingAdv") {
+                // el programa de Lichess avisa cuántos puntos de rating le lleva al rival: solo contra rivales
+                // más débiles las tablas valen un poco menos que 0 (medido: gana más sin perder más)
+                ventaja_rating = std::atoi(value.c_str());
+                Search::set_desprecio(ventaja_rating > 0 ? desprecio_uci : 0);
+            } else if (name == "UCI_Opponent") {
             } else if (name == "Move Overhead") {
                 Search::set_margen(std::atoi(value.c_str()));
             } else if (name == "RedFile") {
