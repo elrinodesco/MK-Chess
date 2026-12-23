@@ -227,6 +227,7 @@ int main(int argc, char** argv) {
             printf("option name Hash type spin default 64 min 1 max 4096\n");
             printf("option name Threads type spin default 1 min 1 max 256\n");
             printf("option name Move Overhead type spin default 30 min 0 max 5000\n");
+            printf("option name Desprecio type spin default 0 min 0 max 300\n");
             printf("option name Ponder type check default false\n");
             printf("option name EvalFile type string default <empty>\n");
             printf("option name Nivel type spin default 20 min 0 max 20\n");
@@ -254,6 +255,8 @@ int main(int argc, char** argv) {
                 Search::stop = true;
                 join_search();
                 Search::set_threads(std::atoi(value.c_str()));
+            } else if (name == "Desprecio") {
+                Search::set_desprecio(std::atoi(value.c_str()));
             } else if (name == "Move Overhead") {
                 Search::set_margen(std::atoi(value.c_str()));
             } else if (name == "RedFile") {

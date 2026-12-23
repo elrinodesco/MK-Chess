@@ -214,6 +214,11 @@ static inline void actualizar_corr(const Position& pos, int depth, int diff) {
 using Clock = std::chrono::steady_clock;
 static Clock::time_point start_time;
 static int64_t soft_ms, hard_ms;
+// tablas vistas desde el lado que piensa: contra un rival más débil vale un poco menos que 0, así sigue
+// jugando en vez de repetir (opción UCI "Desprecio"; 0 = tablas valen 0)
+static int desprecio = 80, lado_raiz = WHITE;
+static inline int tablas(const Position& pos) { return pos.side == lado_raiz ? -desprecio : desprecio; }
+void set_desprecio(int cp) { desprecio = cp; }
 
 static int64_t elapsed() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_time).count();
@@ -355,7 +360,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     check_time();
     if (stop) return 0;
     if (ply > th->seldepth) th->seldepth = ply;
-    if (pos.insufficient_material()) return 0;
+    if (pos.insufficient_material()) return tablas(pos);
     if (ply >= MAX_PLY) return Eval::evaluate(pos);
 
     bool in_check = pos.in_check();
@@ -426,7 +431,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     th->pv_len[ply] = ply;
 
     if (!root) {
-        if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(ply)) return 0;
+        if (pos.halfmove >= 100 || pos.insufficient_material() || pos.is_repetition(ply)) return tablas(pos);
         // poda por distancia al mate
         alpha = std::max(alpha, -MATE + ply);
         beta = std::min(beta, MATE - ply - 1);
@@ -634,7 +639,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         else if (!quiet && is_capture(m) && ncapts < 64) capts[ncapts++] = m;
     }
 
-    if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : 0;
+    if (legal == 0) return excl != NO_MOVE ? alpha : in_check ? -MATE + ply : tablas(pos);
     if (excl != NO_MOVE) return best;
     if (root && root_excluir) return best;  // con jugadas excluidas el resultado no vale para la tabla
     // aprender cuánto se equivocó la evaluación estática (solo si el resultado es confiable en esa dirección)
@@ -741,6 +746,7 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     th = &hilo(0);
     tt_gen = (tt_gen + 1) & 63;
     pos.nn_sync();
+    lado_raiz = pos.side;
     stop = false;
     node_limit = lim.nodes;
     soft_ms = hard_ms = 0;
