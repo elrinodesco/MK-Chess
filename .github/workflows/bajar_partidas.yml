@@ -10,9 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          curl -sf -H "Accept: application/x-chess-pgn" \
-            "https://lichess.org/api/games/user/MK_CHESS_BOT?max=600&perfType=blitz&rated=true&clocks=false&evals=false&opening=false" \
+      - env: { TOKEN: "${{ secrets.LICHESS_TOKEN }}" }
+        run: |
+          mkdir -p data/analisis
+          U=$(curl -s -H "Authorization: Bearer $TOKEN" https://lichess.org/api/account | python3 -c "import json,sys;print(json.load(sys.stdin)['username'])")
+          curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H "Accept: application/x-chess-pgn" \
+            "https://lichess.org/api/games/user/$U?max=600&perfType=blitz&rated=true&clocks=false&evals=false&opening=false" \
             -o data/analisis/partidas.pgn
           grep -c '^\[Event' data/analisis/partidas.pgn
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
