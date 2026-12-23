@@ -15,6 +15,7 @@ Opciones:
   --salida F       archivo de la red (por defecto red_gpu.nnue)
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
   --hasta FECHA    no usar rondas de partidas subidas desde esa fecha (ej. 2026-12-16T08:25:00Z)
+  --saltar A B     no usar rondas de partidas subidas entre esas dos fechas (mismo formato que --hasta)
   --desde F        seguir mejorando una red ya empezada: el archivo .pt (o su dirección web) de otra tanda, aunque
                    se haya hecho en otra PC o servicio. Las neuronas salen de ese archivo
   --sin-guardar    no dejar los datos en el disco: cada archivo va directo a la memoria hasta llenar --max,
@@ -41,7 +42,7 @@ REG = np.dtype([("n", "u1"), ("stm", "u1"), ("score", "<i2"), ("res", "u1"), ("p
                 ("sq", "u1", 32), ("pc", "u1", 32)])
 
 
-def bajar_lista(release, hasta=""):
+def bajar_lista(release, hasta="", saltar=("", "")):
     listas = os.environ.get("MKCHESS_LISTAS")     # listas ya bajadas (las manda scripts/kaggle_red.py)
     if listas:
         with open(listas) as f:
@@ -51,7 +52,8 @@ def bajar_lista(release, hasta=""):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mkchess-entrenador"})) as r:
             assets = json.load(r)["assets"]
     return [(a["name"], a["browser_download_url"]) for a in assets
-            if a["name"].endswith(".bin.gz") and (not hasta or a["created_at"] < hasta)]
+            if a["name"].endswith(".bin.gz") and (not hasta or a["created_at"] < hasta)
+            and not saltar[0] <= a["created_at"] < saltar[1]]
 
 
 def bajar(nombre, url, carpeta="datos_gpu"):
@@ -99,7 +101,7 @@ def cargar_directo(lista, maximo):
 def cargar(args):
     lista = bajar_lista("datos-profundos")
     if args.datos == "todos":
-        rondas = sorted(bajar_lista("datos-red", args.hasta), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
+        rondas = sorted(bajar_lista("datos-red", args.hasta, args.saltar), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
         lista += rondas[-args.rondas:][::-1]
     if args.sin_guardar:
         return cargar_directo(lista, args.max)
@@ -235,6 +237,7 @@ def main():
     ap.add_argument("--salida", default="red_gpu.nnue")
     ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
     ap.add_argument("--hasta", default="", help="no usar rondas subidas desde esta fecha (ISO, UTC)")
+    ap.add_argument("--saltar", nargs=2, default=("", ""), metavar=("A", "B"), help="no usar rondas subidas entre A y B")
     ap.add_argument("--sin-guardar", action="store_true", help="datos directo a la memoria; necesita --max")
     ap.add_argument("--lote", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")

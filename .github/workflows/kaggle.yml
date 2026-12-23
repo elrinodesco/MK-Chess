@@ -19,9 +19,9 @@ on:
         default: "6"
       opciones:
         description: "Opciones de scripts/entrenar_gpu.py"
-        # 320 millones de posiciones = 23 GB de los 29 GB de RAM de Kaggle. Se dejan afuera las rondas desde el
-        # 16-dic (PR 46: partidas desde posiciones críticas de Lichess), que coinciden con redes peores
-        default: "--neuronas 256 --datos todos --rondas 200 --hasta 2026-12-16T08:25:00Z --sin-guardar --max 320000000"
+        # 320 millones de posiciones = 23 GB de los 29 GB de RAM de Kaggle. Se dejan afuera las rondas del
+        # 16 al 23-dic (PR 46: partidas desde posiciones críticas de Lichess), que coinciden con redes peores
+        default: "--neuronas 256 --datos todos --rondas 200 --saltar 2026-12-16T08:25:00Z 2026-12-23T04:20:00Z --sin-guardar --max 320000000"
       desde_cero:
         description: "Empezar una red nueva en vez de seguir la última"
         type: boolean
