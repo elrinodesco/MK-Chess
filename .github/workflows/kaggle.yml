@@ -9,6 +9,11 @@ name: Entrenar en Kaggle
 on:
   workflow_dispatch:
     inputs:
+      accion:
+        description: "lanzar un entrenamiento, o recoger ahora (mirar si terminó, sin esperar la media hora)"
+        type: choice
+        options: [lanzar, recoger]
+        default: lanzar
       horas:
         description: "Horas de entrenamiento (hasta 10)"
         default: "6"
@@ -39,7 +44,7 @@ env:
 
 jobs:
   lanzar:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.accion == 'lanzar'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +71,7 @@ jobs:
           gh release upload redes-gpu pendiente.txt --clobber
 
   recoger:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || inputs.accion == 'recoger'
     runs-on: ubuntu-24.04
     steps:
       - id: hay
@@ -74,6 +79,7 @@ jobs:
           if gh release view redes-gpu --json assets --jq '.assets[].name' 2>/dev/null | grep -qx pendiente.txt; then echo "si=1" >> "$GITHUB_OUTPUT"; fi
       - if: steps.hay.outputs.si
         uses: actions/checkout@v4
+        with: { ref: main }   # la rama de prueba tiene que ser main + la red nueva y nada más
       - if: steps.hay.outputs.si
         run: pip install -q kaggle==2.2.6
       - if: steps.hay.outputs.si

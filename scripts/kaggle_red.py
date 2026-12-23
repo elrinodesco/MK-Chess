@@ -78,6 +78,7 @@ def interpretar(codigo, salida):
 
 def estado():
     r = kaggle("kernels", "status", programa(), check=False)
+    print((r.stdout + r.stderr).strip(), file=sys.stderr)     # al registro: distingue "en cola" de "corriendo"
     return interpretar(r.returncode, r.stdout + r.stderr)
 
 
