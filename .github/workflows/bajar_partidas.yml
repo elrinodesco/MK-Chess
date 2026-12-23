@@ -1,0 +1,19 @@
+# Baja las últimas partidas del bot en Lichess y las guarda en esta rama, para analizarlas (no cambia nada en main).
+name: Bajar partidas para analizar
+on:
+  push:
+    branches: ["claude/analisis-partidas"]
+    paths: [".github/workflows/bajar_partidas.yml"]
+permissions: { contents: write }
+jobs:
+  bajar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sf -H "Accept: application/x-chess-pgn" \
+            "https://lichess.org/api/games/user/MK_CHESS_BOT?max=600&perfType=blitz&rated=true&clocks=false&evals=false&opening=false" \
+            -o data/analisis/partidas.pgn
+          grep -c '^\[Event' data/analisis/partidas.pgn
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/analisis/partidas.pgn && git commit -qm "Partidas de Lichess para analizar" && git push
