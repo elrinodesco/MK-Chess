@@ -12,6 +12,7 @@
 #endif
 #include <vector>
 #include "eval.h"
+#include "nnue.h"
 #include "ajustes.h"
 
 std::vector<Ajuste>& ajustes() {
@@ -250,15 +251,77 @@ static void check_time() {
 }
 
 // ---------------------------------------------------------------- intercambio estatico (SEE)
-// valores de las piezas para ordenar y filtrar capturas: arrancan en los clásicos, pero los ajusta el SPSA
-// según lo que gana el motor (no son conocimiento humano fijo)
-AJUSTE(see_peon, 100, 60, 160, 8);
-AJUSTE(see_caballo, 320, 220, 450, 15);
-AJUSTE(see_alfil, 330, 220, 450, 15);
-AJUSTE(see_torre, 500, 380, 700, 20);
-AJUSTE(see_dama, 950, 750, 1300, 30);
+// valores de las piezas para ordenar y filtrar capturas. No hay ninguna tabla escrita por nosotros: al cargar
+// la red, valores_desde_red() los mide ella misma (cuánto baja su evaluación cuando falta cada pieza) y quedan en
+// sus propias unidades. Si no hay red, todas las piezas valen lo mismo. Después el SPSA puede seguir ajustándolos.
+AJUSTE(see_peon, 100, 1, 6000, 8);
+AJUSTE(see_caballo, 100, 1, 6000, 15);
+AJUSTE(see_alfil, 100, 1, 6000, 15);
+AJUSTE(see_torre, 100, 1, 6000, 20);
+AJUSTE(see_dama, 100, 1, 6000, 30);
 static int* const SEE_PTR[6] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama, nullptr};
 static inline int SEE_V(int pt) { return pt == KING ? 20000 : *SEE_PTR[pt]; }
+
+// Mide el valor de cada tipo de pieza con la red: en posiciones de partidas al azar desde la inicial, saca una
+// pieza y mira cuánto cambia la evaluación de la red para el dueño de la pieza. Se queda con la mediana.
+void valores_desde_red() {
+    if (!NNUE::enabled) return;
+    uint64_t rng = 0x9E3779B97F4A7C15ULL;
+    auto next = [&]() { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; };
+    std::vector<int> dif[5];
+    for (int g = 0; g < 600; g++) {
+        Position pos;
+        int plies = 6 + int(next() % 40);
+        bool ok = true;
+        for (int i = 0; i < plies && ok; i++) {
+            MoveList list;
+            pos.legal_moves(list);
+            if (list.size == 0) { ok = false; break; }
+            pos.do_move(list.moves[next() % list.size]);
+        }
+        if (!ok || pos.in_check()) continue;
+        std::string fen = pos.fen();
+        int base = Eval::evaluate(pos);
+        for (int sq = 0; sq < 64; sq++) {
+            int pc = pos.board[sq];
+            if (pc == NO_PIECE || ptype(pc) == KING) continue;
+            // misma posición sin esa pieza
+            Position q;
+            q.set_fen(fen);
+            std::string f2;
+            {
+                int b[64];
+                for (int t = 0; t < 64; t++) b[t] = q.board[t];
+                b[sq] = NO_PIECE;
+                static const char* L = "PNBRQKpnbrqk";
+                for (int r = 7; r >= 0; r--) {
+                    int vac = 0;
+                    for (int f = 0; f < 8; f++) {
+                        int x = b[r * 8 + f];
+                        if (x == NO_PIECE) { vac++; continue; }
+                        if (vac) { f2 += char('0' + vac); vac = 0; }
+                        f2 += L[x];
+                    }
+                    if (vac) f2 += char('0' + vac);
+                    if (r) f2 += '/';
+                }
+                f2 += fen.substr(fen.find(' '));
+            }
+            if (!q.set_fen(f2)) continue;
+            if (q.attacked(q.king_sq(q.side ^ 1), q.side)) continue;   // posición imposible
+            int e = Eval::evaluate(q);
+            int d = (pc / 6 == pos.side) ? base - e : e - base;
+            dif[ptype(pc)].push_back(d);
+        }
+    }
+    int* v[5] = {&see_peon, &see_caballo, &see_alfil, &see_torre, &see_dama};
+    for (int t = 0; t < 5; t++) {
+        if (dif[t].empty()) continue;
+        std::nth_element(dif[t].begin(), dif[t].begin() + dif[t].size() / 2, dif[t].end());
+        *v[t] = std::clamp(dif[t][dif[t].size() / 2], 1, 6000);
+    }
+}
+
 
 static int see(const Position& pos, Move m) {
     int from = move_from(m), to = move_to(m), flag = move_flag(m);
@@ -479,7 +542,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return eval;
         // jugada nula
-        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta && pos.non_pawn_material(pos.side)) {
+        if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
             pos.do_null();
