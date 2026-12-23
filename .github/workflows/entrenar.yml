@@ -26,7 +26,27 @@ env:
 jobs:
   compilar:
     runs-on: ubuntu-24.04
+    outputs:
+      maquinas: ${{ steps.cuantas.outputs.maquinas }}
     steps:
+      # GitHub da 20 máquinas a la vez para todo el repositorio. Si las partidas de entrenamiento piden más de
+      # las que quedan, forman fila y las pruebas de los PR esperan detrás. Se piden hasta 16, contando las
+      # que ya usan o esperan los otros trabajos y dejando 2 libres (como mínimo 8, para que la ronda no quede con pocas partidas).
+      - id: cuantas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OCUPADAS=0
+          for estado in in_progress queued; do
+            for r in $(gh api "repos/${{ github.repository }}/actions/runs?status=$estado&per_page=50" --jq '.workflow_runs[].id' || true); do
+              [ "$r" = "${{ github.run_id }}" ] && continue
+              n=$(gh api "repos/${{ github.repository }}/actions/runs/$r/jobs?per_page=100" --jq '[.jobs[] | select(.status != "completed")] | length') || n=0
+              OCUPADAS=$((OCUPADAS + n))
+            done
+          done
+          N=$((18 - OCUPADAS)); [ $N -gt 16 ] && N=16; [ $N -lt 8 ] && N=8
+          echo "otros trabajos usan o esperan $OCUPADAS máquinas; esta ronda usa $N"
+          echo "maquinas=[$(seq -s, 1 $N)]" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
       - uses: actions/upload-artifact@v4
@@ -37,7 +57,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        maquina: ${{ fromJSON(needs.compilar.outputs.maquinas) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
