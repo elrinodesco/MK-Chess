@@ -156,9 +156,12 @@ def importar(red, ruta):
     b1 = np.frombuffer(raw, "<i2", H, o); o += H * 2
     w2 = np.frombuffer(raw, "<i2", NB * 2 * H, o).reshape(NB, 2 * H); o += NB * 4 * H
     b2 = np.frombuffer(raw, "<i4", NB, o)
-    # el peso común arranca en cero: todo lo aprendido queda en los cubos
-    red.p["w1"] = (w1 / QA).astype(np.float32)
-    red.p["f1"] = np.zeros((768, H), np.float32)
+    # el archivo trae la suma (peso común + cubo), que llega a ±1,98. Se vuelve a partir en dos con el punto
+    # medio entre cubos como peso común: así cada parte queda dentro de ±0,99 y el recorte no rompe nada
+    w1 = (w1 / QA).astype(np.float32).reshape(KB, 768, H)
+    f1 = np.clip((w1.max(0) + w1.min(0)) / 2, -0.99, 0.99)
+    red.p["f1"] = f1
+    red.p["w1"] = (w1 - f1[None]).reshape(KB * 768, H)
     red.p["b1"] = (b1 / QA).astype(np.float32)
     red.p["w2"] = (w2 / QB).astype(np.float32)
     red.p["b2"] = (b2 / (QA * QB)).astype(np.float32)
