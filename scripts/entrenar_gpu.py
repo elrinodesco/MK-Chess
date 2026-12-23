@@ -14,11 +14,17 @@ Opciones:
   --neuronas N     neuronas por lado (por defecto 512; el motor acepta hasta 512)
   --salida F       archivo de la red (por defecto red_gpu.nnue)
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
+  --hasta FECHA    no usar rondas de partidas subidas desde esa fecha (ej. 2026-12-16T08:25:00Z)
+  --desde F        seguir mejorando una red ya empezada: el archivo .pt (o su dirección web) de otra tanda, aunque
+                   se haya hecho en otra PC o servicio. Las neuronas salen de ese archivo
+  --sin-guardar    no dejar los datos en el disco: cada archivo va directo a la memoria hasta llenar --max,
+                   primero los profundos y después las rondas de la más nueva a la más vieja (para Kaggle)
 
 Los datos se bajan solos de los releases públicos del repositorio (no hace falta cuenta de GitHub).
 Al terminar queda red_gpu.nnue: subila al chat del proyecto y la pruebo contra el motor actual.
+También queda red_gpu.pt, que guarda todo lo necesario para seguir la misma red con --desde.
 """
-import argparse, gzip, json, math, os, struct, sys, time, urllib.request
+import argparse, gzip, http.client, json, math, os, struct, sys, time, urllib.request
 import numpy as np
 
 try:
@@ -35,10 +41,17 @@ REG = np.dtype([("n", "u1"), ("stm", "u1"), ("score", "<i2"), ("res", "u1"), ("p
                 ("sq", "u1", 32), ("pc", "u1", 32)])
 
 
-def bajar_lista(release):
-    url = f"https://api.github.com/repos/{REPO}/releases/tags/{release}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mkchess-entrenador"})) as r:
-        return [(a["name"], a["browser_download_url"]) for a in json.load(r)["assets"] if a["name"].endswith(".bin.gz")]
+def bajar_lista(release, hasta=""):
+    listas = os.environ.get("MKCHESS_LISTAS")     # listas ya bajadas (las manda scripts/kaggle_red.py)
+    if listas:
+        with open(listas) as f:
+            assets = json.load(f)[release]
+    else:
+        url = f"https://api.github.com/repos/{REPO}/releases/tags/{release}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mkchess-entrenador"})) as r:
+            assets = json.load(r)["assets"]
+    return [(a["name"], a["browser_download_url"]) for a in assets
+            if a["name"].endswith(".bin.gz") and (not hasta or a["created_at"] < hasta)]
 
 
 def bajar(nombre, url, carpeta="datos_gpu"):
@@ -58,11 +71,39 @@ def bajar(nombre, url, carpeta="datos_gpu"):
     return ruta
 
 
+def cargar_directo(lista, maximo):
+    """Baja cada archivo directo a la memoria, sin pasar por el disco, hasta llenar `maximo` posiciones."""
+    d = np.empty(maximo, REG)      # el sistema recién ocupa la memoria a medida que se llena
+    o = usados = 0
+    for nombre, url in lista:
+        if o >= maximo:
+            break
+        for intento in range(5):
+            try:
+                with urllib.request.urlopen(url, timeout=120) as r:
+                    b = gzip.decompress(r.read())
+                break
+            except (OSError, EOFError, http.client.HTTPException) as e:
+                if intento == 4:
+                    raise
+                print(f"  {nombre}: {e}; reintento", flush=True)
+                time.sleep(10 * (intento + 1))
+        x = np.frombuffer(b, REG)[:maximo - o]
+        d[o:o + len(x)] = x
+        o += len(x); usados += 1
+        print(f"  {nombre}: {len(x):,} posiciones (van {o:,})", flush=True)
+    print(f"{o:,} posiciones de {usados} archivos", flush=True)
+    return d[:o]
+
+
 def cargar(args):
-    archivos = [bajar(n, u) for n, u in bajar_lista("datos-profundos")]
+    lista = bajar_lista("datos-profundos")
     if args.datos == "todos":
-        lista = sorted(bajar_lista("datos-red"), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
-        archivos += [bajar(n, u) for n, u in lista[-args.rondas:]]
+        rondas = sorted(bajar_lista("datos-red", args.hasta), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
+        lista += rondas[-args.rondas:][::-1]
+    if args.sin_guardar:
+        return cargar_directo(lista, args.max)
+    archivos = [bajar(n, u) for n, u in lista]
     # se arma de una sola vez (sin copiar dos veces en memoria). Con --max se toma de cada archivo su parte
     # al azar, para PCs con poca memoria RAM
     tam = [os.path.getsize(a) // REG.itemsize for a in archivos]
@@ -82,10 +123,9 @@ def cargar(args):
 
 def a_tensores(d, dev):
     """Índices de entrada (vista del bando que mueve y del rival), cubo de salida y objetivo, en la placa."""
-    n = torch.from_numpy(d["n"].astype(np.int64)).to(dev)
-    stm = torch.from_numpy(d["stm"].astype(np.int64)).to(dev)[:, None]
-    sq = torch.from_numpy(d["sq"].astype(np.int64)).to(dev)
-    pc = torch.from_numpy(d["pc"].astype(np.int64)).to(dev)
+    # los bytes viajan como bytes y se agrandan en la placa: 8 veces menos para copiar
+    a_dev = lambda c: torch.from_numpy(np.array(d[c])).to(dev).long()
+    n, stm, sq, pc = a_dev("n"), a_dev("stm")[:, None], a_dev("sq"), a_dev("pc")
     k = torch.arange(32, device=dev)[None, :] < n[:, None]
     c, pt = pc // 6, pc % 6
     mapa = torch.from_numpy(MAPA).to(dev)
@@ -151,6 +191,41 @@ def exportar(red, ruta):
             f.write(struct.pack("<i", int(round(float(b) * QA * QB))))
 
 
+def apartar_medicion(d, uno_en=1000):
+    """Aparta 1 de cada `uno_en` posiciones para medir el error, elegidas por la posición misma y no al azar:
+    así son las mismas en todas las tandas y servicios, y la red nunca entrena con ellas."""
+    mult = np.random.default_rng(3).integers(1, 1 << 63, 8, dtype=np.uint64) | np.uint64(1)
+    elegidas = []
+    for i in range(0, len(d), 1 << 20):
+        x = d[i:i + (1 << 20)]
+        t = np.concatenate([x["sq"], x["pc"]], 1).view("<u8")
+        h = (t * mult).sum(1, dtype=np.uint64) >> np.uint64(32)
+        elegidas.append(i + np.flatnonzero(h % np.uint64(uno_en) == 0))
+    idx = np.concatenate(elegidas)
+    val = d[idx]
+    # los huecos se tapan con posiciones del final, sin copiar todo
+    n = len(d) - len(idx)
+    es_val = np.zeros(len(idx), bool)
+    es_val[idx[idx >= n] - n] = True
+    d[idx[idx < n]] = d[n:][~es_val]
+    return val, d[:n]
+
+
+def error_medicion(red, val, dev, lote=65536):
+    with torch.no_grad():
+        tot = 0.0
+        for i in range(0, len(val), lote):
+            v, cub, y = a_tensores(val[i:i + lote], dev)
+            tot += torch.sum((torch.sigmoid(red(v, cub)) - y) ** 2).item()
+    return tot / max(1, len(val))
+
+
+def guardar(red, opt, tandas, ruta):
+    exportar(red, ruta)
+    torch.save({"neuronas": red.h, "tandas": tandas, "red": red.state_dict(), "opt": opt.state_dict()},
+               os.path.splitext(ruta)[0] + ".pt")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--horas", type=float, default=6)
@@ -159,20 +234,32 @@ def main():
     ap.add_argument("--neuronas", type=int, default=512)
     ap.add_argument("--salida", default="red_gpu.nnue")
     ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
+    ap.add_argument("--hasta", default="", help="no usar rondas subidas desde esta fecha (ISO, UTC)")
+    ap.add_argument("--sin-guardar", action="store_true", help="datos directo a la memoria; necesita --max")
     ap.add_argument("--lote", type=int, default=16384)
-    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")
+    ap.add_argument("--desde", default="", help="archivo .pt (o dirección web) de una tanda anterior")
     a = ap.parse_args()
     assert a.neuronas % 16 == 0 and a.neuronas <= 512, "neuronas: múltiplo de 16, como mucho 512"
+    assert a.max or not a.sin_guardar, "--sin-guardar necesita --max"
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"usando: {torch.cuda.get_device_name(0) if dev == 'cuda' else 'PROCESADOR (no se encontró placa de video: va a ser lento)'}", flush=True)
+    previa = None
+    if a.desde:
+        if a.desde.startswith("https://"):
+            a.desde = urllib.request.urlretrieve(a.desde)[0]
+        previa = torch.load(a.desde, map_location=dev, weights_only=True)
+        a.neuronas = previa["neuronas"]
+    a.lr = a.lr or (3e-4 if previa else 1e-3)
+    tandas = previa["tandas"] + 1 if previa else 1
     d = cargar(a)
     rng = np.random.default_rng(1)
-    rng.shuffle(d)
-    nval = min(200000, len(d) // 50)
-    val, d = d[:nval], d[nval:]
-    vval = a_tensores(val, dev)
+    val, d = apartar_medicion(d)
     red = Red(a.neuronas).to(dev)
     opt = torch.optim.Adam(red.parameters(), lr=a.lr)
+    if previa:
+        red.load_state_dict(previa["red"]); opt.load_state_dict(previa["opt"])
+        print(f"sigo la red de la tanda {tandas - 1} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
     t0 = time.time(); fin = t0 + a.horas * 3600
     vistas_tot, vuelta = 0, 0
     while time.time() < fin:
@@ -189,12 +276,11 @@ def main():
             tot += loss.item(); nl += 1; vistas_tot += a.lote
             if time.time() >= fin:
                 break
-        with torch.no_grad():
-            lv = torch.mean((torch.sigmoid(red(*vval[:2])) - vval[2]) ** 2).item()
+        lv = error_medicion(red, val, dev)
         print(f"vuelta {vuelta}: error entrenamiento {tot / max(1, nl):.5f}  error medición {lv:.5f}  "
               f"({vistas_tot:,} posiciones, {(time.time() - t0) / 60:.0f} min)", flush=True)
-        exportar(red, a.salida)
-    exportar(red, a.salida)
+        guardar(red, opt, tandas, a.salida)
+    guardar(red, opt, tandas, a.salida)
     print(f"LISTO: {a.salida}. Subí ese archivo al chat del proyecto.")
 
 

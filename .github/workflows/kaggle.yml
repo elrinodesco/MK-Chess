@@ -1,0 +1,115 @@
+# Entrena redes en las placas de video gratis de Kaggle (unas 30 horas por semana), sin usar ninguna PC.
+# "Run workflow" lanza un entrenamiento. Después, cada media hora se mira si terminó: la red terminada va a una
+# rama prueba/kaggle-... y el banco de pruebas la enfrenta contra el motor actual. Nada entra solo a main.
+# Todas las tandas mejoran la MISMA red: cada una sigue desde el .pt más nuevo del release redes-gpu, sin importar
+# en qué servicio se hizo. Con "desde_cero" se empieza una red nueva.
+# Necesita el secreto KAGGLE_API_TOKEN (clave de la cuenta de Kaggle de Mati, empieza con KGAT_).
+name: Entrenar en Kaggle
+
+on:
+  workflow_dispatch:
+    inputs:
+      horas:
+        description: "Horas de entrenamiento (hasta 10)"
+        default: "6"
+      opciones:
+        description: "Opciones de scripts/entrenar_gpu.py"
+        # 320 millones de posiciones = 23 GB de los 29 GB de RAM de Kaggle. Se dejan afuera las rondas desde el
+        # 16-dic (PR 46: partidas desde posiciones críticas de Lichess), que coinciden con redes peores
+        default: "--neuronas 256 --datos todos --rondas 200 --hasta 2026-12-16T08:25:00Z --sin-guardar --max 320000000"
+      desde_cero:
+        description: "Empezar una red nueva en vez de seguir la última"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "13,43 * * * *"
+
+concurrency:
+  group: kaggle
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  lanzar:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q kaggle==2.2.6
+      - name: Lanzar el entrenamiento
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          HORAS: ${{ inputs.horas }}
+          OPCIONES: ${{ inputs.opciones }}
+          DE_CERO: ${{ inputs.desde_cero }}
+        run: |
+          [ -n "$KAGGLE_API_TOKEN" ] || { echo "Falta el secreto KAGGLE_API_TOKEN"; exit 1; }
+          DESDE=""
+          if [ "$DE_CERO" != true ]; then
+            DESDE=$(gh api "repos/$GH_REPO/releases/tags/redes-gpu" 2>/dev/null \
+              | jq -r '[.assets[]? | select(.name | endswith(".pt"))] | sort_by(.created_at) | last | .browser_download_url // empty' || true)
+          fi
+          echo "Sigue desde: ${DESDE:-cero}"
+          python3 scripts/kaggle_red.py lanzar "$GITHUB_SHA" "$HORAS" $OPCIONES ${DESDE:+--desde "$DESDE"}
+          gh release view redes-gpu >/dev/null 2>&1 || gh release create redes-gpu --target main --latest=false \
+            --title "Red entrenada con placa de video" --notes "Una misma red que se va mejorando por tandas en distintos servicios. El .pt sirve para seguirla (entrenar_gpu.py --desde), el .nnue es para el motor. Solo entra si gana en el banco de pruebas."
+          # marca de que hay un entrenamiento por recoger
+          echo "$HORAS h: $OPCIONES" > pendiente.txt
+          gh release upload redes-gpu pendiente.txt --clobber
+
+  recoger:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - id: hay
+        run: |
+          if gh release view redes-gpu --json assets --jq '.assets[].name' 2>/dev/null | grep -qx pendiente.txt; then echo "si=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.hay.outputs.si
+        uses: actions/checkout@v4
+      - if: steps.hay.outputs.si
+        run: pip install -q kaggle==2.2.6
+      - if: steps.hay.outputs.si
+        id: estado
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          E=$(python3 scripts/kaggle_red.py estado)
+          echo "Kaggle: $E"; echo "e=$E" >> "$GITHUB_OUTPUT"
+          if [ "$E" = lista ] || [ "$E" = fallo ]; then python3 scripts/kaggle_red.py bajar salida || [ "$E" = fallo ]; fi
+      - name: Probar la red contra el motor actual
+        if: steps.estado.outputs.e == 'lista'
+        run: |
+          gh release download redes-gpu -p pendiente.txt
+          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+          cp salida/red_gpu.nnue red.nnue
+          printf "position startpos\neval\nquit\n" | ./mkchess | grep eval
+          cp salida/red_gpu.nnue "red_$GITHUB_RUN_ID.nnue"
+          cp salida/red_gpu.pt "red_$GITHUB_RUN_ID.pt"
+          cat salida/*.log > "registro_$GITHUB_RUN_ID.txt" || true
+          gh release upload redes-gpu "red_$GITHUB_RUN_ID.nnue" "red_$GITHUB_RUN_ID.pt" "registro_$GITHUB_RUN_ID.txt" --clobber
+          RAMA="prueba/kaggle-$GITHUB_RUN_ID"
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$RAMA"
+          git add -f red.nnue
+          git commit -qm "Red entrenada en Kaggle ($(cat pendiente.txt))"
+          git push -q origin "$RAMA"
+          # un push hecho por GitHub Actions no dispara otros flujos: el banco se lanza a mano
+          gh workflow run probar.yml --ref "$RAMA"
+      - name: Avisar si falló
+        if: steps.estado.outputs.e == 'fallo' || steps.estado.outputs.e == 'nada'
+        run: |
+          { echo "El entrenamiento en Kaggle no terminó bien (estado: ${{ steps.estado.outputs.e }}). Final del registro:"
+            echo '```'; cat salida/*.log 2>/dev/null | tail -c 3000; echo; echo '```'; } > aviso.md
+          gh issue create --title "Falló el entrenamiento en Kaggle" --body-file aviso.md
+      - name: Marcar como recogido
+        if: steps.estado.outputs.e && steps.estado.outputs.e != 'corriendo'
+        run: gh release delete-asset redes-gpu pendiente.txt -y
