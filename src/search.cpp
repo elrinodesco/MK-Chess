@@ -48,6 +48,8 @@ AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
 AJUSTE(tiempo_caida, 150, 60, 400, 20);
+AJUSTE(tiempo_parejo, 40, 0, 150, 10);   // % de tiempo extra cuando la posición está pareja y tranquila
+AJUSTE(tiempo_ancho, 50, 10, 200, 8);    // hasta qué evaluación se considera "pareja"
 // ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
 AJUSTE(probcut_margen, 200, 80, 400, 15);
 AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
@@ -722,7 +724,12 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
                 uint64_t total = th->nodes ? th->nodes : 1;
                 double frac = double(th->nodos_raiz[move_from(res.best) * 64 + move_to(res.best)]) / double(total);
                 double facil = std::clamp(1.65 - 1.15 * frac, 0.6, 1.3);
-                factor = std::clamp(inestable * caida * facil, 0.4, 2.5);
+                // posición pareja y tranquila (la mejor jugada no captura ni corona, y no está en jaque): es
+                // donde se decide la estrategia, pensar más; con ventaja o en plena táctica, normal
+                double parejo = 1.0;
+                if (!is_capture(res.best) && !is_promo(res.best) && !pos.in_check())
+                    parejo += tiempo_parejo / 100.0 * std::max(0.0, 1.0 - std::abs(s) / double(tiempo_ancho));
+                factor = std::clamp(inestable * caida * facil * parejo, 0.4, 2.5);
             }
             cambios *= 0.5;
             media = depth == 1 ? s : (media + s) / 2;
