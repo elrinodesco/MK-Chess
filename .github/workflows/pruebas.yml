@@ -29,6 +29,10 @@ jobs:
           cp weights.txt red.nnue site/
           npm install --no-save --no-package-lock playwright-core@1.56.1
           node scripts/prueba_pagina.js
+      - name: Revisar, elegir con qué calificar (con Chrome)
+        run: |
+          node scripts/prueba_estilo_chesscom.js
+          node scripts/prueba_revisar.js
       - name: Partidas de voluntarios iguales en navegador y nativo
         run: |
           make

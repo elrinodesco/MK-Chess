@@ -10,5 +10,5 @@ proyecto [Stockfish.js](https://github.com/nmrugg/stockfish.js) (Nathan Rugg) a 
 - Licencia: GNU GPL versión 3 (ver `Copying.txt`).
 
 MK Chess **no** usa Stockfish para pensar: su motor es propio (`src/`). Stockfish está acá
-solamente como un rival más para elegir en "Nueva partida" (jugar contra él, o mirar
-MK Chess contra Stockfish).
+como un rival más para elegir en "Nueva partida" (jugar contra él, o mirar MK Chess contra
+Stockfish) y para calificar las jugadas cuando en Revisar se elige "Estilo chess.com".
