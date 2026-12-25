@@ -16,8 +16,8 @@ Opciones:
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
   --hasta FECHA    no usar rondas de partidas subidas desde esa fecha (ej. 2026-12-16T08:25:00Z)
   --saltar A B     no usar rondas de partidas subidas entre esas dos fechas (mismo formato que --hasta)
-  --desde F        seguir mejorando una red ya empezada: el archivo .pt (o su dirección web) de otra tanda, aunque
-                   se haya hecho en otra PC o servicio. Las neuronas salen de ese archivo
+  --desde F        seguir mejorando una red ya empezada: el .pt de otra tanda, o la red del motor (.nnue, formato 4),
+                   como archivo o dirección web. Las neuronas salen de ese archivo
   --sin-guardar    no dejar los datos en el disco: cada archivo va directo a la memoria hasta llenar --max,
                    primero los profundos y después las rondas de la más nueva a la más vieja (para Kaggle)
 
@@ -228,6 +228,27 @@ def guardar(red, opt, tandas, ruta):
                os.path.splitext(ruta)[0] + ".pt")
 
 
+def leer_nnue(ruta):
+    """Pesos de una red del motor. El archivo trae la suma (peso común + cubo), que llega a ±1,98: se parte con
+    el punto medio entre cubos como peso común, así cada parte queda dentro de ±0,99 y el recorte no rompe nada."""
+    raw = open(ruta, "rb").read()
+    ver, h, kb, act = struct.unpack("<IIII", raw[4:20])
+    assert raw[:4] == b"MKNN" and (ver, kb, act) == (4, KB, 0), "red con formato distinto"
+    assert np.array_equal(np.frombuffer(raw, np.uint8, 32, 20), MAPA[:32]), "red con otros cubos de rey"
+    o = 52
+    partes = []
+    for tipo, forma, escala in (("<i2", (KB, 768, h), QA), ("<i2", (h,), QA), ("<i2", (NB, 2 * h), QB), ("<i4", (NB,), QA * QB)):
+        n = int(np.prod(forma))
+        partes.append((np.frombuffer(raw, tipo, n, o) / escala).astype(np.float32).reshape(forma))
+        o += n * int(tipo[2])
+    w1, b1, w2, b2 = partes
+    f1 = np.clip((w1.max(0) + w1.min(0)) / 2, -0.99, 0.99)
+    cero = np.zeros((1, h), np.float32)            # fila de relleno
+    red = {"w1.weight": np.concatenate([(w1 - f1[None]).reshape(KB * 768, h), cero]),
+           "f1.weight": np.concatenate([f1, cero]), "b1": b1, "w2": w2, "b2": b2}
+    return {"neuronas": h, "tandas": 0, "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--horas", type=float, default=6)
@@ -251,7 +272,9 @@ def main():
     if a.desde:
         if a.desde.startswith("https://"):
             a.desde = urllib.request.urlretrieve(a.desde)[0]
-        previa = torch.load(a.desde, map_location=dev, weights_only=True)
+        with open(a.desde, "rb") as f:
+            es_nnue = f.read(4) == b"MKNN"
+        previa = leer_nnue(a.desde) if es_nnue else torch.load(a.desde, map_location=dev, weights_only=True)
         a.neuronas = previa["neuronas"]
     a.lr = a.lr or (3e-4 if previa else 1e-3)
     tandas = previa["tandas"] + 1 if previa else 1
@@ -261,8 +284,10 @@ def main():
     red = Red(a.neuronas).to(dev)
     opt = torch.optim.Adam(red.parameters(), lr=a.lr)
     if previa:
-        red.load_state_dict(previa["red"]); opt.load_state_dict(previa["opt"])
-        print(f"sigo la red de la tanda {tandas - 1} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
+        red.load_state_dict(previa["red"])
+        if "opt" in previa:
+            opt.load_state_dict(previa["opt"])
+        print(f"sigo {'la red de la tanda ' + str(tandas - 1) if tandas > 1 else 'la red del motor'} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
     t0 = time.time(); fin = t0 + a.horas * 3600
     vistas_tot, vuelta = 0, 0
     while time.time() < fin:

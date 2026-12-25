@@ -1,8 +1,8 @@
 # Entrena redes en las placas de video gratis de Kaggle (unas 30 horas por semana), sin usar ninguna PC.
 # "Run workflow" lanza un entrenamiento. Después, cada media hora se mira si terminó: la red terminada va a una
 # rama prueba/kaggle-... y el banco de pruebas la enfrenta contra el motor actual. Nada entra solo a main.
-# Todas las tandas mejoran la MISMA red: cada una sigue desde el .pt más nuevo del release redes-gpu, sin importar
-# en qué servicio se hizo. Con "desde_cero" se empieza una red nueva.
+# Todas las tandas mejoran la MISMA red: la que usa el motor en main, que también mejoran las rondas de
+# entrenar.yml. Con "desde_cero" se empieza una red nueva.
 # Necesita el secreto KAGGLE_API_TOKEN (clave de la cuenta de Kaggle de Mati, empieza con KGAT_).
 name: Entrenar en Kaggle
 
@@ -23,7 +23,7 @@ on:
         # 16 al 23-dic (PR 46: partidas desde posiciones críticas de Lichess), que coinciden con redes peores
         default: "--neuronas 256 --datos todos --rondas 200 --saltar 2026-12-16T08:25:00Z 2026-12-23T04:20:00Z --sin-guardar --max 320000000"
       desde_cero:
-        description: "Empezar una red nueva en vez de seguir la última"
+        description: "Empezar una red nueva en vez de seguir la del motor"
         type: boolean
         default: false
   schedule:
@@ -59,8 +59,7 @@ jobs:
           [ -n "$KAGGLE_API_TOKEN" ] || { echo "Falta el secreto KAGGLE_API_TOKEN"; exit 1; }
           DESDE=""
           if [ "$DE_CERO" != true ]; then
-            DESDE=$(gh api "repos/$GH_REPO/releases/tags/redes-gpu" 2>/dev/null \
-              | jq -r '[.assets[]? | select(.name | endswith(".pt"))] | sort_by(.created_at) | last | .browser_download_url // empty' || true)
+            DESDE="https://raw.githubusercontent.com/$GH_REPO/$(gh api "repos/$GH_REPO/commits/main" --jq .sha)/red.nnue"
           fi
           echo "Sigue desde: ${DESDE:-cero}"
           python3 scripts/kaggle_red.py lanzar "$GITHUB_SHA" "$HORAS" $OPCIONES ${DESDE:+--desde "$DESDE"}
