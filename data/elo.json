@@ -163,6 +163,14 @@
    "elo": 1517.3,
    "delta": -2.6,
    "error": 4.9
+  },
+  {
+   "version": 23,
+   "fecha": "2026-12-26T01:57:03Z",
+   "elo": 1527.2,
+   "delta": 9.9,
+   "error": 6.5,
+   "nota": "ronda 51853285610: descartada a nodos fijos (-11,7), aprobada con reloj 8s+0.08 (3110 partidas)"
   }
  ],
  "rondas": [

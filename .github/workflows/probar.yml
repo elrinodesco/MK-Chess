@@ -26,8 +26,15 @@ jobs:
         run: |
           echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
           echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
+          # "red_corrida=N": la prueba juega con la red candidata de la ronda N de Entrenar (artefacto "candidato")
+          echo "corrida=$(sed -n 's/^red_corrida=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { ref: "${{ steps.base.outputs.ref }}", path: base }
+      - if: steps.base.outputs.corrida != ''
+        uses: actions/download-artifact@v4
+        with: { name: candidato, path: candidato, run-id: "${{ steps.base.outputs.corrida }}", github-token: "${{ github.token }}" }
+      - if: steps.base.outputs.corrida != ''
+        run: cp candidato/candidato.nnue prueba/red.nnue && ls -la prueba/red.nnue
       - name: Compilar los dos motores
         run: |
           for d in base prueba; do
@@ -40,6 +47,7 @@ jobs:
           ls -la motores/*/
           ./motores/prueba/mkchess aperturas 3000 ${{ github.run_id }} > motores/aperturas.txt
           cp prueba/scripts/sprt.py prueba/scripts/banco_errores.py prueba/scripts/verificar_banco.py prueba/data/banco_errores.txt motores/
+          cp prueba/scripts/adoptar_ronda.py motores/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with: { name: motores, path: motores, retention-days: 3 }
 
@@ -90,6 +98,7 @@ jobs:
     # el resultado de las partidas se muestra aunque el banco haya fallado
     if: always() && needs.jugar.result == 'success'
     runs-on: ubuntu-24.04
+    permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "res-*", path: res }
@@ -98,7 +107,7 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: banco, path: banco }
-      - run: python3 motores/sprt.py sumar res
+      - run: python3 motores/sprt.py sumar res | tee resumen.txt
       - name: Banco de errores graves
         if: needs.banco.result == 'success'
         run: |
@@ -106,3 +115,29 @@ jobs:
           p=$(head -1 banco/banco_prueba.txt | cut -d' ' -f2 | cut -d/ -f1)
           echo "BANCO base $(head -1 banco/banco_base.txt | cut -d' ' -f2), prueba $(head -1 banco/banco_prueba.txt | cut -d' ' -f2)"
           if [ "$p" -lt "$b" ]; then echo "BANCO: la prueba resuelve menos errores graves que la base → NO ENTRA aunque gane partidas"; fi
+      # red de una ronda de Entrenar descartada a nodos fijos (rama prueba/ronda-N): si con reloj le gana a main
+      # y no empeora el banco, pasa a ser la red de main; la rama se borra siempre
+      - name: Adoptar la red de la ronda
+        if: startsWith(github.ref_name, 'prueba/ronda-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=${{ github.ref_name }}
+          git clone -q --depth 300 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          git fetch -q origin $R
+          BASE=$(git show FETCH_HEAD:scripts/base_prueba.txt | head -1)
+          if git diff --quiet $BASE HEAD -- red.nnue 2>/dev/null; then
+            touch ../banco/banco_base.txt ../banco/banco_prueba.txt 2>/dev/null || true
+            python3 ../motores/adoptar_ronda.py ../resumen.txt ${R#prueba/ronda-} ../banco/banco_base.txt ../banco/banco_prueba.txt | tee ../adopcion.txt
+            if grep -qx adoptar ../adopcion.txt; then
+              git show FETCH_HEAD:red.nnue > red.nnue
+              git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add red.nnue data/elo.json
+              git commit -qm "Red de la ronda ${R#prueba/ronda-}: aprobada con reloj ($(grep ADOPTADA ../adopcion.txt))"
+              for i in 1 2 3 4; do git pull --rebase -q && git push -q && break; sleep 5; done
+            fi
+          else
+            echo "main cambió de red desde que se armó la prueba: no se adopta"
+          fi
+          git push -q origin --delete $R || true

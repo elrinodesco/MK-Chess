@@ -47,6 +47,11 @@ def main():
     e_dec, err_dec, n_dec = estadistica(sumar(dir_dec, "RESULTADO"))
     e_med, err_med, n_med = estadistica(sumar(dir_med, "RESULTADO"))
     aceptada = n_dec > 0 and n_med > 0 and e_dec - err_dec > 0
+    # el match de la ronda es a nodos fijos (rápido pero poco profundo). Dos redes descartadas así (24 y 25-dic)
+    # le ganaban a la actual jugando con reloj (+31,6 y +9,9). Si no gana acá pero tampoco pierde por mucho,
+    # se vuelve a medir con reloj en el banco de pruebas (rama prueba/ronda-N), que la adopta si gana.
+    revisar = (not aceptada and n_dec > 0 and n_med > 0
+               and (e_dec + e_med) / 2 > -float(os.environ.get("UMBRAL_REVISAR", "20")))
 
     ruta = "data/elo.json"
     d = json.load(open(ruta, encoding="utf-8"))
@@ -66,6 +71,7 @@ def main():
         "error": round(err_med, 1),
         "elo_decision": round(e_dec, 1),
         "aceptada": aceptada,
+        "revisar_con_reloj": revisar,
     })
     d["rondas"] = d["rondas"][-500:]
     if aceptada:
@@ -82,9 +88,10 @@ def main():
     print(f"selfplay: {sp}  voluntarios: {vol}  humanas: {hum}")
     print(f"decision: {e_dec:+.1f} ± {err_dec:.1f} ({n_dec} partidas)")
     print(f"medicion: {e_med:+.1f} ± {err_med:.1f} ({n_med} partidas)")
-    print("APROBADA" if aceptada else "DESCARTADA")
+    print("APROBADA" if aceptada else "DESCARTADA, se vuelve a medir con reloj" if revisar else "DESCARTADA")
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a") as f:
         f.write(f"aceptada={'si' if aceptada else 'no'}\n")
+        f.write(f"revisar={'si' if revisar else 'no'}\n")
 
 if __name__ == "__main__":
     main()
