@@ -36,9 +36,9 @@ const Partidas = (() => {
     return escribir(d) ? "ok" : "no";
   }
   function buscar(id) { const d = leer(); return d.guardadas.find((x) => x.id === id) || d.recientes.find((x) => x.id === id) || null; }
-  function guardarAnalisis(id, analisis) {
+  function guardarAnalisis(id, analisis, campo = "analisis") {
     const d = leer();
-    for (const lista of [d.recientes, d.guardadas]) { const p = lista.find((x) => x.id === id); if (p) p.analisis = analisis; }
+    for (const lista of [d.recientes, d.guardadas]) { const p = lista.find((x) => x.id === id); if (p) p[campo] = analisis; }
     escribir(d);
   }
 
