@@ -202,6 +202,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: candidato }
       - name: Decidir y registrar ELO
+        id: ronda
         run: |
           # maquinas 1-2 deciden, 3-4 miden (asi la medicion no queda inflada)
           mkdir -p dec med
@@ -225,6 +226,23 @@ jobs:
           git add data weights.txt red.nnue
           git commit -m "Ronda de entrenamiento $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
           for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
+      - name: Volver a medir con reloj
+        # descartada a nodos fijos pero cerca: el banco de pruebas la mide a 8s+0.08 contra main (ver probar.yml)
+        if: steps.ronda.outputs.revisar == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # una sola a la vez: si todavía se está midiendo otra, esta no se revisa
+          if git ls-remote --heads origin 'prueba/ronda-*' | grep -q .; then echo "ya hay una ronda midiéndose"; exit 0; fi
+          R=prueba/ronda-${{ github.run_id }}
+          B=$(git rev-parse HEAD)
+          git checkout -q -b $R
+          cp candidato.nnue red.nnue
+          printf "%s\nronda=${{ github.run_id }}\n" "$B" > scripts/base_prueba.txt
+          git add -f red.nnue scripts/base_prueba.txt
+          git commit -qm "Red candidata de la ronda ${{ github.run_id }}: medir con reloj"
+          git push -q origin $R && gh workflow run probar.yml --ref $R || true
+          git checkout -q main
       - name: Actualizar la pagina y seguir entrenando
         if: always()   # aunque falle un paso anterior, la cadena de rondas no se corta
         env:
