@@ -149,13 +149,18 @@ const EstiloChesscom = (() => {
   }
 
   // ---------- precisión estimada: promedio de las jugadas de cada uno (chess.com cuenta que "más que nada promedia
-  // todo" y que las de libro valen como la mejor). La nota de cada jugada usa la curva pública de Lichess.
+  // todo" y que las de libro valen como la mejor). La nota de cada jugada usa la curva pública de Lichess, y lo que
+  // le falta al promedio para llegar a 100 se multiplica por AJUSTE. Ese número sale de comparar 159 partidas públicas
+  // de chess.com (318 precisiones, jugadores de todos los niveles, 25-dic-2026) con la precisión que les dio chess.com.
+  // Diferencia medida en partidas no usadas para ajustar: 3,4 puntos en promedio; 9 de cada 10 veces, menos de 7,1.
+  // Sin el ajuste daba 17 de más. Tener en cuenta el rating del jugador no mejoró el resultado.
+  const AJUSTE = 2.13;
   function precisionJugada(x) { return x.perdida <= 0 ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-4.354 * x.perdida) - 3.1669 + 1)); }
   function precisiones(A, hasta) {
     const res = { w: null, b: null };
     for (const col of ["w", "b"]) {
       const v = []; for (let i = 0; i < hasta; i++) if (A.info[i] && A.fens[i].split(" ")[1] === col) v.push(precisionJugada(A.info[i]));
-      if (v.length) res[col] = { valor: v.reduce((a, b) => a + b, 0) / v.length, jugadas: v.length };
+      if (v.length) res[col] = { valor: Math.max(0, 100 - AJUSTE * (100 - v.reduce((a, b) => a + b, 0) / v.length)), jugadas: v.length };
     }
     return res;
   }
