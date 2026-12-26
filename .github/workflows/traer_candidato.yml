@@ -1,0 +1,30 @@
+# Temporal: copia la red candidata de la ronda 51853285610 (aprobada con reloj, +9,9) a la rama del PR 147.
+name: Traer candidato
+on:
+  push:
+    branches: ["claude/traer-candidato"]
+permissions: { contents: write, actions: read }
+jobs:
+  traer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: claude/rondas-con-reloj }
+      - uses: actions/download-artifact@v4
+        with: { name: candidato, path: cand, run-id: "51853285610", github-token: "${{ github.token }}" }
+      - run: |
+          cp cand/candidato.nnue red.nnue
+          python3 - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          d = json.load(open("data/elo.json", encoding="utf-8"))
+          u = d["versiones"][-1]
+          d["versiones"].append({"version": u["version"] + 1, "fecha": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "elo": round(u["elo"] + 9.9, 1), "delta": 9.9, "error": 6.5,
+              "nota": "ronda 51853285610: descartada a nodos fijos (-11,7), aprobada con reloj 8s+0.08 (3110 partidas)"})
+          json.dump(d, open("data/elo.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+          PY
+          git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add red.nnue data/elo.json
+          git commit -qm "Red de la ronda 51853285610: +9,9 ± 6,5 con reloj (el match a nodos fijos la había descartado)"
+          git push -q origin HEAD:claude/rondas-con-reloj
