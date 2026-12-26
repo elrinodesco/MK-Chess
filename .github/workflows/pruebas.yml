@@ -33,6 +33,8 @@ jobs:
         run: |
           node scripts/prueba_estilo_chesscom.js
           node scripts/prueba_revisar.js
+      - name: Jugar sin conexión a internet (con Chrome)
+        run: node scripts/prueba_sin_conexion.js
       - name: Partidas de voluntarios iguales en navegador y nativo
         run: |
           make

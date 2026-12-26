@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#161933">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<link rel="icon" href="iconos/icono-192.png">
+<meta name="apple-mobile-web-app-title" content="MK Chess">
 <title>MK Chess</title>
 <style>
   /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
@@ -426,6 +430,12 @@
         <button type="button" class="btn" id="usarCodigo" style="flex:0 0 auto">Recuperar</button>
       </div>
     </section>
+    <section class="panel" id="panelOffline">
+      <h2>Jugar sin internet</h2>
+      <p id="offInfo" style="margin:0" role="status"></p>
+      <p class="nota" style="margin-top:8px"><b>En el iPhone</b> conviene ponerla como aplicación: abrila en Safari, tocá <b>Compartir</b> (el cuadrado con la flecha para arriba), después <b>Agregar a inicio</b> y <b>Agregar</b>. Abrila una vez desde el ícono nuevo con internet y esperá a que acá diga «Lista».</p>
+      <p class="nota" style="margin-top:8px">La aplicación guarda sus partidas aparte de Safari: para tener ahí las guardadas, usá el código de recuperación de «Tus partidas». Sin internet andan jugar, analizar, la foto y revisar; de los ejercicios, la «Mezcla equilibrada» y los temas que ya abriste. Necesitan internet el informe, traer partidas de chess.com o Lichess, la copia en la nube y el ELO en vivo.</p>
+    </section>
   </div>
 </section>
 
@@ -579,5 +589,6 @@
 <script src="sonidos.js?v=__VERSION__"></script>
 <script src="grafico_elo.js?v=__VERSION__"></script>
 <script src="app.js?v=__VERSION__"></script>
+<script src="sin_conexion.js?v=__VERSION__" data-version="__VERSION__"></script>
 </body>
 </html>

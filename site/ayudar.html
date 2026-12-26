@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<link rel="icon" href="iconos/icono-192.png">
+<meta name="apple-mobile-web-app-title" content="MK Chess">
+<meta name="theme-color" content="#161933">
 <title>Ayudar a MK Chess</title>
 <style>
   /* tocar rápido dos veces un botón no tiene que hacer zoom en el celular */
@@ -293,5 +298,6 @@ $("nucleos").onchange = () => { if (activo) { crearWorkers(+$("nucleos").value);
   } catch (e) { $("estado").textContent = "No pude cargar el motor. Probá recargar la página."; }
 })();
 </script>
+<script src="sin_conexion.js?v=__VERSION__" data-version="__VERSION__"></script>
 </body>
 </html>

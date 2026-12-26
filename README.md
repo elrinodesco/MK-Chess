@@ -52,6 +52,12 @@ Comandos extra en modo UCI: `d` (muestra el tablero), `eval`, `perft N`.
 - La evaluación es una función con pesos aprendibles; los valores iniciales son reglas simples escritas a mano
   y el motor los mejora a partir de sus propias partidas.
 
+## Jugar sin conexión
+
+La página se guarda en el aparato la primera vez que se abre (`site/sw.js`, `site/sin_conexion.js`) y después
+abre y juega sin internet. Al publicar, `scripts/preparar_offline.py` anota la huella de cada archivo: con internet
+siempre se ve la última publicación y se bajan solo los archivos que cambiaron.
+
 ## Foto a FEN
 
 La página busca el tablero en la imagen (el cuadrado donde las casillas alternan claro/oscuro),
