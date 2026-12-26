@@ -21,6 +21,12 @@ Opciones:
   --sin-guardar    no dejar los datos en el disco: cada archivo va directo a la memoria hasta llenar --max,
                    primero los profundos y después las rondas de la más nueva a la más vieja (para Kaggle)
 
+  --maestra X      primero entrena una red mucho más grande (X neuronas por lado y capas de más) que el motor no usa
+                   porque sería lenta, y después la red del motor aprende de lo que ella opina de cada posición.
+                   También acepta el maestra.pt de otra tanda (archivo o dirección web): se usa sin volver a entrenarla
+  --horas-maestra N  cuánto de --horas se usa para entrenar a la maestra (por defecto la mitad)
+  --peso-maestra P   cuánto pesa su opinión contra el objetivo de siempre, de 0 a 1 (por defecto 0,7)
+
 Los datos se bajan solos de los releases públicos del repositorio (no hace falta cuenta de GitHub).
 Al terminar queda red_gpu.nnue: subila al chat del proyecto y la pruebo contra el motor actual.
 También queda red_gpu.pt, que guarda todo lo necesario para seguir la misma red con --desde.
@@ -178,6 +184,29 @@ class Red(torch.nn.Module):
             self.w1.weight.clamp_(-0.99, 0.99); self.f1.weight.clamp_(-0.99, 0.99); self.w2.clamp_(-500, 500)
 
 
+class Maestra(torch.nn.Module):
+    """Red grande que solo enseña: mismas entradas que la del motor, más neuronas y dos capas más."""
+    def __init__(self, h):
+        super().__init__()
+        self.h = h
+        self.w1 = torch.nn.Embedding(KB * 768 + 1, h, padding_idx=KB * 768)
+        self.f1 = torch.nn.Embedding(768 + 1, h, padding_idx=768)
+        self.b1 = torch.nn.Parameter(torch.full((h,), 0.1))
+        self.capas = torch.nn.Sequential(torch.nn.Linear(2 * h, 64), torch.nn.ReLU(),
+                                         torch.nn.Linear(64, 64), torch.nn.ReLU(), torch.nn.Linear(64, NB))
+        with torch.no_grad():
+            for e in (self.w1, self.f1):
+                e.weight.uniform_(-0.04, 0.04)
+                e.weight[-1].zero_()
+
+    def forward(self, vistas, cub):
+        h = torch.cat([torch.clamp(self.w1(f).sum(1) + self.f1(g).sum(1) + self.b1, 0, 1) for f, g in vistas], 1)
+        return self.capas(h).gather(1, cub[:, None])[:, 0]
+
+    def recortar(self):
+        pass
+
+
 def exportar(red, ruta):
     h = red.h
     q = lambda x, s: np.clip(np.round(x * s), -32767, 32767).astype("<i2")
@@ -249,6 +278,57 @@ def leer_nnue(ruta):
     return {"neuronas": h, "tandas": 0, "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
 
 
+def bajar_si_es_web(ruta):
+    return urllib.request.urlretrieve(ruta)[0] if ruta.startswith("https://") else ruta
+
+
+def entrenar(red, opt, d, val, dev, horas, lr, lote, rng, al_medir, maestra=None, peso=0.0):
+    """Entrena `horas` horas. Con `maestra`, el objetivo mezcla su opinión (`peso`) con el de siempre."""
+    t0 = time.time(); fin = t0 + horas * 3600
+    vistas_tot, vuelta = 0, 0
+    while time.time() < fin:
+        vuelta += 1
+        rng.shuffle(d)
+        tot, nl = 0.0, 0
+        for i in range(0, len(d) - lote + 1, lote):
+            frac = min(1.0, (time.time() - t0) / (fin - t0))
+            for g in opt.param_groups:
+                g["lr"] = lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * frac)))
+            v, cub, y = a_tensores(d[i:i + lote], dev)
+            if maestra is not None:
+                with torch.no_grad():
+                    y = peso * torch.sigmoid(maestra(v, cub)) + (1 - peso) * y
+            loss = torch.mean((torch.sigmoid(red(v, cub)) - y) ** 2)
+            opt.zero_grad(); loss.backward(); opt.step(); red.recortar()
+            tot += loss.item(); nl += 1; vistas_tot += lote
+            if time.time() >= fin:
+                break
+        lv = error_medicion(red, val, dev)
+        print(f"vuelta {vuelta}: error entrenamiento {tot / max(1, nl):.5f}  error medición {lv:.5f}  "
+              f"({vistas_tot:,} posiciones, {(time.time() - t0) / 60:.0f} min)", flush=True)
+        al_medir()
+
+
+def preparar_maestra(a, d, val, dev, rng):
+    """Devuelve la maestra lista para enseñar y las horas que quedan para la red del motor."""
+    horas = 0.0
+    if a.maestra.isdigit():
+        horas = a.horas_maestra or a.horas / 2
+        assert horas < a.horas, "--horas-maestra tiene que ser menos que --horas"
+        m = Maestra(int(a.maestra)).to(dev)
+        ruta = os.path.join(os.path.dirname(a.salida), "maestra.pt")
+        print(f"maestra de {m.h} neuronas, {horas:g} h", flush=True)
+        entrenar(m, torch.optim.Adam(m.parameters(), lr=1e-3), d, val, dev, horas, 1e-3, a.lote, rng,
+                 lambda: torch.save({"neuronas": m.h, "red": m.state_dict()}, ruta))
+    else:
+        g = torch.load(bajar_si_es_web(a.maestra), map_location=dev, weights_only=True)
+        m = Maestra(g["neuronas"]).to(dev)
+        m.load_state_dict(g["red"])
+    m.eval()
+    print(f"maestra: error medición {error_medicion(m, val, dev):.5f}", flush=True)
+    return m, a.horas - horas
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--horas", type=float, default=6)
@@ -263,15 +343,18 @@ def main():
     ap.add_argument("--lote", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")
     ap.add_argument("--desde", default="", help="archivo .pt (o dirección web) de una tanda anterior")
+    ap.add_argument("--maestra", default="", help="neuronas de la red grande que enseña, o su .pt de otra tanda")
+    ap.add_argument("--horas-maestra", type=float, default=0)
+    ap.add_argument("--peso-maestra", type=float, default=0.7)
     a = ap.parse_args()
+    assert 0 <= a.peso_maestra <= 1, "--peso-maestra va de 0 a 1"
     assert a.neuronas % 16 == 0 and a.neuronas <= 512, "neuronas: múltiplo de 16, como mucho 512"
     assert a.max or not a.sin_guardar, "--sin-guardar necesita --max"
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"usando: {torch.cuda.get_device_name(0) if dev == 'cuda' else 'PROCESADOR (no se encontró placa de video: va a ser lento)'}", flush=True)
     previa = None
     if a.desde:
-        if a.desde.startswith("https://"):
-            a.desde = urllib.request.urlretrieve(a.desde)[0]
+        a.desde = bajar_si_es_web(a.desde)
         with open(a.desde, "rb") as f:
             es_nnue = f.read(4) == b"MKNN"
         previa = leer_nnue(a.desde) if es_nnue else torch.load(a.desde, map_location=dev, weights_only=True)
@@ -288,26 +371,9 @@ def main():
         if "opt" in previa:
             opt.load_state_dict(previa["opt"])
         print(f"sigo {'la red de la tanda ' + str(tandas - 1) if tandas > 1 else 'la red del motor'} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
-    t0 = time.time(); fin = t0 + a.horas * 3600
-    vistas_tot, vuelta = 0, 0
-    while time.time() < fin:
-        vuelta += 1
-        rng.shuffle(d)
-        tot, nl = 0.0, 0
-        for i in range(0, len(d) - a.lote + 1, a.lote):
-            frac = min(1.0, (time.time() - t0) / (fin - t0))
-            for g in opt.param_groups:
-                g["lr"] = a.lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * frac)))
-            v, cub, y = a_tensores(d[i:i + a.lote], dev)
-            loss = torch.mean((torch.sigmoid(red(v, cub)) - y) ** 2)
-            opt.zero_grad(); loss.backward(); opt.step(); red.recortar()
-            tot += loss.item(); nl += 1; vistas_tot += a.lote
-            if time.time() >= fin:
-                break
-        lv = error_medicion(red, val, dev)
-        print(f"vuelta {vuelta}: error entrenamiento {tot / max(1, nl):.5f}  error medición {lv:.5f}  "
-              f"({vistas_tot:,} posiciones, {(time.time() - t0) / 60:.0f} min)", flush=True)
-        guardar(red, opt, tandas, a.salida)
+    maestra, horas = preparar_maestra(a, d, val, dev, rng) if a.maestra else (None, a.horas)
+    entrenar(red, opt, d, val, dev, horas, a.lr, a.lote, rng, lambda: guardar(red, opt, tandas, a.salida),
+             maestra, a.peso_maestra)
     guardar(red, opt, tandas, a.salida)
     print(f"LISTO: {a.salida}. Subí ese archivo al chat del proyecto.")
 
