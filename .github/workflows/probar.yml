@@ -26,8 +26,15 @@ jobs:
         run: |
           echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
           echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
+          # "red_corrida=N": la prueba juega con la red candidata de la ronda N de Entrenar (artefacto "candidato")
+          echo "corrida=$(sed -n 's/^red_corrida=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { ref: "${{ steps.base.outputs.ref }}", path: base }
+      - if: steps.base.outputs.corrida != ''
+        uses: actions/download-artifact@v4
+        with: { name: candidato, path: candidato, run-id: "${{ steps.base.outputs.corrida }}", github-token: "${{ github.token }}" }
+      - if: steps.base.outputs.corrida != ''
+        run: cp candidato/candidato.nnue prueba/red.nnue && ls -la prueba/red.nnue
       - name: Compilar los dos motores
         run: |
           for d in base prueba; do
