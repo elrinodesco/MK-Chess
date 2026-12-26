@@ -36,6 +36,8 @@ jobs:
           # cada publicación lleva su versión en los links (?v=commit): así el navegador
           # nunca mezcla archivos nuevos con archivos viejos que tenía guardados
           sed -i "s/__VERSION__/${GITHUB_SHA::10}/g" site/*.html
+          # lista de archivos que se guardan en el aparato para jugar sin conexión (va última: anota la huella de cada uno)
+          python3 scripts/preparar_offline.py site "${GITHUB_SHA::10}"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

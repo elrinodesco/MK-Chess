@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#161933">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<link rel="icon" href="iconos/icono-192.png">
+<meta name="apple-mobile-web-app-title" content="MK Chess">
 <title>Ejercicios - MK Chess</title>
 <link rel="stylesheet" href="comun.css?v=__VERSION__">
 <style>
@@ -208,7 +212,8 @@ async function siguiente() {
   if (D.tema === "propios") return siguientePropio();
   estado("<b>Buscando un ejercicio…</b>");
   let l;
-  try { l = await lista(D.tema); } catch (e) { estado(`<b>No pude cargar los ejercicios.</b><br>${esc(e.message)}. Probá recargar la página en un rato.`); return; }
+  try { l = await lista(D.tema); } catch (e) { estado(navigator.onLine ? `<b>No pude cargar los ejercicios.</b><br>${esc(e.message)}. Probá recargar la página en un rato.`
+    : "<b>Este tema no está guardado.</b><br>Sin internet solo están los temas que ya abriste alguna vez con internet."); return; }
   if (!l.length) { estado("<b>No hay ejercicios de este tema.</b>"); return; }
   const x = elegir(l);
   E = { id: x[0], fen: x[1], mov: x[2].split(" "), rating: x[3], temas: x[4].split(" "), i: 0, fallado: false, fin: false, pista: false };
@@ -327,5 +332,6 @@ $("bSolucion").onclick = async () => {
   pintarTemas(); siguiente();
 })();
 </script>
+<script src="sin_conexion.js?v=__VERSION__" data-version="__VERSION__"></script>
 </body>
 </html>
