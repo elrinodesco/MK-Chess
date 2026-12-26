@@ -50,4 +50,7 @@ igual(L[0].puntos, -31996, "mate en 2 en contra"); igual(L.length, 1, "ignora ev
 // precisión
 const A = { fens: [I, I.replace(" w ", " b ")], info: [{ perdida: 0 }] };
 igual(E.precisiones(A, 1).w.valor, 100, "sin pérdidas, 100"); igual(E.precisiones(A, 1).b, null, "sin jugadas, sin precisión");
+const B = { fens: [I], info: [{ perdida: 0.1 }] };
+igual(E.precisiones(B, 1).w.valor.toFixed(1), "24.6", "una jugada que pierde 0,10, con el ajuste");
+B.info[0].perdida = 1; igual(E.precisiones(B, 1).w.valor, 0, "la precisión no baja de 0");
 if (fallas) process.exit(1);
