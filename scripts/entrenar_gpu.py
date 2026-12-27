@@ -9,8 +9,10 @@ Uso (desde la carpeta del repositorio):
   python scripts/entrenar_gpu.py --horas 6
 Opciones:
   --horas N        cuánto tiempo entrenar (por defecto 6)
-  --datos X        profundos (por defecto) | todos (profundos + partidas a 5.000 nodos)
+  --datos X        profundos (por defecto) | todos (profundos + partidas a 5.000 nodos) | rondas (solo esas partidas)
   --rondas N       cuántos archivos de partidas a 5.000 nodos sumar con --datos todos (por defecto 40)
+  --medir N        aparta enteras las N rondas más nuevas para medir el error. Es la medida que acompaña a la fuerza
+                   real: con partidas viejas mezcladas, una red puede bajar el error y jugar peor
   --neuronas N     neuronas por lado (por defecto 512; el motor acepta hasta 512)
   --salida F       archivo de la red (por defecto red_gpu.nnue)
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
@@ -110,12 +112,18 @@ def cargar_directo(lista, maximo):
 
 
 def cargar(args):
-    lista = bajar_lista("datos-profundos")
-    if args.datos == "todos":
+    """Devuelve (posiciones para entrenar, posiciones apartadas para medir o None)."""
+    lista = bajar_lista("datos-profundos") if args.datos != "rondas" else []
+    val = None
+    if args.datos != "profundos":
         rondas = sorted(bajar_lista("datos-red", args.hasta, args.saltar), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
+        if args.medir:
+            print(f"para medir: las {args.medir} rondas más nuevas", flush=True)
+            val = cargar_directo(rondas[-args.medir:], 20_000_000)[::10].copy()
+            rondas = rondas[:-args.medir]
         lista += rondas[-args.rondas:][::-1]
     if args.sin_guardar:
-        return cargar_directo(lista, args.max)
+        return cargar_directo(lista, args.max), val
     archivos = [bajar(n, u) for n, u in lista]
     # se arma de una sola vez (sin copiar dos veces en memoria). Con --max se toma de cada archivo su parte
     # al azar, para PCs con poca memoria RAM
@@ -131,7 +139,7 @@ def cargar(args):
         o += k
         del m
     print(f"{len(d):,} posiciones de {len(archivos)} archivos", flush=True)
-    return d
+    return d, val
 
 
 def a_tensores(d, dev):
@@ -370,8 +378,9 @@ def preparar_maestra(a, d, val, dev, rng):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--horas", type=float, default=6)
-    ap.add_argument("--datos", default="profundos", choices=["profundos", "todos"])
+    ap.add_argument("--datos", default="profundos", choices=["profundos", "todos", "rondas"])
     ap.add_argument("--rondas", type=int, default=40)
+    ap.add_argument("--medir", type=int, default=0, help="medir el error con las N rondas más nuevas, sin entrenar con ellas")
     ap.add_argument("--neuronas", type=int, default=512)
     ap.add_argument("--salida", default="red_gpu.nnue")
     ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
@@ -389,6 +398,7 @@ def main():
     assert 0 <= a.peso_maestra <= 1, "--peso-maestra va de 0 a 1"
     assert a.neuronas % 16 == 0 and a.neuronas <= 512, "neuronas: múltiplo de 16, como mucho 512"
     assert a.max or not a.sin_guardar, "--sin-guardar necesita --max"
+    assert not a.medir or a.datos != "profundos", "--medir necesita rondas: --datos rondas o todos"
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"usando: {torch.cuda.get_device_name(0) if dev == 'cuda' else 'PROCESADOR (no se encontró placa de video: va a ser lento)'}", flush=True)
     previa = None
@@ -400,9 +410,10 @@ def main():
         a.neuronas = previa["neuronas"]
     a.lr = a.lr or (3e-4 if previa else 1e-3)
     tandas = previa["tandas"] + 1 if previa else 1
-    d = cargar(a)
+    d, val = cargar(a)
     rng = np.random.default_rng(1)
-    val, d = apartar_medicion(d)
+    if val is None:
+        val, d = apartar_medicion(d)
     ya_tiene = bool(previa) and "c1" in previa["red"]
     red = Red(a.neuronas, a.capas or ya_tiene).to(dev)
     opt = torch.optim.Adam(red.parameters(), lr=a.lr)

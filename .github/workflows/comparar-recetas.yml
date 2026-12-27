@@ -1,0 +1,45 @@
+# Compara recetas para entrenar la red, cada una en una máquina gratis de GitHub (sin placa de video), saliendo todas
+# de la red de main. Sirve para no gastar horas de placa en una receta que no anda. No cambia nada del motor:
+# las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue) y el error de cada una en el resumen.
+name: Comparar recetas de la red
+
+on:
+  workflow_dispatch:
+    inputs:
+      horas:
+        description: "Horas de entrenamiento (hasta 5)"
+        default: "4.5"
+      comunes:
+        description: "Opciones de scripts/entrenar_gpu.py iguales para todas"
+        default: "--datos rondas --medir 4 --rondas 34 --sin-guardar --max 110000000 --lr 0.0005"
+      recetas:
+        description: "Lista JSON con las opciones propias de cada una (como mucho 4)"
+        default: '["", "--capas"]'
+
+permissions:
+  contents: write
+
+jobs:
+  entrenar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        receta: ${{ fromJSON(inputs.recetas) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HORAS: ${{ inputs.horas }}
+      COMUNES: ${{ inputs.comunes }}
+      RECETA: ${{ matrix.receta }}
+      NOMBRE: receta_${{ github.run_id }}_${{ strategy.job-index }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+      - name: Entrenar
+        run: |
+          python3 -u scripts/entrenar_gpu.py --horas "$HORAS" $COMUNES $RECETA --desde red.nnue --salida "$NOMBRE.nnue" | tee registro.log
+          { echo "### ${RECETA:-sin cambios}"; echo '```'; grep "error medición" registro.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - run: gh release upload redes-gpu "$NOMBRE.nnue" --clobber
