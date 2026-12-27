@@ -40,6 +40,7 @@ static bool leer_vieja(const unsigned char* d, size_t n, Net& net, uint32_t ver,
     }
     net.kb = 1;
     net.act = 0;
+    net.capas = false;
     net.espejo = false;
     std::memset(net.mapa, 0, sizeof(net.mapa));
     return true;
@@ -47,19 +48,30 @@ static bool leer_vieja(const unsigned char* d, size_t n, Net& net, uint32_t ver,
 
 // Formato 4: "MKNN" + version(4) + H(4) + KB(4) + activacion(4) + mapa(32 bytes)
 //            + W1 (KB*768*H int16) + B1 (H int16) + W2 (NB*2*H int16) + B2 (NB int32), little endian.
+// Formato 5: lo mismo que el 4 + N1(4) + N2(4) + las capas de más: C1 (NB*N1*H int16) + D1 (NB*N1 int32)
+//            + C2 (NB*N2*2N1 int16) + D2 (NB*N2 int32) + C3 (NB*N2 int16) + D3 (NB int32)
 bool leer_red(const unsigned char* d, size_t n, Net& net) {
     if (n < 16 || std::memcmp(d, "MKNN", 4) != 0) return false;
     uint32_t ver, h, kb, act;
     std::memcpy(&ver, d + 4, 4);
     std::memcpy(&h, d + 8, 4);
     if (ver == 1 || ver == 3) return leer_vieja(d, n, net, ver, h);
-    if (ver != 4 || h > uint32_t(H) || h % 16 || n < 52) return false;
+    if ((ver != 4 && ver != 5) || h > uint32_t(H) || h % 16 || n < 52) return false;
     std::memcpy(&kb, d + 12, 4);
     std::memcpy(&act, d + 16, 4);
     if (kb < 1 || kb > KBMAX || act > 1) return false;
+    if (ver == 5 && (act != 0 || h == 0)) return false;
     size_t filas = size_t(kb) * 768;
     size_t need = 52 + filas * h * 2 + h * 2 + size_t(NB) * 2 * h * 2 + NB * 4;
+    const size_t base = need;
+    if (ver == 5) need += 8 + size_t(NB) * (N1 * h * 2 + N1 * 4 + N2 * 2 * N1 * 2 + N2 * 4 + N2 * 2 + 4);
     if (n < need) return false;
+    if (ver == 5) {
+        uint32_t n1, n2;
+        std::memcpy(&n1, d + base, 4);
+        std::memcpy(&n2, d + base + 4, 4);
+        if (n1 != uint32_t(N1) || n2 != uint32_t(N2)) return false;
+    }
     std::memcpy(net.mapa, d + 20, 32);
     for (int i = 0; i < 32; i++) if (net.mapa[i] >= kb) return false;
     const unsigned char* p = d + 52;
@@ -70,6 +82,24 @@ bool leer_red(const unsigned char* d, size_t n, Net& net) {
     for (int b = 0; b < NB; b++)
         for (int k = 0; k < 2; k++) { std::memcpy(net.w2[b][k], p, h * 2); p += h * 2; }
     std::memcpy(net.b2, p, NB * 4);
+    net.capas = ver == 5;
+    if (net.capas) {
+        p = d + base + 8;
+        auto traer = [&p](void* a, size_t bytes) { std::memcpy(a, p, bytes); p += bytes; };
+        for (int b = 0; b < NB; b++)
+            for (int k = 0; k < N1; k++) {
+                int16_t f[H];
+                traer(f, size_t(h) * 2);
+                for (uint32_t i = 0; i < h; i++) net.c1[b][i][k] = f[i];
+            }
+        traer(net.d1, sizeof(net.d1));
+        for (int b = 0; b < NB; b++)
+            for (int k = 0; k < N2; k++)
+                for (int i = 0; i < 2 * N1; i++) traer(&net.c2[b][i / 2][k][i % 2], 2);
+        traer(net.d2, sizeof(net.d2));
+        traer(net.c3, sizeof(net.c3));
+        traer(net.d3, sizeof(net.d3));
+    }
     net.kb = int(kb);
     net.act = int(act);
     net.espejo = true;
@@ -244,6 +274,83 @@ static inline int64_t screlu_dot(const int16_t* x, const int16_t* w) {
     return s;
 }
 
+static inline int32_t punto(const int16_t* x, const int16_t* w, int n) {
+    int32_t s = 0;
+    for (int i = 0; i < n; i++) s += int32_t(x[i]) * w[i];
+    return s;
+}
+
+// x = producto de a dos de las h neuronas de v ya recortadas, en escala QA*QA/256 (h/2 valores)
+#if defined(__SSE2__)
+static inline void productos(const int16_t* v, int m, int16_t* x) {
+    const __m128i cero = _mm_setzero_si128(), tope = _mm_set1_epi16(QA);
+    for (int i = 0; i < m; i += 8) {
+        __m128i p = _mm_min_epi16(_mm_max_epi16(_mm_loadu_si128((const __m128i*)(v + i)), cero), tope);
+        __m128i q = _mm_min_epi16(_mm_max_epi16(_mm_loadu_si128((const __m128i*)(v + m + i)), cero), tope);
+        _mm_storeu_si128((__m128i*)(x + i), _mm_srli_epi16(_mm_mullo_epi16(p, q), 8));
+    }
+}
+#else
+static inline void productos(const int16_t* v, int m, int16_t* x) {
+    for (int i = 0; i < m; i++) {
+        int p = v[i] < 0 ? 0 : v[i] > QA ? QA : v[i], q = v[m + i] < 0 ? 0 : v[m + i] > QA ? QA : v[m + i];
+        x[i] = int16_t((p * q) >> 8);
+    }
+}
+#endif
+
+// s += pesos * y, con las entradas de a pares
+#if defined(__SSE2__)
+static inline void segunda(const int16_t y[2 * N1], const int16_t w[N1][N2][2], int32_t s[N2]) {
+    __m128i r[N2 / 4];
+    for (int k = 0; k < N2 / 4; k++) r[k] = _mm_loadu_si128((const __m128i*)(s + 4 * k));
+    for (int i = 0; i < N1; i++) {
+        int32_t par;
+        std::memcpy(&par, y + 2 * i, 4);
+        const __m128i p = _mm_set1_epi32(par);
+        for (int k = 0; k < N2 / 4; k++)
+            r[k] = _mm_add_epi32(r[k], _mm_madd_epi16(p, _mm_loadu_si128((const __m128i*)w[i][4 * k])));
+    }
+    for (int k = 0; k < N2 / 4; k++) _mm_storeu_si128((__m128i*)(s + 4 * k), r[k]);
+}
+#else
+static inline void segunda(const int16_t y[2 * N1], const int16_t w[N1][N2][2], int32_t s[N2]) {
+    for (int i = 0; i < N1; i++)
+        for (int k = 0; k < N2; k++) s[k] += y[2 * i] * w[i][k][0] + y[2 * i + 1] * w[i][k][1];
+}
+#endif
+
+static inline int recorte(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// Las capas de más (formato 5). Cada neurona de la primera sale dos veces: recortada entre 0 y 1, y al cuadrado
+// (así también cuenta cuando es negativa). Devuelve en escala QO*QC.
+static int64_t capas_de_mas(const Acc& a, int stm, int b) {
+    const int h = cur->h, m = h / 2;
+    alignas(64) int16_t x[H], y[2 * N1], z[N2];
+    productos(a.v[stm], m, x);
+    productos(a.v[stm ^ 1], m, x + m);
+    constexpr int R1 = QA * QC / QO;   // 64 (los pesos de esta capa ya traen la corrección de escala QA -> QA*QA/256)
+    int32_t t[N1];
+    std::memcpy(t, cur->d1[b], sizeof(t));
+    for (int j = 0; j < h; j += 4) {
+        uint64_t cuatro;
+        std::memcpy(&cuatro, x + j, 8);
+        if (!cuatro) continue;
+        for (int i = j; i < j + 4; i++)
+            if (x[i]) for (int k = 0; k < N1; k++) t[k] += int32_t(x[i]) * cur->c1[b][i][k];
+    }
+    for (int i = 0; i < N1; i++) {
+        int s = recorte(t[i] / R1, -QO, QO);
+        y[i] = int16_t(s < 0 ? 0 : s);
+        y[N1 + i] = int16_t(s * s / QO);
+    }
+    int32_t u[N2];
+    std::memcpy(u, cur->d2[b], sizeof(u));
+    segunda(y, cur->c2[b], u);
+    for (int i = 0; i < N2; i++) z[i] = int16_t(recorte(u[i] / QC, 0, QO));
+    return int64_t(punto(z, cur->c3[b], N2)) + cur->d3[b];
+}
+
 int evaluate(const Acc& a, int stm, int piezas) {
     int b = (piezas - 2) / 4;
     b = b < 0 ? 0 : b >= NB ? NB - 1 : b;
@@ -252,6 +359,8 @@ int evaluate(const Acc& a, int stm, int piezas) {
         s = (screlu_dot(a.v[stm], cur->w2[b][0]) + screlu_dot(a.v[stm ^ 1], cur->w2[b][1])) / QA + cur->b2[b];
     else
         s = int64_t(crelu_dot(a.v[stm], cur->w2[b][0])) + crelu_dot(a.v[stm ^ 1], cur->w2[b][1]) + cur->b2[b];
+    if (cur->capas)   // las dos partes a la misma escala antes de redondear: QO*QC = 256*QA*QB
+        return int((s * (QO * QC / (QA * QB)) + capas_de_mas(a, stm, b)) * SCALE / (int64_t(QO) * QC));
     return int(s * SCALE / (QA * QB));
 }
 
