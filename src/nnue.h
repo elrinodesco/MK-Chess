@@ -6,6 +6,7 @@
 // Entradas: KB x 768 (cubo de rey x pieza x casilla), vistas desde cada bando -> 2 x H neuronas
 // (una mitad desde el bando que mueve, otra desde el rival) -> 8 salidas, se usa una según cuántas
 // piezas quedan en el tablero.
+// Formato 5: lo mismo más dos capas chicas que se suman a esa salida (ver N1 y N2).
 // Los pesos se entrenan con las partidas del propio motor (scripts/entrenar_red_cubos.py; la red vieja de 768 entradas, con scripts/entrenar_red.py).
 #pragma once
 #include <cstddef>
@@ -21,6 +22,12 @@ constexpr int QB = 64;     // escala de la salida
 constexpr int SCALE = 400; // salida de la red -> centipeones
 constexpr int NB = 8;      // salidas según cuántas piezas quedan
 constexpr int KBMAX = 32;  // cubos de rey como máximo
+// Capas de más del formato 5, sumadas a la salida directa de siempre: las neuronas de cada lado se multiplican
+// de a dos (la i con la i + H/2), y esos H productos van a N1 -> N2 -> 1
+constexpr int N1 = 8;
+constexpr int N2 = 16;
+constexpr int QC = 1024;   // escala de los pesos de esas capas
+constexpr int QO = 4080;   // escala de sus neuronas (16 * QA)
 
 // Cambio de una pieza hecho por una jugada (se aplica a la red recién cuando hace falta evaluar)
 struct Cambio {
@@ -42,6 +49,13 @@ struct Net {
     alignas(64) int16_t b1[H];
     alignas(64) int16_t w2[NB][2][H];
     int32_t b2[NB];
+    bool capas = false;       // formato 5: tiene las capas de más
+    alignas(64) int16_t c1[NB][H][N1];   // por entrada: casi todas valen cero y se saltean
+    int32_t d1[NB][N1];
+    alignas(64) int16_t c2[NB][N1][N2][2];  // por pares de entradas
+    int32_t d2[NB][N2];
+    alignas(64) int16_t c3[NB][N2];
+    int32_t d3[NB];
     int h = H;                // neuronas por lado que usa esta red
     int kb = 1;               // cuántos cubos de rey
     bool espejo = true;       // reflejar el tablero con el rey en e-h (las redes viejas no)

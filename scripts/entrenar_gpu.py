@@ -21,6 +21,8 @@ Opciones:
   --sin-guardar    no dejar los datos en el disco: cada archivo va directo a la memoria hasta llenar --max,
                    primero los profundos y después las rondas de la más nueva a la más vieja (para Kaggle)
 
+  --capas          le suma a la red dos capas chicas (formato 5). Con --desde empiezan en cero: arranca siendo la
+                   misma red y mejora desde ahí. Si la red de --desde ya las tiene, siguen solas
   --maestra X      primero entrena una red mucho más grande (X neuronas por lado y capas de más) que el motor no usa
                    porque sería lenta, y después la red del motor aprende de lo que ella opina de cada posición.
                    También acepta el maestra.pt de otra tanda (archivo o dirección web): se usa sin volver a entrenarla
@@ -44,6 +46,9 @@ QA, QB, SCALE, NB = 255, 64, 400, 8
 LAMBDA = 0.75
 MAPA = np.array([0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3] + [3] * 20, np.int64)
 KB = int(MAPA.max()) + 1
+N1, N2, QC, QO = 8, 16, 1024, 4080       # capas de más del formato 5, iguales que en src/nnue.h
+QC1 = QC * 256 / 255                      # el motor divide los productos por 256 y no por 255
+TOPE_C1, TOPE_C = 7.9, 7.9              # tope de sus pesos, para que las cuentas enteras del motor no desborden
 REG = np.dtype([("n", "u1"), ("stm", "u1"), ("score", "<i2"), ("res", "u1"), ("pad", "u1", 3),
                 ("sq", "u1", 32), ("pc", "u1", 32)])
 
@@ -159,9 +164,10 @@ def a_tensores(d, dev):
 
 
 class Red(torch.nn.Module):
-    def __init__(self, h):
+    def __init__(self, h, capas=False):
         super().__init__()
         self.h = h
+        self.capas = capas
         self.w1 = torch.nn.Embedding(KB * 768 + 1, h, padding_idx=KB * 768)
         self.f1 = torch.nn.Embedding(768 + 1, h, padding_idx=768)       # peso común a todos los cubos
         self.b1 = torch.nn.Parameter(torch.full((h,), 0.1))
@@ -171,17 +177,37 @@ class Red(torch.nn.Module):
         torch.nn.init.uniform_(self.f1.weight, -0.04, 0.04)
         with torch.no_grad():
             self.w1.weight[KB * 768].zero_(); self.f1.weight[768].zero_()
+        if capas:         # la última empieza en cero: al principio no cambian nada
+            p = lambda *forma: torch.nn.Parameter(torch.zeros(*forma))
+            self.c1, self.d1 = p(NB, N1, h), p(NB, N1)
+            self.c2, self.d2 = p(NB, N2, 2 * N1), p(NB, N2)
+            self.c3, self.d3 = p(NB, N2), p(NB)
+            with torch.no_grad():       # todos los cubos de salida empiezan iguales
+                self.c1.copy_(torch.empty(N1, h).normal_(0, 0.1))
+                self.c2.copy_(torch.empty(N2, 2 * N1).normal_(0, 0.25))
+                self.d2.fill_(0.2)
 
     def forward(self, vistas, cub):
         hs = []
         for f, g in vistas:
             hs.append(torch.clamp(self.w1(f).sum(1) + self.f1(g).sum(1) + self.b1, 0, 1))
         h = torch.cat(hs, 1)
-        return (h * self.w2[cub]).sum(1) + self.b2[cub]
+        s = (h * self.w2[cub]).sum(1) + self.b2[cub]
+        if self.capas:
+            n = torch.arange(len(cub), device=cub.device)
+            m = self.h // 2
+            h = torch.cat([v[:, :m] * v[:, m:] for v in hs], 1)
+            x = torch.clamp((h @ self.c1.reshape(NB * N1, -1).T).view(-1, NB, N1)[n, cub] + self.d1[cub], -1, 1)
+            y = torch.cat([torch.clamp(x, min=0), x * x], 1)
+            z = torch.clamp((y @ self.c2.reshape(NB * N2, -1).T).view(-1, NB, N2)[n, cub] + self.d2[cub], 0, 1)
+            s = s + (z * self.c3[cub]).sum(1) + self.d3[cub]
+        return s
 
     def recortar(self):
         with torch.no_grad():
             self.w1.weight.clamp_(-0.99, 0.99); self.f1.weight.clamp_(-0.99, 0.99); self.w2.clamp_(-500, 500)
+            if self.capas:
+                self.c1.clamp_(-TOPE_C1, TOPE_C1); self.c2.clamp_(-TOPE_C, TOPE_C); self.c3.clamp_(-TOPE_C, TOPE_C)
 
 
 class Maestra(torch.nn.Module):
@@ -214,12 +240,17 @@ def exportar(red, ruta):
     f1 = red.f1.weight.detach().cpu().numpy()[:768]
     w1 = (w1 + f1[None]).reshape(KB * 768, h)
     with open(ruta, "wb") as f:
-        f.write(b"MKNN" + struct.pack("<IIII", 4, h, KB, 0))
+        f.write(b"MKNN" + struct.pack("<IIII", 5 if red.capas else 4, h, KB, 0))
         f.write(MAPA[:32].astype(np.uint8).tobytes())
         f.write(q(w1, QA).tobytes()); f.write(q(red.b1.detach().cpu().numpy(), QA).tobytes())
         f.write(q(red.w2.detach().cpu().numpy(), QB).tobytes())
         for b in red.b2.detach().cpu().numpy():
             f.write(struct.pack("<i", int(round(float(b) * QA * QB))))
+        if red.capas:
+            f.write(struct.pack("<II", N1, N2))
+            q32 = lambda x, s: np.round(x.astype(np.float64) * s).astype("<i4")
+            for w, b, s in ((red.c1, red.d1, QA * QC), (red.c2, red.d2, QO * QC), (red.c3, red.d3, QO * QC)):
+                f.write(q(w.detach().cpu().numpy(), QC1 if w is red.c1 else QC).tobytes()); f.write(q32(b.detach().cpu().numpy(), s).tobytes())
 
 
 def apartar_medicion(d, uno_en=1000):
@@ -262,19 +293,26 @@ def leer_nnue(ruta):
     el punto medio entre cubos como peso común, así cada parte queda dentro de ±0,99 y el recorte no rompe nada."""
     raw = open(ruta, "rb").read()
     ver, h, kb, act = struct.unpack("<IIII", raw[4:20])
-    assert raw[:4] == b"MKNN" and (ver, kb, act) == (4, KB, 0), "red con formato distinto"
+    assert raw[:4] == b"MKNN" and ver in (4, 5) and (kb, act) == (KB, 0), "red con formato distinto"
     assert np.array_equal(np.frombuffer(raw, np.uint8, 32, 20), MAPA[:32]), "red con otros cubos de rey"
     o = 52
     partes = []
-    for tipo, forma, escala in (("<i2", (KB, 768, h), QA), ("<i2", (h,), QA), ("<i2", (NB, 2 * h), QB), ("<i4", (NB,), QA * QB)):
+    bloques = [("<i2", (KB, 768, h), QA), ("<i2", (h,), QA), ("<i2", (NB, 2 * h), QB), ("<i4", (NB,), QA * QB)]
+    if ver == 5:
+        bloques += [("<u4", (2,), 1), ("<i2", (NB, N1, h), QC1), ("<i4", (NB, N1), QA * QC),
+                    ("<i2", (NB, N2, 2 * N1), QC), ("<i4", (NB, N2), QO * QC), ("<i2", (NB, N2), QC), ("<i4", (NB,), QO * QC)]
+    for tipo, forma, escala in bloques:
         n = int(np.prod(forma))
         partes.append((np.frombuffer(raw, tipo, n, o) / escala).astype(np.float32).reshape(forma))
         o += n * int(tipo[2])
-    w1, b1, w2, b2 = partes
+    w1, b1, w2, b2 = partes[:4]
     f1 = np.clip((w1.max(0) + w1.min(0)) / 2, -0.99, 0.99)
     cero = np.zeros((1, h), np.float32)            # fila de relleno
     red = {"w1.weight": np.concatenate([(w1 - f1[None]).reshape(KB * 768, h), cero]),
            "f1.weight": np.concatenate([f1, cero]), "b1": b1, "w2": w2, "b2": b2}
+    if ver == 5:
+        assert tuple(partes[4]) == (N1, N2), "red con otras capas"
+        red.update(zip(("c1", "d1", "c2", "d2", "c3", "d3"), partes[5:]))
     return {"neuronas": h, "tandas": 0, "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
 
 
@@ -343,6 +381,7 @@ def main():
     ap.add_argument("--lote", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")
     ap.add_argument("--desde", default="", help="archivo .pt (o dirección web) de una tanda anterior")
+    ap.add_argument("--capas", action="store_true", help="sumar dos capas chicas a la red (formato 5)")
     ap.add_argument("--maestra", default="", help="neuronas de la red grande que enseña, o su .pt de otra tanda")
     ap.add_argument("--horas-maestra", type=float, default=0)
     ap.add_argument("--peso-maestra", type=float, default=0.7)
@@ -364,11 +403,12 @@ def main():
     d = cargar(a)
     rng = np.random.default_rng(1)
     val, d = apartar_medicion(d)
-    red = Red(a.neuronas).to(dev)
+    ya_tiene = bool(previa) and "c1" in previa["red"]
+    red = Red(a.neuronas, a.capas or ya_tiene).to(dev)
     opt = torch.optim.Adam(red.parameters(), lr=a.lr)
     if previa:
-        red.load_state_dict(previa["red"])
-        if "opt" in previa:
+        red.load_state_dict(previa["red"], strict=ya_tiene or not a.capas)
+        if "opt" in previa and red.capas == ya_tiene:
             opt.load_state_dict(previa["opt"])
         print(f"sigo {'la red de la tanda ' + str(tandas - 1) if tandas > 1 else 'la red del motor'} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
     maestra, horas = preparar_maestra(a, d, val, dev, rng) if a.maestra else (None, a.horas)
