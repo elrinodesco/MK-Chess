@@ -126,7 +126,9 @@ def main():
     v = d["versiones"][-1]
     seguidas = 0
     for r in reversed(d.get("rondas", [])):
-        if r.get("aceptada"):
+        # una red descartada a nodos fijos puede entrar después, medida con reloj (adoptar_ronda.py): queda
+        # como versión nueva pero su ronda sigue sin "aceptada", así que también se corta por fecha
+        if r.get("aceptada") or fecha(r["fecha"]) <= fecha(v["fecha"]):
             break
         seguidas += 1
     if seguidas >= RONDAS:
