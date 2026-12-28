@@ -179,6 +179,14 @@
    "delta": 9.2,
    "error": 6.3,
    "nota": "ronda 51973703158: descartada a nodos fijos, aprobada con reloj 8s+0.08 (3106 partidas)"
+  },
+  {
+   "version": 25,
+   "fecha": "2026-12-28T01:34:57Z",
+   "elo": 1545.3,
+   "delta": 8.9,
+   "error": 6.1,
+   "nota": "red entrenada solo con partidas recientes, aprobada con reloj 8s+0.08 (3152 partidas)"
   }
  ],
  "rondas": [
