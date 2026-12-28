@@ -241,7 +241,11 @@ jobs:
           printf "%s\nronda=${{ github.run_id }}\n" "$B" > scripts/base_prueba.txt
           git add -f red.nnue scripts/base_prueba.txt
           git commit -qm "Red candidata de la ronda ${{ github.run_id }}: medir con reloj"
-          git push -q origin $R && gh workflow run probar.yml --ref $R || true
+          # si GitHub corta la subida (pasó con un error 408), se reintenta: si no, esa red quedaba sin medir
+          for i in 1 2 3 4; do
+            if git push -q origin $R; then gh workflow run probar.yml --ref $R || true; break; fi
+            echo "no se pudo subir la red (intento $i)"; sleep 15
+          done
           git checkout -q main
       - name: Actualizar la pagina y seguir entrenando
         if: always()   # aunque falle un paso anterior, la cadena de rondas no se corta
