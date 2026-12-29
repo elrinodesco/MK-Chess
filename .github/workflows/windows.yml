@@ -1,0 +1,49 @@
+# Arma MK-Chess.exe (el juego completo para Windows), lo prueba en un Windows real y, solo si anda,
+# lo publica en https://github.com/elrinodesco/MK-Chess/releases/tag/windows
+name: Programa para Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-lkl697]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  armar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.x", cache: false }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
+          make wasm
+          go install github.com/tc-hib/go-winres@v0.3.3
+          PATH="$PATH:$HOME/go/bin" windows/armar.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: programa, path: windows/MK-Chess.exe }
+  probar:
+    needs: armar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: programa, path: prueba }
+      - name: Probar en Windows
+        working-directory: prueba
+        run: |
+          npm install --silent playwright-core
+          copy ..\windows\probar.js .
+          node probar.js .\MK-Chess.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Publicar
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view windows >/dev/null 2>&1 || gh release create windows --target "$GITHUB_SHA" --prerelease --title "MK Chess para Windows" \
+            --notes "Bajá MK-Chess.exe y abrilo con doble clic. No se instala y funciona sin internet."
+          gh release upload windows prueba/MK-Chess.exe prueba/pantalla.png prueba/partida.png --clobber
