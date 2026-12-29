@@ -26,7 +26,7 @@ ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 ultima = d["versiones"][-1]
 d["versiones"].append({"version": ultima["version"] + 1, "fecha": ahora, "elo": round(ultima["elo"] + e, 1),
                        "delta": round(e, 1), "error": round(err, 1),
-                       "nota": f"ronda {ronda}: descartada a nodos fijos, aprobada con reloj 8s+0.08 ({n} partidas)"})
+                       "nota": f"ronda {ronda}: aprobada con reloj 8s+0.08 ({n} partidas)"})
 json.dump(d, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print(f"ADOPTADA: v{ultima['version'] + 1} {e:+.1f} ± {err:.1f}")
 print("adoptar")
