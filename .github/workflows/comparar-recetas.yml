@@ -1,9 +1,14 @@
-# Compara recetas para entrenar la red, cada una en una máquina gratis de GitHub (sin placa de video), saliendo todas
-# de la red de main. Sirve para no gastar horas de placa en una receta que no anda. No cambia nada del motor:
-# las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue) y el error de cada una en el resumen.
-name: Comparar recetas de la red
+# Entrenamiento largo de la red, gratis y sin placa de video: varias recetas a la vez (una máquina de GitHub cada una),
+# todas saliendo de la misma red y solo con partidas recientes. Después se juntan (scripts/juntar_redes.py) y, si la
+# mezcla se equivoca menos que la red de main en rondas que ninguna vio, va a una rama prueba/ronda-N: el banco de
+# pruebas (probar.yml) la mide con reloj contra main y la adopta sola si gana sin empeorar los errores graves.
+# Aunque no gane, la tanda siguiente sigue desde la mezcla (si se equivoca menos que main): así el avance se acumula.
+# Corre cada 6 horas. Las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue y mezcla.nnue).
+name: Entrenar la red larga
 
 on:
+  schedule:
+    - cron: "10 1,7,13,19 * * *"
   workflow_dispatch:
     inputs:
       horas:
@@ -11,13 +16,26 @@ on:
         default: "4.5"
       comunes:
         description: "Opciones de scripts/entrenar_gpu.py iguales para todas"
-        default: "--datos rondas --medir 4 --rondas 34 --sin-guardar --max 110000000 --lr 0.0005"
+        default: "--datos rondas --medir 4 --rondas 40 --sin-guardar --max 110000000 --lr 0.0005"
       recetas:
         description: "Lista JSON con las opciones propias de cada una (como mucho 4)"
-        default: '["", "--capas"]'
+        default: '["", "--rondas 22 --lr 0.0003", "--rondas 30 --lr 0.0004"]'
+      juntar:
+        description: "Juntar las redes y medir la mezcla (apagar para solo comparar recetas)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: red-larga
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   entrenar:
@@ -27,19 +45,75 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        receta: ${{ fromJSON(inputs.recetas) }}
+        receta: ${{ fromJSON(inputs.recetas || '["", "--rondas 22 --lr 0.0003", "--rondas 30 --lr 0.0004"]') }}
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      HORAS: ${{ inputs.horas }}
-      COMUNES: ${{ inputs.comunes }}
+      HORAS: ${{ inputs.horas || '4.5' }}
+      COMUNES: ${{ inputs.comunes || '--datos rondas --medir 4 --rondas 40 --sin-guardar --max 110000000 --lr 0.0005' }}
       RECETA: ${{ matrix.receta }}
       NOMBRE: receta_${{ github.run_id }}_${{ strategy.job-index }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+      - name: Elegir desde dónde seguir
+        run: |
+          # la última mezcla, si salió de la red que hoy está en main (mezcla_base.txt lo dice); si no, la de main
+          cp red.nnue partida.nnue
+          if gh release download redes-gpu -p mezcla.nnue -p mezcla_base.txt -D anterior 2>/dev/null \
+             && [ "$(cat anterior/mezcla_base.txt)" = "$(git hash-object red.nnue)" ]; then
+            cp anterior/mezcla.nnue partida.nnue; echo "sigue desde la última mezcla"
+          else
+            echo "sigue desde la red de main"
+          fi
       - name: Entrenar
         run: |
-          python3 -u scripts/entrenar_gpu.py --horas "$HORAS" $COMUNES $RECETA --desde red.nnue --salida "$NOMBRE.nnue" | tee registro.log
+          python3 -u scripts/entrenar_gpu.py --horas "$HORAS" $COMUNES $RECETA --desde partida.nnue --salida "$NOMBRE.nnue" | tee registro.log
           { echo "### ${RECETA:-sin cambios}"; echo '```'; grep "error medición" registro.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - run: gh release upload redes-gpu "$NOMBRE.nnue" --clobber
+
+  juntar:
+    needs: entrenar
+    # si alguna receta falló, se juntan las que terminaron
+    if: "!cancelled() && (github.event_name == 'schedule' || inputs.juntar)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - run: pip install -q numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+      - id: mezcla
+        run: |
+          set -o pipefail
+          mkdir -p nuevas
+          gh release download redes-gpu -p "receta_${{ github.run_id }}_*.nnue" -D nuevas
+          python3 scripts/juntar_redes.py mezcla.nnue red.nnue nuevas/*.nnue | tee juntar.log
+          { echo '### Mezcla'; echo '```'; grep -v "bin.gz" juntar.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "que=$(tail -1 juntar.log)" >> "$GITHUB_OUTPUT"
+          if [ "$(tail -1 juntar.log)" = probar ]; then
+            git hash-object red.nnue > mezcla_base.txt
+            gh release upload redes-gpu mezcla.nnue mezcla_base.txt --clobber
+          fi
+      - name: Medir la mezcla con reloj contra main
+        if: steps.mezcla.outputs.que == 'probar'
+        run: |
+          # las pruebas van de a una: si se está midiendo una ronda, se espera a que termine (hasta 75 minutos)
+          for i in $(seq 25); do
+            git ls-remote --heads origin 'prueba/ronda-*' | grep -q . || break
+            sleep 180
+          done
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          VIEJA=$(git rev-parse HEAD:red.nnue)
+          git pull -q
+          if [ "$(git rev-parse HEAD:red.nnue)" != "$VIEJA" ]; then echo "main cambió de red mientras tanto: esta mezcla no se mide"; exit 0; fi
+          R=prueba/ronda-${{ github.run_id }}
+          B=$(git rev-parse HEAD)
+          git checkout -q -b "$R"
+          cp mezcla.nnue red.nnue
+          printf "%s\nronda=${{ github.run_id }}\n" "$B" > scripts/base_prueba.txt
+          git add -f red.nnue scripts/base_prueba.txt
+          git commit -qm "Red larga ${{ github.run_id }}: medir con reloj"
+          for i in 1 2 3 4; do
+            if git push -q origin "$R"; then gh workflow run probar.yml --ref "$R"; exit 0; fi
+            echo "no se pudo subir la red (intento $i)"; sleep 15
+          done
+          exit 1
