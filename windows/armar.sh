@@ -19,6 +19,7 @@ for archivo, p in (("app.js", "p"), ("revisar.html", "P")):
 P
 python3 scripts/preparar_offline.py $S "$version"
 cd windows
+mkdir -p winres
 cp ../site/iconos/icono-512.png winres/icon.png
 go-winres simply --icon winres/icon.png --manifest gui --product-name "MK Chess" --file-description "MK Chess" --product-version 1.0.0.0 --file-version 1.0.0.0
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o MK-Chess.exe .
