@@ -62,7 +62,11 @@ def bajar_lista(release, hasta="", saltar=("", "")):
             assets = json.load(f)[release]
     else:
         url = f"https://api.github.com/repos/{REPO}/releases/tags/{release}"
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mkchess-entrenador"})) as r:
+        cabeceras = {"User-Agent": "mkchess-entrenador"}
+        # sin cuenta, GitHub limita las consultas por dirección, y sus máquinas gratis la comparten entre muchos
+        if os.environ.get("GH_TOKEN"):
+            cabeceras["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
+        with urllib.request.urlopen(urllib.request.Request(url, headers=cabeceras)) as r:
             assets = json.load(r)["assets"]
     return [(a["name"], a["browser_download_url"]) for a in assets
             if a["name"].endswith(".bin.gz") and (not hasta or a["created_at"] < hasta)
