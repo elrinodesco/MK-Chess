@@ -1,0 +1,44 @@
+# Arma el motor UCI para Windows, lo prueba en un Windows real y, solo si anda, lo publica en
+# https://github.com/elrinodesco/MK-Chess/releases/tag/windows
+name: Motor UCI para Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-lkl697]
+    paths: ["windows/uci/**", ".github/workflows/windows-uci.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  armar:
+    runs-on: ubuntu-24.04
+    outputs: { nodos: "${{ steps.linux.outputs.nodos }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix
+          windows/uci/armar.sh
+      - id: linux
+        run: |
+          make -s
+          echo "nodos=$(printf 'bench\nquit\n' | ./mkchess | sed -n 's/^Nodos: \([0-9]*\).*/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: motor, path: windows/uci/MK-Chess-UCI.exe }
+  probar:
+    needs: armar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor, path: prueba }
+      - name: Probar en Windows
+        run: |
+          python -m pip install -q chess
+          python windows/uci/probar.py "$pwd\prueba\MK-Chess-UCI.exe" ${{ needs.armar.outputs.nodos }}
+      - name: Publicar
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload windows prueba/MK-Chess-UCI.exe --clobber

@@ -190,6 +190,11 @@ static void bench() {
            (unsigned long long)(ms ? total * 1000 / ms : 0));
 }
 
+#ifdef RED_ADENTRO
+extern "C" const unsigned char red_adentro[], red_adentro_fin[];
+extern "C" const char pesos_adentro[], pesos_adentro_fin[];
+#endif
+
 int main(int argc, char** argv) {
     init_bitboards();
     Zobrist::init();
@@ -215,10 +220,17 @@ int main(int argc, char** argv) {
         if (mode == "reetiquetar") return Learn::reetiquetar(argc, argv);
         if (mode == "pesos" && argc > 2) return Eval::save(argv[2]) ? 0 : 1;  // exporta los pesos por defecto
     }
+#ifdef RED_ADENTRO
+    // programa de un solo archivo (windows/uci/armar.sh): los pesos y la red van adentro
+    Eval::load_from_string(std::string(pesos_adentro, pesos_adentro_fin));
+    if (!NNUE::load_from_memory(red_adentro, size_t(red_adentro_fin - red_adentro))) { printf("info string no se pudo leer la red\n"); return 1; }
+    pos.nn_sync(); Search::valores_desde_red();
+#else
     // si existe weights.txt junto al ejecutable/directorio actual, se usa
     Eval::load("weights.txt");
     // y si existe red.nnue, la evaluacion la hace la red neuronal
     if (NNUE::load("red.nnue")) { pos.nn_sync(); Search::valores_desde_red(); }
+#endif
 
     std::string line;
     while (std::getline(std::cin, line)) {
