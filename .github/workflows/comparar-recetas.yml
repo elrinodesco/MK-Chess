@@ -1,7 +1,8 @@
 # Entrenamiento largo de la red, gratis y sin placa de video: varias recetas a la vez (una máquina de GitHub cada una),
-# todas saliendo de la red de main y solo con partidas recientes. Después se juntan (scripts/juntar_redes.py) y, si la
+# todas saliendo de la misma red y solo con partidas recientes. Después se juntan (scripts/juntar_redes.py) y, si la
 # mezcla se equivoca menos que la red de main en rondas que ninguna vio, va a una rama prueba/ronda-N: el banco de
 # pruebas (probar.yml) la mide con reloj contra main y la adopta sola si gana sin empeorar los errores graves.
+# Aunque no gane, la tanda siguiente sigue desde la mezcla (si se equivoca menos que main): así el avance se acumula.
 # Corre cada 6 horas. Las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue y mezcla.nnue).
 name: Entrenar la red larga
 
@@ -53,9 +54,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+      - name: Elegir desde dónde seguir
+        run: |
+          # la última mezcla, si salió de la red que hoy está en main (mezcla_base.txt lo dice); si no, la de main
+          cp red.nnue partida.nnue
+          if gh release download redes-gpu -p mezcla.nnue -p mezcla_base.txt -D anterior 2>/dev/null \
+             && [ "$(cat anterior/mezcla_base.txt)" = "$(git hash-object red.nnue)" ]; then
+            cp anterior/mezcla.nnue partida.nnue; echo "sigue desde la última mezcla"
+          else
+            echo "sigue desde la red de main"
+          fi
       - name: Entrenar
         run: |
-          python3 -u scripts/entrenar_gpu.py --horas "$HORAS" $COMUNES $RECETA --desde red.nnue --salida "$NOMBRE.nnue" | tee registro.log
+          python3 -u scripts/entrenar_gpu.py --horas "$HORAS" $COMUNES $RECETA --desde partida.nnue --salida "$NOMBRE.nnue" | tee registro.log
           { echo "### ${RECETA:-sin cambios}"; echo '```'; grep "error medición" registro.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - run: gh release upload redes-gpu "$NOMBRE.nnue" --clobber
 
@@ -76,8 +87,11 @@ jobs:
           gh release download redes-gpu -p "receta_${{ github.run_id }}_*.nnue" -D nuevas
           python3 scripts/juntar_redes.py mezcla.nnue red.nnue nuevas/*.nnue | tee juntar.log
           { echo '### Mezcla'; echo '```'; grep -v "bin.gz" juntar.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          gh release upload redes-gpu mezcla.nnue --clobber
           echo "que=$(tail -1 juntar.log)" >> "$GITHUB_OUTPUT"
+          if [ "$(tail -1 juntar.log)" = probar ]; then
+            git hash-object red.nnue > mezcla_base.txt
+            gh release upload redes-gpu mezcla.nnue mezcla_base.txt --clobber
+          fi
       - name: Medir la mezcla con reloj contra main
         if: steps.mezcla.outputs.que == 'probar'
         run: |

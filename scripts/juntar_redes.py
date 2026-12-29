@@ -12,7 +12,9 @@ import itertools, sys
 import numpy as np, torch
 import entrenar_gpu as eg
 
-MINIMO = 0.00003      # cuánto tiene que bajar el error para gastar una prueba. De v24 a v25 (+8,9 ELO) bajó 0,00011
+# cuánto tiene que bajar el error para gastar una prueba. De v24 a v25 (+8,9 ± 6,1 ELO) bajó 0,00011;
+# una mezcla que bajó 0,00007 dio +1,3 ± 6,0
+MINIMO = 0.00005
 LOTE = 16384
 
 
