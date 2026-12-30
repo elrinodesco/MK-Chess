@@ -15,7 +15,7 @@ permissions:
 
 env:
   HORAS_SIN_RONDA: 4        # si no arrancó ninguna ronda en estas horas, el entrenamiento está frenado
-  RONDAS_SIN_MEJORA: 36     # unas 2 días de rondas descartadas seguidas
+  DIAS_SIN_MEJORA: 3        # días sin que ninguna red nueva le gane a la actual
   HORAS_PAGINA_VIEJA: 4     # la página se publica con cada ronda; más atraso = no se está publicando
 
 jobs:

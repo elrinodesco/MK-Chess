@@ -29,7 +29,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
           make wasm
-          cp weights.txt data/elo.json site/
+          cp weights.txt data/elo.json data/redes_probadas.json site/
           cp red.nnue site/ 2>/dev/null || true   # red neuronal del motor
           cp data/elo_externo.json site/ 2>/dev/null || true
           cp data/niveles.json site/ 2>/dev/null || true   # ELO medido de cada nivel de fuerza

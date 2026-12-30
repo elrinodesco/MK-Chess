@@ -1127,7 +1127,7 @@ function graficarExt() {
 let medicionesExt = [];
 addEventListener("resize", () => { if ($("vistaElo").classList.contains("on")) { graficar(versionesElo); graficarExt(); } });
 
-const FASES = { compilar: "preparando el motor", selfplay: "jugando partidas contra sí mismo", ajustar: "aprendiendo de las partidas", match: "probando la versión nueva contra la actual", publicar: "registrando el resultado" };
+const FASES = { compilar: "preparando el motor", selfplay: "jugando partidas contra sí mismo", guardar: "guardando las partidas para aprender de ellas" };
 async function estadoVivo() {
   try {
     const api = "https://api.github.com/repos/elrinodesco/MK-Chess/actions";
@@ -1136,7 +1136,7 @@ async function estadoVivo() {
     if (!run) { $("vivo").textContent = "El entrenamiento todavía no arrancó."; return; }
     const hace = Math.round((Date.now() - new Date(run.run_started_at || run.created_at)) / 60000);
     if (run.status !== "in_progress" && run.status !== "queued") {
-      if (hace > 240) { $("vivo").innerHTML = `<b>⚠ El entrenamiento está frenado:</b> la última ronda arrancó hace ${Math.round(hace / 60)} horas (lo normal es una cada 80 minutos).`; return; }
+      if (hace > 240) { $("vivo").innerHTML = `<b>⚠ El entrenamiento está frenado:</b> la última ronda arrancó hace ${Math.round(hace / 60)} horas (lo normal es una por hora).`; return; }
       $("vivo").textContent = `Última ronda terminada (${run.conclusion === "success" ? "bien" : "con error"}). La siguiente arranca enseguida.`; return;
     }
     const jobs = await (await fetch(`${api}/runs/${run.id}/jobs?per_page=50`)).json();
@@ -1147,13 +1147,12 @@ async function estadoVivo() {
   } catch (e) { $("vivo").textContent = "No pude consultar el estado del entrenamiento."; }
 }
 
-// cuántas rondas seguidas se descartaron desde la última versión aprobada (se muestra tal cual)
-function textoSinMejora(d) {
-  const r = d.rondas || [], v = d.versiones[d.versiones.length - 1];
-  let n = 0; for (let i = r.length - 1; i >= 0 && !r[i].aceptada; i--) n++;
-  if (n < 12) return "";
-  const dias = (Date.now() - new Date(v.fecha)) / 86400000;
-  return `<b>⚠ Sin mejoras desde v${v.version}</b> (hace ${dias < 2 ? Math.round(dias * 24) + " horas" : Math.round(dias) + " días"}): las últimas ${n} rondas se descartaron porque la versión nueva no le ganó a la actual. El entrenamiento sigue jugando y probando.`;
+// cuántas redes se probaron sin éxito desde la última versión aprobada (se muestra tal cual)
+function textoSinMejora(d, probadas) {
+  const v = d.versiones[d.versiones.length - 1], dias = (Date.now() - new Date(v.fecha)) / 86400000;
+  const n = probadas.filter((r) => new Date(r.fecha) > new Date(v.fecha)).length;
+  if (dias < 2 || !n) return "";
+  return `<b>⚠ Sin mejoras desde v${v.version}</b> (hace ${Math.round(dias)} días): se ${n === 1 ? "probó 1 red nueva" : `probaron ${n} redes nuevas`} y ninguna le ganó a la actual. El entrenamiento sigue jugando y probando.`;
 }
 
 async function cargarEloExterno() {
@@ -1187,9 +1186,16 @@ async function cargarElo() {
   versionesElo = d.versiones;
   if ($("vistaElo").classList.contains("on")) graficar(d.versiones);
   $("nota").textContent = d.nota + " Última actualización: " + new Date(d.ultima_actualizacion).toLocaleString("es-AR") + ".";
-  $("sinMejora").innerHTML = textoSinMejora(d);
+  let probadas = [];
+  for (const url of [REPO_RAW.replace("elo.json", "redes_probadas.json") + "?t=" + Date.now(), "redes_probadas.json?t=" + Date.now()]) {
+    try { const r = await fetch(url, { cache: "no-store" }); if (r.ok) { probadas = await r.json(); break; } } catch (e) {}
+  }
+  $("sinMejora").innerHTML = textoSinMejora(d, probadas);
+  const cuando = (f) => new Date(f).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
+  $("probadas").innerHTML = probadas.slice(-12).reverse().map((r) =>
+    `<tr><td>${cuando(r.fecha)}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.adoptada ? "ok" : "no"}">${r.adoptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin redes probadas todavía.</td></tr>`;
   $("rondas").innerHTML = (d.rondas || []).slice(-12).reverse().map((r) =>
-    `<tr><td>${new Date(r.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td><td>${r.partidas.toLocaleString("es-AR")}</td><td>${r.elo >= 0 ? "+" : ""}${r.elo.toFixed(1)} ± ${r.error.toFixed(1)}</td><td class="${r.aceptada ? "ok" : "no"}">${r.aceptada ? "Aprobada" : "Descartada"}</td></tr>`).join("") || `<tr><td colspan="4">Sin rondas todavía.</td></tr>`;
+    `<tr><td>${cuando(r.fecha)}</td><td>${(r.partidas_selfplay || 0).toLocaleString("es-AR")}</td></tr>`).join("") || `<tr><td colspan="2">Sin rondas todavía.</td></tr>`;
 }
 
 // =====================================================================

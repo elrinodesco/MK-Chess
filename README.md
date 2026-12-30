@@ -12,15 +12,17 @@ Motor de ajedrez propio, escrito desde cero en C++, que aprende jugando contra s
 
 ## Cómo aprende
 
-Cada ronda (workflow `Entrenar`, unos 50 minutos, y arranca la siguiente al terminar):
+Cada ronda (workflow `Entrenar`, un poco más de una hora, y arranca la siguiente al terminar):
 
-1. **Partidas contra sí mismo:** 16 máquinas juegan durante 30 minutos desde aperturas aleatorias.
-2. **Ajuste:** con esas posiciones y sus resultados se ajustan los pesos de la evaluación
-   (descenso por gradiente con validación para no sobreajustar).
-3. **Prueba:** la versión candidata juega contra la actual en 4 máquinas.
-   Las máquinas 1 y 2 deciden si es mejor (con 95% de confianza); las 3 y 4 miden cuánto.
-4. **Registro:** si se aprueba, pasa a ser la versión oficial y su ELO se suma en `data/elo.json`.
-   Las rondas descartadas también quedan registradas.
+1. **Partidas contra sí mismo:** hasta 16 máquinas juegan durante una hora desde aperturas aleatorias.
+2. **Guardado:** las posiciones van al release `datos-red`.
+
+Cada unas 6 horas, `Entrenar la red larga` (`comparar-recetas.yml`):
+
+1. **Entrena** tres redes con las partidas más recientes (4,5 horas cada una) y las junta en una.
+2. **Prueba:** la red nueva juega con reloj contra la actual en 12 máquinas (`probar.yml`).
+3. **Registro:** si gana y no comete más errores graves, pasa a ser la oficial y su ELO se suma en `data/elo.json`.
+   Entre o no, su resultado queda en `data/redes_probadas.json`.
 
 El ELO es **interno**: la versión 0 vale 1000 y cada versión suma lo que le ganó a la anterior.
 Sirve para ver si el motor mejora, pero no es comparable con el ELO FIDE ni con listas de motores.

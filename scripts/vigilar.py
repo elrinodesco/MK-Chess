@@ -2,7 +2,7 @@
 
 Cada aviso se abre una sola vez y se cierra solo cuando el problema se resuelve:
   - "Entrenamiento frenado": no arrancó ninguna ronda en HORAS_SIN_RONDA horas, o las últimas 3 fallaron.
-  - "El motor no mejora": RONDAS_SIN_MEJORA rondas seguidas descartadas.
+  - "El motor no mejora": ninguna red nueva le ganó a la actual en DIAS_SIN_MEJORA días.
   - "La página no anda": no abre, le falta algún archivo o quedó HORAS_PAGINA_VIEJA horas atrás de main.
   - "El receptor no responde": no contesta el servidor de los voluntarios (Cloudflare).
 Necesita las variables REPO y GH_TOKEN (usa el comando gh).
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 REPO = os.environ["REPO"]
 HORAS = float(os.environ.get("HORAS_SIN_RONDA", 4))
-RONDAS = int(os.environ.get("RONDAS_SIN_MEJORA", 36))
+DIAS = float(os.environ.get("DIAS_SIN_MEJORA", 3))
 HORAS_PAGINA = float(os.environ.get("HORAS_PAGINA_VIEJA", 4))
 DUENO = REPO.split("/")[0]
 PAGINA = f"https://{DUENO.lower()}.github.io/{REPO.split('/')[1]}/"
@@ -113,7 +113,7 @@ def main():
         horas = (ahora - fecha(corridas[0]["created_at"])).total_seconds() / 3600
         terminadas = [c for c in corridas if c["status"] == "completed" and c["conclusion"] != "cancelled"][:3]
         if horas > HORAS:
-            problema = f"La última ronda arrancó hace {horas:.1f} horas (lo normal es una cada 80 minutos)."
+            problema = f"La última ronda arrancó hace {horas:.1f} horas (lo normal es una por hora)."
         elif len(terminadas) == 3 and all(c["conclusion"] == "failure" for c in terminadas):
             problema = "Las últimas 3 rondas terminaron con error: " + ", ".join(c["html_url"] for c in terminadas)
     if problema:
@@ -124,20 +124,13 @@ def main():
     # 2) ¿Sigue mejorando?
     elo = d = json.load(open("data/elo.json"))
     v = d["versiones"][-1]
-    seguidas = 0
-    for r in reversed(d.get("rondas", [])):
-        # una red descartada a nodos fijos puede entrar después, medida con reloj (adoptar_ronda.py): queda
-        # como versión nueva pero su ronda sigue sin "aceptada", así que también se corta por fecha
-        if r.get("aceptada") or fecha(r["fecha"]) <= fecha(v["fecha"]):
-            break
-        seguidas += 1
-    if seguidas >= RONDAS:
-        dias = (ahora - fecha(v["fecha"])).total_seconds() / 86400
-        ultimas = d["rondas"][-10:]
-        prom = sum(r["elo"] for r in ultimas) / len(ultimas)
-        cuerpo = (f"Van **{seguidas} rondas seguidas descartadas**: ninguna versión nueva le ganó a la actual "
-                  f"(v{v['version']}, aprobada hace {dias:.1f} días).\n\n"
-                  f"Promedio de las últimas 10 rondas: {prom:+.1f} ELO contra la versión actual.\n\n"
+    dias = (ahora - fecha(v["fecha"])).total_seconds() / 86400
+    if dias >= DIAS:
+        try: probadas = [r for r in json.load(open("data/redes_probadas.json")) if fecha(r["fecha"]) > fecha(v["fecha"])]
+        except (OSError, ValueError): probadas = []
+        ultimas = "\n".join(f"- {r['elo']:+.1f} ± {r['error']} ELO en {r['partidas']} partidas" for r in probadas[-10:])
+        cuerpo = (f"Ninguna red nueva le ganó a la actual (v{v['version']}) en **{dias:.1f} días**. "
+                  f"Se probaron {len(probadas)} desde entonces. Las últimas:\n\n{ultimas}\n\n"
                   f"El entrenamiento sigue andando, pero no está logrando mejorar: hace falta cambiar algo "
                   f"(más datos, otra red, otra búsqueda). Detalle: {PAGINA}\n\n"
                   f"Este aviso se cierra solo cuando se apruebe una versión nueva.")

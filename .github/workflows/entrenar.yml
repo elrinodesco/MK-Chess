@@ -1,6 +1,8 @@
-# Bucle de autoaprendizaje: cada ronda juega partidas contra si mismo, entrena la red neuronal con
-# esas partidas y las de rondas anteriores, y solo adopta la red nueva si le gana a la actual.
-# Al terminar, arranca la siguiente ronda.
+# Bucle de autoaprendizaje: cada ronda juega partidas del motor contra sí mismo y guarda las posiciones en el
+# release datos-red. Con ellas, "Entrenar la red larga" (comparar-recetas.yml) entrena las redes nuevas, y solo entra
+# la que le gana a la actual jugando con reloj (probar.yml). Al terminar, arranca la siguiente ronda.
+# Hasta el 30-dic cada ronda además entrenaba 35 minutos una red propia: ninguna entró desde v25 y le sacaba
+# máquinas a las partidas, que son lo que falta para que la red mejore.
 name: Entrenar
 
 on:
@@ -18,10 +20,7 @@ permissions:
 
 env:
   NODOS: 5000              # nodos por jugada en las partidas de entrenamiento
-  SEG_SELFPLAY: 1800       # 30 minutos de partidas por ronda
-  SEG_MATCH: 720           # 12 minutos de match por ronda
-  MIN_RED: 35              # minutos de entrenamiento de la red neuronal por ronda
-  RONDAS_RED: 12           # cuántas tandas de rondas anteriores se suman para entrenar la red
+  SEG_SELFPLAY: 3600       # 1 hora de partidas por ronda
 
 jobs:
   compilar:
@@ -85,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "selfplay-${{ matrix.maquina }}", path: out, retention-days: 1 }
 
-  ajustar:
+  guardar:
     needs: selfplay
     runs-on: ubuntu-24.04
     steps:
@@ -122,132 +121,45 @@ jobs:
           ./mkchess etiquetar weights.txt $NODOS vol/humanas.txt datos/humanas/humanas.txt | tee vol/humanas.log
           U=$(grep -o '^#ID [0-9]*' vol/humanas.txt | tail -1 | awk '{print $2}')
           [ -n "$U" ] && echo "$U" > vol/ultima_humana.txt || true
-      - name: Entrenar la red neuronal con las partidas nuevas y las de rondas anteriores
+      - name: Guardar las posiciones para entrenar las próximas redes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x mkchess
-          mkdir -p bin previas
-          ./mkchess redbin bin/ronda_${{ github.run_id }}.bin datos/*/*.txt
-          # las posiciones de esta ronda quedan guardadas para las próximas redes (se acumulan)
-          gzip -1 -c bin/ronda_${{ github.run_id }}.bin > ronda_${{ github.run_id }}.bin.gz
+          ./mkchess redbin ronda_${{ github.run_id }}.bin datos/*/*.txt
+          gzip -1 ronda_${{ github.run_id }}.bin
           gh release view datos-red >/dev/null 2>&1 || gh release create datos-red --target main \
             --title "Datos para entrenar la red" --notes "Posiciones de partidas del motor (formato de mkchess redbin, 72 bytes por posición)."
-          gh release upload datos-red ronda_${{ github.run_id }}.bin.gz --clobber || true
-          # además, las tandas anteriores más nuevas. Con solo 3 la red repasaba unas 24 veces las mismas
-          # posiciones por ronda y terminaba peor que la actual (151 rondas seguidas descartadas, 2-10 dic):
-          # con más tandas ve más variedad y repasa cada posición pocas veces
-          for a in $(gh release view datos-red --json assets --jq '.assets[].name' | grep -v "_${{ github.run_id }}\." | sort -t_ -k2 -n | tail -$RONDAS_RED); do
-            gh release download datos-red -p "$a" -D previas && gunzip -f "previas/$a" || true
+          for i in 1 2 3 4; do
+            gh release upload datos-red ronda_${{ github.run_id }}.bin.gz --clobber && exit 0
+            echo "no se pudieron subir (intento $i)"; sleep 20
           done
-          # partidas del bot en Lichess (contra rivales de verdad, donde aparecen sus errores): todas las
-          # tandas, repetidas 3 veces para que pesen más que las partidas contra sí mismo
-          mkdir -p lichess
-          for a in $(gh release view partidas-lichess --json assets --jq '.assets[].name' 2>/dev/null | grep '\.bin\.gz$'); do
-            gh release download partidas-lichess -p "$a" -D lichess && gunzip -f "lichess/$a" || true
-          done
-          if ls lichess/*.bin >/dev/null 2>&1; then cat lichess/*.bin lichess/*.bin lichess/*.bin > previas/lichess_x3.bin; fi
-          ls -la bin previas
-          pip install -q numpy scipy
-          # la red nueva arranca desde la actual y sigue aprendiendo
-          python3 scripts/entrenar_red_cubos.py candidato.nnue $MIN_RED --neuronas 256 --desde red.nnue --lr 0.0003 bin/*.bin $(ls previas/*.bin 2>/dev/null) > red.log
-          grep -v "^vuelta [0-9]*:" red.log; tail -3 red.log
-      - uses: actions/upload-artifact@v4
-        with: { name: candidato, path: candidato.nnue, retention-days: 1 }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: selfplay-voluntarios
-          path: |
-            vol/voluntarios.log
-            vol/ultimo.txt
-            vol/humanas.log
-            vol/ultima_humana.txt
-          retention-days: 1
-          if-no-files-found: ignore
-
-  match:
-    needs: ajustar
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        maquina: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: motor }
-      - uses: actions/download-artifact@v4
-        with: { name: candidato }
-      - name: Candidato contra version actual
+          exit 1
+      - name: Registrar la ronda
         run: |
-          chmod +x mkchess
-          mkdir -p res
-          for p in $(seq 1 $(nproc)); do
-            seed=$(( ${{ github.run_id }} % 100000 * 1000 + 500 + ${{ matrix.maquina }} * 32 + p ))
-            ./mkchess match candidato.nnue red.nnue 10000000 $NODOS $seed 0 0 $SEG_MATCH > res/m_$p.log 2>/dev/null &
-          done
-          wait
-          cat res/*.log
-      - uses: actions/upload-artifact@v4
-        with: { name: "match-${{ matrix.maquina }}", path: res, retention-days: 1 }
-
-  publicar:
-    needs: [selfplay, match]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { pattern: "selfplay-*", path: sp }
-      - uses: actions/download-artifact@v4
-        with: { pattern: "match-*", path: m }
-      - uses: actions/download-artifact@v4
-        with: { name: candidato }
-      - name: Decidir y registrar ELO
-        id: ronda
-        run: |
-          # maquinas 1-2 deciden, 3-4 miden (asi la medicion no queda inflada)
-          mkdir -p dec med
-          mv m/match-1 m/match-2 dec/ ; mv m/match-3 m/match-4 med/
-          python3 scripts/ronda.py sp dec med candidato.nnue
-          # recordar hasta qué lote de voluntarios ya se usó
-          python3 - <<'PY'
-          import json, os
-          d = {}
-          try: d = json.load(open("data/voluntarios.json"))
-          except Exception: pass
-          for clave, f in (("ultimo_lote", "sp/selfplay-voluntarios/ultimo.txt"), ("ultima_humana", "sp/selfplay-voluntarios/ultima_humana.txt")):
-              if os.path.exists(f) and open(f).read().strip():
-                  d[clave] = int(open(f).read().strip())
-          json.dump(d, open("data/voluntarios.json", "w"))
-          PY
-      - name: Guardar en el repositorio
-        run: |
+          python3 scripts/ronda.py datos vol
           git config user.name "mk-chess-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data weights.txt red.nnue
+          git add data
           git commit -m "Ronda de entrenamiento $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
           for i in 1 2 3 4; do git pull --rebase -q && git push && break; sleep 5; done
-      - name: Volver a medir con reloj
-        # descartada a nodos fijos pero cerca: el banco de pruebas la mide a 8s+0.08 contra main (ver probar.yml)
-        if: steps.ronda.outputs.revisar == 'si'
+      - name: Entrenar otra red larga si ya pasó el tiempo
+        # el horario de GitHub se saltea turnos: la lanza la ronda, cada 5 horas y media y de a una
+        if: always()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # una sola a la vez: si todavía se está midiendo otra, esta no se revisa
-          if git ls-remote --heads origin 'prueba/ronda-*' | grep -q .; then echo "ya hay una ronda midiéndose"; exit 0; fi
-          R=prueba/ronda-${{ github.run_id }}
-          B=$(git rev-parse HEAD)
-          git checkout -q -b $R
-          cp candidato.nnue red.nnue
-          printf "%s\nronda=${{ github.run_id }}\n" "$B" > scripts/base_prueba.txt
-          git add -f red.nnue scripts/base_prueba.txt
-          git commit -qm "Red candidata de la ronda ${{ github.run_id }}: medir con reloj"
-          # si GitHub corta la subida (pasó con un error 408), se reintenta: si no, esa red quedaba sin medir
-          for i in 1 2 3 4; do
-            if git push -q origin $R; then gh workflow run probar.yml --ref $R || true; break; fi
-            echo "no se pudo subir la red (intento $i)"; sleep 15
-          done
-          git checkout -q main
-      - name: Actualizar la pagina y seguir entrenando
+          gh api "repos/${{ github.repository }}/actions/workflows/comparar-recetas.yml/runs?per_page=20" > largas.json
+          if python3 - <<'PY'
+          import json, sys
+          from datetime import datetime, timezone
+          c = json.load(open("largas.json"))["workflow_runs"]
+          horas = lambda x: (datetime.now(timezone.utc) - datetime.fromisoformat(x["created_at"].replace("Z", "+00:00"))).total_seconds() / 3600
+          sys.exit(any(x["status"] != "completed" or horas(x) < 5.5 for x in c))
+          PY
+          then gh workflow run comparar-recetas.yml --ref main; else echo "todavía no toca"; fi
+      - name: Actualizar la pagina y seguir jugando
         if: always()   # aunque falle un paso anterior, la cadena de rondas no se corta
         env:
           GH_TOKEN: ${{ github.token }}

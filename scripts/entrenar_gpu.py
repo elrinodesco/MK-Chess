@@ -16,6 +16,7 @@ Opciones:
   --profundas N    con --datos rondas, suma las N rondas más nuevas vueltas a evaluar con búsquedas largas
                    (datos-profundos.yml), que tienen menos ruido. La más nueva de todas se aparta para medir
   --peso-profundas K  cuántas veces se repite cada una (por defecto 3)
+  --lichess K      suma las posiciones de las partidas del bot en Lichess, repetidas K veces (0: no se usan)
   --neuronas N     neuronas por lado (por defecto 512; el motor acepta hasta 512)
   --salida F       archivo de la red (por defecto red_gpu.nnue)
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
@@ -122,6 +123,8 @@ def cargar(args):
     """Devuelve (posiciones para entrenar, apartadas para medir o None, profundas apartadas para medir o None)."""
     lista = bajar_lista("datos-profundos") if args.datos != "rondas" else []
     numero = lambda x: int(x[0].split("_")[1].split(".")[0])
+    if args.lichess:
+        lista += bajar_lista("partidas-lichess") * args.lichess
     val_prof, apartada = None, None
     if args.profundas is not None:
         prof = sorted(bajar_lista("datos-profundos"), key=numero)[-args.profundas - 1:]
@@ -398,6 +401,7 @@ def main():
     ap.add_argument("--medir", type=int, default=0, help="medir el error con las N rondas más nuevas, sin entrenar con ellas")
     ap.add_argument("--profundas", type=int, help="sumar las N rondas profundas más nuevas (0: solo medir con la última)")
     ap.add_argument("--peso-profundas", type=int, default=3)
+    ap.add_argument("--lichess", type=int, default=0)
     ap.add_argument("--neuronas", type=int, default=512)
     ap.add_argument("--salida", default="red_gpu.nnue")
     ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
