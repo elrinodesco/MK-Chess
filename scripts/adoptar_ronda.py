@@ -7,6 +7,7 @@ agrega la versión nueva a data/elo.json (con el ELO medido con reloj) y escribe
 Si quedó sin decidir pero cerca de ganar, escribe "seguir" y deja en tandas_previas.json lo jugado hasta ahora: el banco
 de pruebas juega otra tanda y suma todo (una prueba SPRT sigue hasta decidir), hasta TANDAS tandas. Los errores graves
 también se suman entre tandas, porque la misma red resuelve unos 3 más o menos de una corrida a otra.
+Toda red que termina de medirse, entre o no, queda anotada en data/redes_probadas.json (la página las muestra).
 """
 import json, os, re, sys
 from datetime import datetime, timezone
@@ -30,8 +31,15 @@ if b is not None and p is not None:
         json.dump({**json.load(open(total)), "tandas": ant["tandas"] + 1, "banco": [b, p]}, open(previas, "w"))
         print(f"sin decidir pero cerca: {e:+.1f} ± {err:.1f}, LLR {llr:.2f}, banco base {b}, prueba {p}")
         print("seguir"); sys.exit(0)
+def anotar(adoptada):
+    ruta = "data/redes_probadas.json"
+    l = json.load(open(ruta)) if os.path.exists(ruta) else []
+    l.append({"fecha": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "red": ronda, "elo": e, "error": err,
+              "partidas": n, "adoptada": adoptada})
+    open(ruta, "w").write("[\n" + ",\n".join(json.dumps(r) for r in l[-500:]) + "\n]\n")
 if dec != "MEJORA" or b is None or p is None or p < b:
-    print(f"no se adopta: {e:+.1f} ± {err:.1f} ({dec}), banco base {b}, prueba {p}"); sys.exit(0)
+    print(f"no se adopta: {e:+.1f} ± {err:.1f} ({dec}), banco base {b}, prueba {p}"); anotar(False); sys.exit(0)
+anotar(True)
 ruta = "data/elo.json"
 d = json.load(open(ruta, encoding="utf-8"))
 ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -5,6 +5,7 @@ data/*.bin
 __pycache__/
 site/mkchess.wasm
 site/elo.json
+site/redes_probadas.json
 site/weights.txt
 site/elo_externo.json
 site/niveles.json

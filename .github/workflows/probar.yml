@@ -125,7 +125,7 @@ jobs:
           p=$(head -1 banco/banco_prueba.txt | cut -d' ' -f2 | cut -d/ -f1)
           echo "BANCO base $(head -1 banco/banco_base.txt | cut -d' ' -f2), prueba $(head -1 banco/banco_prueba.txt | cut -d' ' -f2)"
           if [ "$p" -lt "$b" ]; then echo "BANCO: la prueba resuelve menos errores graves que la base → NO ENTRA aunque gane partidas"; fi
-      # red de una ronda de Entrenar descartada a nodos fijos (rama prueba/ronda-N): si con reloj le gana a main
+      # red nueva de "Entrenar la red larga" (rama prueba/ronda-N): si con reloj le gana a main
       # y no empeora el banco, pasa a ser la red de main; la rama se borra siempre
       - name: Adoptar la red de la ronda
         if: startsWith(github.ref_name, 'prueba/ronda-')
@@ -153,7 +153,12 @@ jobs:
             if grep -qx adoptar ../adopcion.txt; then
               git show FETCH_HEAD:red.nnue > red.nnue
               git add red.nnue data/elo.json
-              git commit -qm "Red de la ronda ${R#prueba/ronda-}: aprobada con reloj ($(grep ADOPTADA ../adopcion.txt))"
+              MENSAJE="Red de la ronda ${R#prueba/ronda-}: aprobada con reloj ($(grep ADOPTADA ../adopcion.txt))"
+            else
+              MENSAJE="Red de la ronda ${R#prueba/ronda-}: probada con reloj, no entra"
+            fi
+            [ -f data/redes_probadas.json ] && git add data/redes_probadas.json
+            if git commit -qm "$MENSAJE"; then
               for i in 1 2 3 4; do git pull --rebase -q && git push -q && break; sleep 5; done
             fi
           else

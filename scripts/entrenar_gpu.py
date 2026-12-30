@@ -13,6 +13,10 @@ Opciones:
   --rondas N       cuántos archivos de partidas a 5.000 nodos sumar con --datos todos (por defecto 40)
   --medir N        aparta enteras las N rondas más nuevas para medir el error. Es la medida que acompaña a la fuerza
                    real: con partidas viejas mezcladas, una red puede bajar el error y jugar peor
+  --profundas N    con --datos rondas, suma las N rondas más nuevas vueltas a evaluar con búsquedas largas
+                   (datos-profundos.yml), que tienen menos ruido. La más nueva de todas se aparta para medir
+  --peso-profundas K  cuántas veces se repite cada una (por defecto 3)
+  --lichess K      suma las posiciones de las partidas del bot en Lichess, repetidas K veces (0: no se usan)
   --neuronas N     neuronas por lado (por defecto 512; el motor acepta hasta 512)
   --salida F       archivo de la red (por defecto red_gpu.nnue)
   --max N          posiciones en memoria como máximo (cada millón ocupa ~72 MB; con 4 GB de RAM usar 10000000)
@@ -116,18 +120,28 @@ def cargar_directo(lista, maximo):
 
 
 def cargar(args):
-    """Devuelve (posiciones para entrenar, posiciones apartadas para medir o None)."""
+    """Devuelve (posiciones para entrenar, apartadas para medir o None, profundas apartadas para medir o None)."""
     lista = bajar_lista("datos-profundos") if args.datos != "rondas" else []
+    numero = lambda x: int(x[0].split("_")[1].split(".")[0])
+    if args.lichess:
+        lista += bajar_lista("partidas-lichess") * args.lichess
+    val_prof, apartada = None, None
+    if args.profundas is not None:
+        prof = sorted(bajar_lista("datos-profundos"), key=numero)[-args.profundas - 1:]
+        apartada = numero(prof[-1])        # esa ronda tampoco se usa para entrenar en su versión corta
+        val_prof = cargar_directo(prof[-1:], 10_000_000)[::3].copy()
+        lista += prof[:-1] * args.peso_profundas
     val = None
     if args.datos != "profundos":
-        rondas = sorted(bajar_lista("datos-red", args.hasta, args.saltar), key=lambda x: int(x[0].split("_")[1].split(".")[0]))
+        rondas = sorted(bajar_lista("datos-red", args.hasta, args.saltar), key=numero)
+        rondas = [x for x in rondas if numero(x) != apartada]
         if args.medir:
             print(f"para medir: las {args.medir} rondas más nuevas", flush=True)
             val = cargar_directo(rondas[-args.medir:], 20_000_000)[::10].copy()
             rondas = rondas[:-args.medir]
         lista += rondas[-args.rondas:][::-1]
     if args.sin_guardar:
-        return cargar_directo(lista, args.max), val
+        return cargar_directo(lista, args.max), val, val_prof
     archivos = [bajar(n, u) for n, u in lista]
     # se arma de una sola vez (sin copiar dos veces en memoria). Con --max se toma de cada archivo su parte
     # al azar, para PCs con poca memoria RAM
@@ -143,7 +157,7 @@ def cargar(args):
         o += k
         del m
     print(f"{len(d):,} posiciones de {len(archivos)} archivos", flush=True)
-    return d, val
+    return d, val, val_prof
 
 
 def a_tensores(d, dev):
@@ -385,6 +399,9 @@ def main():
     ap.add_argument("--datos", default="profundos", choices=["profundos", "todos", "rondas"])
     ap.add_argument("--rondas", type=int, default=40)
     ap.add_argument("--medir", type=int, default=0, help="medir el error con las N rondas más nuevas, sin entrenar con ellas")
+    ap.add_argument("--profundas", type=int, help="sumar las N rondas profundas más nuevas (0: solo medir con la última)")
+    ap.add_argument("--peso-profundas", type=int, default=3)
+    ap.add_argument("--lichess", type=int, default=0)
     ap.add_argument("--neuronas", type=int, default=512)
     ap.add_argument("--salida", default="red_gpu.nnue")
     ap.add_argument("--max", type=int, default=0, help="posiciones como máximo en memoria (4 GB de RAM: 10000000)")
@@ -403,6 +420,7 @@ def main():
     assert a.neuronas % 16 == 0 and a.neuronas <= 512, "neuronas: múltiplo de 16, como mucho 512"
     assert a.max or not a.sin_guardar, "--sin-guardar necesita --max"
     assert not a.medir or a.datos != "profundos", "--medir necesita rondas: --datos rondas o todos"
+    assert a.profundas is None or (a.datos == "rondas" and a.sin_guardar), "--profundas va con --datos rondas --sin-guardar"
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"usando: {torch.cuda.get_device_name(0) if dev == 'cuda' else 'PROCESADOR (no se encontró placa de video: va a ser lento)'}", flush=True)
     previa = None
@@ -414,7 +432,7 @@ def main():
         a.neuronas = previa["neuronas"]
     a.lr = a.lr or (3e-4 if previa else 1e-3)
     tandas = previa["tandas"] + 1 if previa else 1
-    d, val = cargar(a)
+    d, val, val_prof = cargar(a)
     rng = np.random.default_rng(1)
     if val is None:
         val, d = apartar_medicion(d)
@@ -426,8 +444,14 @@ def main():
         if "opt" in previa and red.capas == ya_tiene:
             opt.load_state_dict(previa["opt"])
         print(f"sigo {'la red de la tanda ' + str(tandas - 1) if tandas > 1 else 'la red del motor'} ({a.neuronas} neuronas): error medición {error_medicion(red, val, dev):.5f}", flush=True)
+    def al_medir():
+        if val_prof is not None:
+            print(f"  error medición con búsquedas largas {error_medicion(red, val_prof, dev):.6f}", flush=True)
+        guardar(red, opt, tandas, a.salida)
+    if val_prof is not None:
+        print(f"  error medición con búsquedas largas, al empezar: {error_medicion(red, val_prof, dev):.6f}", flush=True)
     maestra, horas = preparar_maestra(a, d, val, dev, rng) if a.maestra else (None, a.horas)
-    entrenar(red, opt, d, val, dev, horas, a.lr, a.lote, rng, lambda: guardar(red, opt, tandas, a.salida),
+    entrenar(red, opt, d, val, dev, horas, a.lr, a.lote, rng, al_medir,
              maestra, a.peso_maestra)
     guardar(red, opt, tandas, a.salida)
     print(f"LISTO: {a.salida}. Subí ese archivo al chat del proyecto.")

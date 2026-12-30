@@ -201,8 +201,9 @@ async function mostrarElo() {
   if (d && d.versiones && d.versiones.length) {
     const v = d.versiones[d.versiones.length - 1];
     $("sElo").textContent = Math.round(v.elo); $("sVer").textContent = "v" + v.version;
-    let n = 0; for (let i = (d.rondas || []).length - 1; i >= 0 && !d.rondas[i].aceptada; i--) n++;
-    $("sinMejora").innerHTML = n >= 12 ? `<b>⚠ Sin mejoras desde v${v.version}:</b> las últimas ${n} rondas se descartaron porque la versión nueva no le ganó a la actual. El entrenamiento sigue jugando y probando.` : "";
+    const dias = (Date.now() - new Date(v.fecha)) / 86400000;
+    const n = ((await leerJson("redes_probadas.json")) || []).filter((r) => new Date(r.fecha) > new Date(v.fecha)).length;
+    $("sinMejora").innerHTML = dias >= 2 && n ? `<b>⚠ Sin mejoras desde v${v.version}</b> (hace ${Math.round(dias)} días): se ${n === 1 ? "probó 1 red nueva" : `probaron ${n} redes nuevas`} y ninguna le ganó a la actual. El entrenamiento sigue jugando y probando.` : "";
   }
 }
 mostrarElo(); setInterval(mostrarElo, 60000);

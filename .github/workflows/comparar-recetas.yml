@@ -3,20 +3,18 @@
 # mezcla se equivoca menos que la red de main en rondas que ninguna vio, va a una rama prueba/ronda-N: el banco de
 # pruebas (probar.yml) la mide con reloj contra main y la adopta sola si gana sin empeorar los errores graves.
 # Aunque no gane, la tanda siguiente sigue desde la mezcla (si se equivoca menos que main): así el avance se acumula.
-# Corre cada 6 horas. Las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue y mezcla.nnue).
+# La lanza la cadena de rondas (entrenar.yml) cada unas 6 horas. Las redes quedan en el release redes-gpu (receta_<corrida>_<número>.nnue y mezcla.nnue).
 name: Entrenar la red larga
 
 on:
-  schedule:
-    - cron: "10 1,7,13,19 * * *"
-  workflow_dispatch:
+  workflow_dispatch:       # la lanza sola cada ronda de Entrenar cuando pasaron 5 horas y media de la anterior
     inputs:
       horas:
         description: "Horas de entrenamiento (hasta 5)"
         default: "4.5"
       comunes:
         description: "Opciones de scripts/entrenar_gpu.py iguales para todas"
-        default: "--datos rondas --medir 4 --rondas 40 --sin-guardar --max 110000000 --lr 0.0005"
+        default: "--datos rondas --medir 4 --rondas 40 --sin-guardar --lichess 3 --max 110000000 --lr 0.0005"
       recetas:
         description: "Lista JSON con las opciones propias de cada una (como mucho 4)"
         default: '["", "--rondas 22 --lr 0.0003", "--rondas 30 --lr 0.0004"]'
@@ -48,7 +46,7 @@ jobs:
         receta: ${{ fromJSON(inputs.recetas || '["", "--rondas 22 --lr 0.0003", "--rondas 30 --lr 0.0004"]') }}
     env:
       HORAS: ${{ inputs.horas || '4.5' }}
-      COMUNES: ${{ inputs.comunes || '--datos rondas --medir 4 --rondas 40 --sin-guardar --max 110000000 --lr 0.0005' }}
+      COMUNES: ${{ inputs.comunes || '--datos rondas --medir 4 --rondas 40 --sin-guardar --lichess 3 --max 110000000 --lr 0.0005' }}
       RECETA: ${{ matrix.receta }}
       NOMBRE: receta_${{ github.run_id }}_${{ strategy.job-index }}
     steps:
@@ -73,7 +71,7 @@ jobs:
   juntar:
     needs: entrenar
     # si alguna receta falló, se juntan las que terminaron
-    if: "!cancelled() && (github.event_name == 'schedule' || inputs.juntar)"
+    if: "!cancelled() && inputs.juntar"
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

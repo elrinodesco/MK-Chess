@@ -472,8 +472,14 @@
       <p class="nota" id="nota" style="margin-top:8px">Cargando datos…</p>
     </section>
     <section class="panel">
-      <h2>Últimas rondas de entrenamiento</h2>
-      <table><thead><tr><th>Fecha</th><th>Partidas de prueba</th><th>Diferencia medida</th><th>Resultado</th></tr></thead><tbody id="rondas"></tbody></table>
+      <h2>Últimas redes probadas</h2>
+      <p class="nota">Cada red nueva juega con reloj contra la actual y solo entra si le gana.</p>
+      <table><thead><tr><th>Fecha</th><th>Partidas de prueba</th><th>Diferencia medida</th><th>Resultado</th></tr></thead><tbody id="probadas"></tbody></table>
+    </section>
+    <section class="panel">
+      <h2>Últimas rondas de partidas</h2>
+      <p class="nota">El motor juega contra sí mismo y de esas partidas aprenden las redes nuevas.</p>
+      <table><thead><tr><th>Fecha</th><th>Partidas jugadas</th></tr></thead><tbody id="rondas"></tbody></table>
     </section>
   </div>
 </section>
