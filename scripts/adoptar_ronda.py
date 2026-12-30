@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Adopta la red de una ronda que el match a nodos fijos había descartado, si con reloj le ganó a main.
 
-uso: adoptar_ronda.py <resumen.txt> <ronda> <banco_base.txt> <banco_prueba.txt>
+uso: adoptar_ronda.py <resumen.txt> <ronda> <banco_base.txt> <banco_prueba.txt> <total.json> <tandas_previas.json>
 Lee la línea RESULTADO del banco de pruebas: si la prueba MEJORA y el banco de errores graves no empeora,
 agrega la versión nueva a data/elo.json (con el ELO medido con reloj) y escribe "adoptar" en la salida.
+Si quedó sin decidir pero cerca de ganar, escribe "seguir" y deja en tandas_previas.json lo jugado hasta ahora: el banco
+de pruebas juega otra tanda y suma todo (una prueba SPRT sigue hasta decidir), hasta TANDAS tandas. Los errores graves
+también se suman entre tandas, porque la misma red resuelve unos 3 más o menos de una corrida a otra.
 """
-import json, re, sys
+import json, os, re, sys
 from datetime import datetime, timezone
 
-resumen, ronda, bb, bp = sys.argv[1:5]
+TANDAS, CERCA = 3, 1.0      # tandas como mucho, y LLR desde el que vale la pena seguir (gana con 2,94)
+resumen, ronda, bb, bp, total, previas = sys.argv[1:7]
 t = open(resumen).read()
 m = re.search(r"RESULTADO prueba contra base: ([-+\d.]+) ± ([\d.]+) ELO en (\d+) partidas.*→ (.+)", t)
 if not m:
@@ -18,8 +22,16 @@ def resueltas(f):
     try: return int(open(f).readline().split()[1].split("/")[0])
     except Exception: return None
 b, p = resueltas(bb), resueltas(bp)
+ant = json.load(open(previas)) if os.path.exists(previas) else {"tandas": 0, "banco": [0, 0]}
+if b is not None and p is not None:
+    b, p = b + ant["banco"][0], p + ant["banco"][1]
+    llr = float(re.search(r"LLR ([-\d.]+)", t)[1])
+    if dec == "sin decidir" and llr >= CERCA and ant["tandas"] + 1 < TANDAS:
+        json.dump({**json.load(open(total)), "tandas": ant["tandas"] + 1, "banco": [b, p]}, open(previas, "w"))
+        print(f"sin decidir pero cerca: {e:+.1f} ± {err:.1f}, LLR {llr:.2f}, banco base {b}, prueba {p}")
+        print("seguir"); sys.exit(0)
 if dec != "MEJORA" or b is None or p is None or p < b:
-    print(f"no se adopta: {e:+.1f} ± {err:.1f} ({dec}), banco {b} contra {p}"); sys.exit(0)
+    print(f"no se adopta: {e:+.1f} ± {err:.1f} ({dec}), banco base {b}, prueba {p}"); sys.exit(0)
 ruta = "data/elo.json"
 d = json.load(open(ruta, encoding="utf-8"))
 ahora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

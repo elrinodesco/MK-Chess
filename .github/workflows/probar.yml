@@ -98,7 +98,7 @@ jobs:
     # el resultado de las partidas se muestra aunque el banco haya fallado
     if: always() && needs.jugar.result == 'success'
     runs-on: ubuntu-24.04
-    permissions: { contents: write }
+    permissions: { contents: write, actions: write }
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: "res-*", path: res }
@@ -107,7 +107,17 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: banco, path: banco }
-      - run: python3 motores/sprt.py sumar res | tee resumen.txt
+      # si es la segunda o tercera tanda de una ronda, se suma lo que ya se jugó
+      - if: startsWith(github.ref_name, 'prueba/ronda-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/contents/scripts/tandas_previas.json?ref=${{ github.sha }}" -H "Accept: application/vnd.github.raw" > previas.json; then
+            cp previas.json res/previas.json
+          else
+            rm -f previas.json
+          fi
+      - run: python3 motores/sprt.py sumar res total.json | tee resumen.txt
       - name: Banco de errores graves
         if: needs.banco.result == 'success'
         run: |
@@ -129,10 +139,19 @@ jobs:
           BASE=$(git show FETCH_HEAD:scripts/base_prueba.txt | head -1)
           if git diff --quiet $BASE HEAD -- red.nnue 2>/dev/null; then
             touch ../banco/banco_base.txt ../banco/banco_prueba.txt 2>/dev/null || true
-            python3 ../motores/adoptar_ronda.py ../resumen.txt ${R#prueba/ronda-} ../banco/banco_base.txt ../banco/banco_prueba.txt | tee ../adopcion.txt
+            python3 ../motores/adoptar_ronda.py ../resumen.txt ${R#prueba/ronda-} ../banco/banco_base.txt ../banco/banco_prueba.txt ../total.json ../previas.json | tee ../adopcion.txt
+            git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if grep -qx seguir ../adopcion.txt; then
+              git checkout -q -B otra FETCH_HEAD
+              cp ../previas.json scripts/tandas_previas.json
+              git add -f scripts/tandas_previas.json
+              git commit -qm "Falta decidir: otra tanda de partidas"
+              # esto corta la corrida de ahora, que ya terminó su trabajo (son del mismo grupo)
+              if git push -q origin "HEAD:$R" && gh workflow run probar.yml -R ${{ github.repository }} --ref "$R"; then exit 0; fi
+              echo "no se pudo seguir: la prueba queda como está"; git checkout -q main
+            fi
             if grep -qx adoptar ../adopcion.txt; then
               git show FETCH_HEAD:red.nnue > red.nnue
-              git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git add red.nnue data/elo.json
               git commit -qm "Red de la ronda ${R#prueba/ronda-}: aprobada con reloj ($(grep ADOPTADA ../adopcion.txt))"
               for i in 1 2 3 4; do git pull --rebase -q && git push -q && break; sleep 5; done
