@@ -125,12 +125,14 @@ def estadistica(pares, elo0=0.0, elo1=5.0):
             "decision": "MEJORA" if llr >= 2.94 else "NO MEJORA" if llr <= -2.94 else "sin decidir"}
 
 
-def sumar(carpeta):
+def sumar(carpeta, total=None):
     pares, wdl = [0] * 5, [0] * 3
     for f in glob.glob(os.path.join(carpeta, "**", "*.json"), recursive=True):
         d = json.load(open(f))
         pares = [a + b for a, b in zip(pares, d["pares"])]
         wdl = [a + b for a, b in zip(wdl, d["wdl"])]
+    if total:       # para seguir la prueba con otra tanda (ver adoptar_ronda.py)
+        json.dump({"pares": pares, "wdl": wdl}, open(total, "w"))
     r = estadistica(pares)
     if not r:
         print("sin partidas"); return
@@ -146,4 +148,4 @@ if __name__ == "__main__":
         jugar(sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5]), sys.argv[6],
               int(sys.argv[7]) if len(sys.argv) > 7 else 2)
     elif sys.argv[1] == "sumar":
-        sumar(sys.argv[2])
+        sumar(*sys.argv[2:4])
