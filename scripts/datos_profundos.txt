@@ -4,6 +4,6 @@
 # maquinas: cuántas rondas se procesan a la vez (una por máquina; el entrenamiento normal usa las otras)
 # segundos: tiempo máximo por máquina
 nodos=60000
-maquinas=8
+maquinas=6
 segundos=18000
-tanda=2
+tanda=3
