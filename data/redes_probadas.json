@@ -41,5 +41,6 @@
 {"fecha": "2026-12-30T11:48:51Z", "red": "52719607569", "elo": -4.5, "error": 6.2, "partidas": 3140, "adoptada": false},
 {"fecha": "2026-12-30T13:27:43Z", "red": "52706400890", "elo": 2.2, "error": 4.3, "partidas": 6310, "adoptada": false},
 {"fecha": "2026-12-30T15:05:30Z", "red": "52755655572", "elo": -3.6, "error": 6.3, "partidas": 3130, "adoptada": false},
-{"fecha": "2026-12-30T19:12:23Z", "red": "52791336710", "elo": -2.2, "error": 6.4, "partidas": 3144, "adoptada": false}
+{"fecha": "2026-12-30T19:12:23Z", "red": "52791336710", "elo": -2.2, "error": 6.4, "partidas": 3144, "adoptada": false},
+{"fecha": "2026-12-31T02:12:59Z", "red": "52827251155", "elo": 6.4, "error": 4.4, "partidas": 6272, "adoptada": false}
 ]
