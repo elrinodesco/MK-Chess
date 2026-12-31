@@ -44,6 +44,28 @@ jobs:
             BOT*) echo "Ya es una cuenta BOT." ;;
             *) curl -sf -X POST -H "Authorization: Bearer $TOKEN" https://lichess.org/api/bot/account/upgrade && echo "Cuenta convertida en BOT." || { echo "No se pudo convertir (¿la cuenta ya jugó partidas?)"; exit 1; } ;;
           esac
+      # tablas de finales de hasta 5 piezas (Syzygy): salen solo de las reglas, calculando todas las posiciones
+      # posibles hasta el final. Con 5 piezas o menos el bot juega la jugada exacta al instante.
+      - name: Tablas de finales (guardadas entre tandas)
+        if: steps.tok.outputs.hay == 'si'
+        uses: actions/cache@v4
+        with:
+          path: syzygy
+          key: syzygy-345-v1
+      - name: Bajar las tablas de finales si faltan
+        if: steps.tok.outputs.hay == 'si'
+        run: |
+          mkdir -p syzygy
+          if [ "$(ls syzygy | grep -c '\.rtb[wz]$')" -lt 290 ]; then
+            for url in https://tablebase.lichess.ovh/tables/standard/3-4-5/ \
+                       https://tablebase.lichess.ovh/tables/standard/3-4-5-wdl/ \
+                       https://tablebase.lichess.ovh/tables/standard/3-4-5-dtz/ \
+                       http://tablebase.sesse.net/syzygy/3-4-5/; do
+              [ "$(ls syzygy | grep -c '\.rtb[wz]$')" -ge 290 ] && break
+              timeout 1200 wget -q -r -np -nd -nc -l1 -e robots=off -A '*.rtbw,*.rtbz' -P syzygy "$url" || true
+            done
+          fi
+          echo "tablas de finales: $(ls syzygy | grep -c '\.rtbw$') de resultado, $(ls syzygy | grep -c '\.rtbz$') de distancia ($(du -sh syzygy | cut -f1))"
       - name: Preparar lichess-bot
         if: steps.tok.outputs.hay == 'si'
         env:
@@ -111,8 +133,24 @@ jobs:
           c["engine"]["name"] = "mkchess"
           c["engine"]["working_dir"] = os.path.abspath(".")   # ahí están red.nnue y weights.txt
           c["engine"]["ponder"] = True   # piensa en el tiempo del rival (go ponder / ponderhit)
-          # todos los núcleos de la máquina (Lazy SMP) y 1 GB de tabla (la máquina tiene 16 GB)
-          c["engine"]["uci_options"] = {"Hash": 1024, "Threads": os.cpu_count() or 1}
+          # todos los núcleos de la máquina (Lazy SMP) y 4 GB de tabla (la máquina tiene 16 GB)
+          c["engine"]["uci_options"] = {"Hash": 4096, "Threads": os.cpu_count() or 1}
+          # libro de aperturas propio: posiciones que la búsqueda del motor ya pensó a fondo (30 s, ver libro.yml y
+          # scripts/libro_propio.py). Nada de libros humanos. Juega esas jugadas al instante y ahorra reloj.
+          import subprocess
+          if os.path.exists("data/libro_propio.txt"):
+              subprocess.run(["python3", "scripts/libro_propio.py", "armar", "data/libro_propio.txt", "libro.bin"], check=False)
+          if os.path.exists("libro.bin") and os.path.getsize("libro.bin") > 0:
+              c["engine"]["polyglot"] = {"enabled": True, "book": {"standard": [os.path.abspath("libro.bin")]},
+                                         "min_weight": 1, "selection": "best_move", "max_depth": 20,
+                                         "normalization": "none"}
+          # tablas de finales: con 5 piezas o menos juega la jugada exacta
+          tablas = [f for f in os.listdir("syzygy") if f.endswith(".rtbw")] if os.path.isdir("syzygy") else []
+          if len(tablas) >= 145:
+              c["engine"]["lichess_bot_tbs"]["syzygy"] = {"enabled": True, "paths": [os.path.abspath("syzygy")],
+                                                          "max_pieces": 5, "move_quality": "best"}
+          print(f"libro propio: {os.path.getsize('libro.bin') // 16 if os.path.exists('libro.bin') else 0} posiciones; "
+                f"tablas de finales: {'sí' if len(tablas) >= 145 else 'no'} ({len(tablas)})")
           # no se rinde nunca: juega hasta el final (el rival puede equivocarse y la partida completa sirve para aprender)
           c["engine"]["draw_or_resign"]["resign_enabled"] = False
           # las tablas de fábrica de lichess-bot quedan apagadas (ver la regla de tablas más arriba)

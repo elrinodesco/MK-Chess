@@ -1,0 +1,2 @@
+# Libro de aperturas propio: jugadas elegidas por la búsqueda de MK Chess (scripts/libro_propio.py)
+# clave;fen;jugada;ms;version_red;fecha
