@@ -26,7 +26,7 @@ namespace Search {
 AJUSTE(rfp_margen, 79, 30, 160, 6);
 AJUSTE(rfp_mejora, 22, 0, 60, 4);
 AJUSTE(rfp_prof, 2, 1, 12, 0.5);
-AJUSTE(nula_base, 3, 1, 6, 0.4);
+AJUSTE(nula_base, 4, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
 AJUSTE(nula_div_eval, 200, 80, 400, 15);
 AJUSTE(razor_margen, 900, 100, 2000, 25);
@@ -55,20 +55,20 @@ AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revi
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
 // interruptores de lo que se está midiendo (0 = apagado)
-AJUSTE(x_corte, 0, 0, 3, 1);        // A: nodos donde se espera un corte: reducir más
+AJUSTE(x_corte, 1, 0, 3, 1);        // A: nodos donde se espera un corte: reducir más
 AJUSTE(x_see_q, 0, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
 AJUSTE(x_hist, 0, 0, 20000, 500);   // C: podar jugadas tranquilas con mal historial
-AJUSTE(x_fut, 0, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
+AJUSTE(x_fut, 6, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
 AJUSTE(x_fut_m, 100, 20, 300, 8);
 AJUSTE(x_lmr_c, 0, 0, 2, 1);        // E: reducir también las capturas tardías
 AJUSTE(x_corr, 0, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
-AJUSTE(x_amen, 0, 0, 1, 1);         // G: historial según si origen y destino están atacados
-AJUSTE(x_hondo, 0, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
+AJUSTE(x_amen, 1, 0, 1, 1);         // G: historial según si origen y destino están atacados
+AJUSTE(x_hondo, 40, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
 AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia de 4 plies antes
-AJUSTE(x_orden, 0, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
-AJUSTE(x_jaque, 0, 0, 1, 1);        // N: no extender siempre al estar en jaque
-AJUSTE(x_qcorr, 0, 0, 1, 1);        // W: en la búsqueda de capturas, evaluación corregida y ajustada con la tabla
-AJUSTE(x_pvtt, 0, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
+AJUSTE(x_orden, 1, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
+AJUSTE(x_jaque, 1, 0, 1, 1);        // N: no extender siempre al estar en jaque
+AJUSTE(x_qcorr, 1, 0, 1, 1);        // W: en la búsqueda de capturas, evaluación corregida y ajustada con la tabla
+AJUSTE(x_pvtt, 1, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
 
 static void init_lmr();
 
