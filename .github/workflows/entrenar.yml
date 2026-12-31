@@ -29,7 +29,7 @@ jobs:
       maquinas: ${{ steps.cuantas.outputs.maquinas }}
     steps:
       # GitHub da 20 máquinas a la vez para todo el repositorio. Si las partidas de entrenamiento piden más de
-      # las que quedan, forman fila y las pruebas de los PR esperan detrás. Se piden hasta 16, contando las
+      # las que quedan, forman fila y las pruebas de los PR esperan detrás. Se piden hasta 7 (el resto queda para medir mejoras de la búsqueda: enero de 2027), contando las
       # que ya usan o esperan los otros trabajos y dejando 2 libres además de la propia, para que el bot de Lichess no espere (como mínimo 2).
       - id: cuantas
         env:
@@ -43,7 +43,7 @@ jobs:
               OCUPADAS=$((OCUPADAS + n))
             done
           done
-          N=$((17 - OCUPADAS)); [ $N -gt 16 ] && N=16; [ $N -lt 2 ] && N=2
+          N=$((17 - OCUPADAS)); [ $N -gt 7 ] && N=7; [ $N -lt 2 ] && N=2
           echo "otros trabajos usan o esperan $OCUPADAS máquinas; esta ronda usa $N"
           echo "maquinas=[$(seq -s, 1 $N)]" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4

@@ -68,6 +68,11 @@ AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia
 AJUSTE(x_orden, 1, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
 AJUSTE(x_jaque, 1, 0, 1, 1);        // N: no extender siempre al estar en jaque
 AJUSTE(x_qcorr, 1, 0, 1, 1);        // W: en la búsqueda de capturas, evaluación corregida y ajustada con la tabla
+AJUSTE(x_cota, 1, 0, 1, 1);         // lo podado en capturas y por futilidad cuenta en la cota que se devuelve
+AJUSTE(x_rfp_medio, 0, 0, 1, 1);    // la poda inversa devuelve un punto medio entre la evaluación y beta
+AJUSTE(x_iir, 0, 0, 1, 1);          // donde se espera un corte y la tabla sabe poco, buscar una menos
+AJUSTE(x_premio, 0, 0, 1, 1);       // si la tabla ya corta, premiar también la jugada tranquila guardada
+AJUSTE(x_hist_ev, 0, 0, 40, 2);     // premiar la jugada anterior según cuánto cambió la evaluación
 AJUSTE(x_pvtt, 1, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
 
 static void init_lmr();
@@ -186,6 +191,7 @@ struct Hilo {
     int corr_hist[2][CORR_N];
     int corr_piezas[2][2][CORR_N];              // por las piezas (sin peones) de cada color
     int corr_cont[2][12 * 64][12 * 64];         // por las dos jugadas anteriores
+    Move tranquila[MAX_PLY + 2] = {};           // la jugada hecha en cada ply, si fue tranquila
     U64 amenaza[MAX_PLY + 2];                   // casillas atacadas por el rival en cada ply
     void limpiar() {
         std::memset(history_tbl, 0, sizeof(history_tbl));
@@ -531,7 +537,12 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
             int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
             if (is_promo(m)) gain += 800;
-            if (stand + gain + qs_delta <= alpha) continue;  // poda delta
+            if (stand + gain + qs_delta <= alpha) {          // poda delta
+                // sin esto se devolvía "stand" como si la captura no existiera: la jugada anterior parecía
+                // ganar una pieza que en realidad se recaptura, y ese valor falso quedaba en la tabla
+                if (x_cota) best = std::max(best, stand + gain + qs_delta);
+                continue;
+            }
         }
         if (x_qcorr) th->ply_pt[ply] = pieza_destino(pos, m);
         if (!pos.do_legal(m)) continue;
@@ -595,8 +606,15 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     int tt_flag = hit ? int(e->flag) : int(TT_NONE);
     if (hit && !pv_node && e->depth >= depth) {
         int s = from_tt(e->score, ply);
-        if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha))
+        if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha)) {
+            if (x_premio && s >= beta && tt_move != NO_MOVE && !is_capture(tt_move) && !is_promo(tt_move) && pos.board[move_from(tt_move)] != NO_PIECE) {
+                if (x_amen) th->amenaza[ply] = atacadas_por_rival(pos);
+                int bonus = std::min(depth * depth * hist_mult, hist_max) / 2;
+                update_history(pos.side, tt_move, bonus, ply);
+                update_cont(ply, pieza_destino(pos, tt_move), bonus);
+            }
             return s;
+        }
     }
 
     int eval, raw_eval = 0;
@@ -611,17 +629,23 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 eval = s;
         }
     }
+    // la jugada anterior del rival fue buena si nuestra evaluación bajó (y al revés)
+    if (x_hist_ev && !in_check && excl == NO_MOVE && ply >= 1 && th->tranquila[ply - 1] != NO_MOVE && th->static_eval[ply - 1] != -INF) {
+        int dif = std::clamp(-(th->static_eval[ply] + th->static_eval[ply - 1]) * x_hist_ev, -1500, 1500);
+        update_history(pos.side ^ 1, th->tranquila[ply - 1], dif, ply - 1);
+    }
     bool improving = !in_check && ply >= 2 && th->static_eval[ply] > th->static_eval[ply - 2];
     th->killers[ply + 1][0] = th->killers[ply + 1][1] = NO_MOVE;
 
     if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
         if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
-            return eval;
+            return x_rfp_medio ? (eval + beta) / 2 : eval;
         // jugada nula
         if (allow_null && depth >= 3 && eval >= beta && th->static_eval[ply] >= beta) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
+            th->tranquila[ply] = NO_MOVE;
             pos.do_null();
             int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false, !corte);
             pos.undo_null();
@@ -659,6 +683,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
     if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
+    else if (x_iir && corte && depth >= 7 && excl == NO_MOVE && tt_depth + 4 <= depth) depth--;
 
     MoveList list;
     pos.generate(list, false);
@@ -685,7 +710,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (quiet && !pv_node && (x_see_q || x_hist || x_fut)) {
                 int st = quiet_stat(pos, m, ply);
                 int dr = std::max(0, depth - 1 - LMR[std::min(depth, 63)][std::min(legal + 1, 63)] + st / lmr_hist_div);
-                if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr <= alpha) continue;
+                if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr <= alpha) {
+                    if (x_cota) best = std::max(best, th->static_eval[ply] + fut_base + x_fut_m * dr);
+                    continue;
+                }
                 if (x_hist && depth <= 5 && st < -x_hist * depth) continue;
                 if (x_see_q && dr <= 8 && see(pos, m) < -x_see_q * dr) continue;
             }
@@ -715,6 +743,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         int pt = pieza_destino(pos, m);
         int stat = quiet ? quiet_stat(pos, m, ply) : 0;
         th->ply_pt[ply] = pt;
+        th->tranquila[ply] = quiet ? m : NO_MOVE;
         uint64_t nodos_antes = th->nodes;
         if (!pos.do_legal(m)) continue;
         legal++;
@@ -741,7 +770,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_pvtt && tt_flag == TT_EXACT) r -= x_pvtt;
                 r -= stat / lmr_hist_div;
                 r = std::clamp(r, 0, new_depth - 1);
-            } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2) {
+            } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2 && (x_lmr_c == 1 || list.scores[i] < 0)) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)] - 1;
                 if (list.scores[i] < 0) r++;
                 if (corte) r++;
