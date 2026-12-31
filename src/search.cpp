@@ -54,6 +54,21 @@ AJUSTE(probcut_margen, 200, 80, 400, 15);
 AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
+// interruptores de lo que se está midiendo (0 = apagado)
+AJUSTE(x_corte, 0, 0, 3, 1);        // A: nodos donde se espera un corte: reducir más
+AJUSTE(x_see_q, 0, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
+AJUSTE(x_hist, 0, 0, 20000, 500);   // C: podar jugadas tranquilas con mal historial
+AJUSTE(x_fut, 0, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
+AJUSTE(x_fut_m, 100, 20, 300, 8);
+AJUSTE(x_lmr_c, 0, 0, 2, 1);        // E: reducir también las capturas tardías
+AJUSTE(x_corr, 0, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
+AJUSTE(x_amen, 0, 0, 1, 1);         // G: historial según si origen y destino están atacados
+AJUSTE(x_hondo, 0, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
+AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia de 4 plies antes
+AJUSTE(x_orden, 0, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
+AJUSTE(x_jaque, 0, 0, 1, 1);        // N: no extender siempre al estar en jaque
+AJUSTE(x_qcorr, 0, 0, 1, 1);        // W: en la búsqueda de capturas, evaluación corregida y ajustada con la tabla
+AJUSTE(x_pvtt, 0, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
 
 static void init_lmr();
 
@@ -152,9 +167,9 @@ struct Hilo {
     uint64_t nodes = 0;
     int seldepth = 0;
     Move killers[MAX_PLY + 2][2];
-    int history_tbl[2][64][64];
+    int history_tbl[2][4][64][64];
     // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
-    int16_t cont_hist[2][12 * 64][12 * 64];
+    int16_t cont_hist[3][12 * 64][12 * 64];
     // historial de capturas: qué tan seguido una captura (pieza, destino, víctima) produjo un corte
     int capt_hist[12][64][6];
     Move countermove[12 * 64];       // la respuesta que refuto una jugada (pieza+destino)
@@ -169,6 +184,9 @@ struct Hilo {
     uint64_t nodos_raiz[4096];
     // historial de corrección por estructura de peones
     int corr_hist[2][CORR_N];
+    int corr_piezas[2][2][CORR_N];              // por las piezas (sin peones) de cada color
+    int corr_cont[2][12 * 64][12 * 64];         // por las dos jugadas anteriores
+    U64 amenaza[MAX_PLY + 2];                   // casillas atacadas por el rival en cada ply
     void limpiar() {
         std::memset(history_tbl, 0, sizeof(history_tbl));
         std::memset(cont_hist, 0, sizeof(cont_hist));
@@ -177,6 +195,8 @@ struct Hilo {
         std::memset(killers, 0, sizeof(killers));
         std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
         std::memset(corr_hist, 0, sizeof(corr_hist));
+        std::memset(corr_piezas, 0, sizeof(corr_piezas));
+        std::memset(corr_cont, 0, sizeof(corr_cont));
         std::memset(pv_len, 0, sizeof(pv_len));
     }
 };
@@ -201,15 +221,42 @@ static inline int corr_idx(const Position& pos) {
     U64 k = pos.pieces[make_piece(WHITE, PAWN)] * 0x9E3779B97F4A7C15ULL ^ pos.pieces[make_piece(BLACK, PAWN)] * 0xC2B2AE3D27D4EB4FULL;
     return int((k >> 40) & (CORR_N - 1));
 }
-static inline int corregir(const Position& pos, int ev) {
-    int c = ev + th->corr_hist[pos.side][corr_idx(pos)] / CORR_GRANO;
-    return std::clamp(c, -MATE_BOUND + 1, MATE_BOUND - 1);
+static inline int corr_idx_piezas(const Position& pos, int color) {
+    static const U64 K[5] = {0x9E3779B97F4A7C15ULL, 0xC2B2AE3D27D4EB4FULL, 0x165667B19E3779F9ULL, 0xD6E8FEB86659FD93ULL, 0xA0761D6478BD642FULL};
+    U64 k = 0;
+    for (int t = KNIGHT; t <= KING; t++) { k ^= pos.pieces[make_piece(color, t)] * K[t - 1]; k ^= k >> 29; }
+    k *= 0xE7037ED1A0B428DBULL;
+    return int(k >> 50);
 }
-static inline void actualizar_corr(const Position& pos, int depth, int diff) {
-    int& h = th->corr_hist[pos.side][corr_idx(pos)];
+static inline int* corr_de_jugadas(const Position& pos, int ply) {
+    if (ply < 2 || th->ply_pt[ply - 1] < 0 || th->ply_pt[ply - 2] < 0) return nullptr;
+    return &th->corr_cont[pos.side][th->ply_pt[ply - 2]][th->ply_pt[ply - 1]];
+}
+static inline int corregir(const Position& pos, int ev, int ply) {
+    int c = th->corr_hist[pos.side][corr_idx(pos)];
+    if (x_corr & 1) c += (th->corr_piezas[pos.side][0][corr_idx_piezas(pos, 0)] + th->corr_piezas[pos.side][1][corr_idx_piezas(pos, 1)]) * 2 / 3;
+    if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) c += *p * 2 / 3;
+    return std::clamp(ev + c / CORR_GRANO, -MATE_BOUND + 1, MATE_BOUND - 1);
+}
+static inline void sumar_corr(int& h, int depth, int diff) {
     int w = std::min(depth + 1, corr_peso);
     h = (h * (256 - w) + diff * CORR_GRANO * w) / 256;
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
+}
+static inline void actualizar_corr(const Position& pos, int depth, int diff, int ply) {
+    sumar_corr(th->corr_hist[pos.side][corr_idx(pos)], depth, diff);
+    if (x_corr & 1) for (int c = 0; c < 2; c++) sumar_corr(th->corr_piezas[pos.side][c][corr_idx_piezas(pos, c)], depth, diff);
+    if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) sumar_corr(*p, depth, diff);
+}
+// casillas que ataca el rival del que mueve
+static U64 atacadas_por_rival(const Position& pos) {
+    int o = pos.side ^ 1;
+    U64 occ = pos.all(), a = 0, b;
+    for (b = pos.bb(o, PAWN); b; b &= b - 1) a |= PawnAttacks[o][__builtin_ctzll(b)];
+    for (b = pos.bb(o, KNIGHT); b; b &= b - 1) a |= KnightAttacks[__builtin_ctzll(b)];
+    for (b = pos.bb(o, BISHOP) | pos.bb(o, QUEEN); b; b &= b - 1) a |= bishop_attacks(__builtin_ctzll(b), occ);
+    for (b = pos.bb(o, ROOK) | pos.bb(o, QUEEN); b; b &= b - 1) a |= rook_attacks(__builtin_ctzll(b), occ);
+    return a | KingAttacks[pos.king_sq(o)];
 }
 
 using Clock = std::chrono::steady_clock;
@@ -369,10 +416,15 @@ static void update_capt(const Position& pos, Move m, int bonus) {
     int& h = capt_ref(pos, m);
     h += bonus - h * std::abs(bonus) / 16384;
 }
+static inline int& hist_ref(int side, Move m, int ply) {
+    int a = x_amen ? int((th->amenaza[ply] >> move_from(m)) & 1) * 2 + int((th->amenaza[ply] >> move_to(m)) & 1) : 0;
+    return th->history_tbl[side][a][move_from(m)][move_to(m)];
+}
 static int quiet_stat(const Position& pos, Move m, int ply) {
-    int pt = pieza_destino(pos, m), s = th->history_tbl[pos.side][move_from(m)][move_to(m)];
+    int pt = pieza_destino(pos, m), s = hist_ref(pos.side, m, ply);
     if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt];
     if (ply >= 2 && th->ply_pt[ply - 2] >= 0) s += th->cont_hist[1][th->ply_pt[ply - 2]][pt];
+    if (x_cont4 && ply >= 4 && th->ply_pt[ply - 4] >= 0) s += th->cont_hist[2][th->ply_pt[ply - 4]][pt] / 2;
     return s;
 }
 
@@ -385,7 +437,7 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         else if (is_capture(m)) {
             int victim = victima(pos, m);
             int mvv = SEE_V(victim) * 16 + capt_ref(pos, m) / capt_div;
-            s = (see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
+            s = (x_orden || see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
         else if (m == th->killers[ply][0]) s = 90000000;
@@ -405,14 +457,26 @@ static Move pick(MoveList& list, int i) {
     return list.moves[i];
 }
 
-static void update_history(int side, Move m, int bonus) {
-    int& h = th->history_tbl[side][move_from(m)][move_to(m)];
+// como pick, pero las capturas que pierden material se descubren cuando les toca y pasan al final
+static Move elegir(const Position& pos, MoveList& list, int i, Move tt_move) {
+    Move m = pick(list, i);
+    while (x_orden && m != tt_move && is_capture(m) && list.scores[i] >= 95000000 && see(pos, m) < 0) {
+        list.scores[i] -= 200000000;
+        m = pick(list, i);
+    }
+    return m;
+}
+
+static void update_history(int side, Move m, int bonus, int ply) {
+    int& h = hist_ref(side, m, ply);
     h += bonus - h * std::abs(bonus) / 16384;
 }
 static void update_cont(int ply, int pt, int bonus) {
-    for (int k = 0; k < 2; k++) {
-        if (ply - 1 - k < 0 || th->ply_pt[ply - 1 - k] < 0) continue;
-        int16_t& h = th->cont_hist[k][th->ply_pt[ply - 1 - k]][pt];
+    static const int ATRAS[3] = {1, 2, 4};
+    for (int k = 0; k < (x_cont4 ? 3 : 2); k++) {
+        int q = ply - ATRAS[k];
+        if (q < 0 || th->ply_pt[q] < 0) continue;
+        int16_t& h = th->cont_hist[k][th->ply_pt[q]][pt];
         h = int16_t(h + bonus - h * std::abs(bonus) / 16384);
     }
 }
@@ -437,11 +501,18 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     }
     int alpha0 = alpha;
     int best = -INF;
-    int stand = -INF;
+    int stand = -INF, cruda = 0;
     if (!in_check) {
-        stand = hit ? e->eval : Eval::evaluate(pos);
+        cruda = stand = hit ? e->eval : Eval::evaluate(pos);
+        if (x_qcorr) {
+            stand = corregir(pos, cruda, ply);
+            if (hit) {
+                int s = from_tt(e->score, ply);
+                if (std::abs(s) < MATE_BOUND && ((e->flag == TT_LOWER && s > stand) || (e->flag == TT_UPPER && s < stand) || e->flag == TT_EXACT)) stand = s;
+            }
+        }
         if (stand >= beta) {
-            if (!hit) tt_store(pos.key, NO_MOVE, stand, stand, 0, TT_LOWER, ply);
+            if (!hit) tt_store(pos.key, NO_MOVE, stand, cruda, 0, TT_LOWER, ply);
             return stand;
         }
         if (stand > alpha) alpha = stand;
@@ -450,16 +521,19 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     Move best_move = NO_MOVE;
     MoveList list;
     pos.generate(list, !in_check);
-    score_moves(pos, list, hit ? e->move : NO_MOVE, ply);
+    if (x_amen && in_check) th->amenaza[ply] = atacadas_por_rival(pos);
+    Move tt_move = hit ? e->move : NO_MOVE;
+    score_moves(pos, list, tt_move, ply);
     int legal = 0;
     for (int i = 0; i < list.size; i++) {
-        Move m = pick(list, i);
+        Move m = elegir(pos, list, i, tt_move);
         if (!in_check) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
             int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
             if (is_promo(m)) gain += 800;
             if (stand + gain + qs_delta <= alpha) continue;  // poda delta
         }
+        if (x_qcorr) th->ply_pt[ply] = pieza_destino(pos, m);
         if (!pos.do_legal(m)) continue;
         legal++;
         int score = -qsearch(pos, -beta, -alpha, ply + 1);
@@ -476,7 +550,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     }
     if (in_check && legal == 0) return -MATE + ply;
     int flag = best >= beta ? TT_LOWER : best > alpha0 ? TT_EXACT : TT_UPPER;
-    tt_store(pos.key, best_move, best, stand == -INF ? 0 : stand, 0, flag, ply);
+    tt_store(pos.key, best_move, best, cruda, 0, flag, ply);
     return best;
 }
 
@@ -488,7 +562,7 @@ static bool sin_jugadas(Position& pos) {
 }
 
 // ---------------------------------------------------------------- busqueda principal
-static int search(Position& pos, int alpha, int beta, int depth, int ply, bool allow_null) {
+static int search(Position& pos, int alpha, int beta, int depth, int ply, bool allow_null, bool corte) {
     bool pv_node = beta - alpha > 1;
     bool root = ply == 0;
     th->pv_len[ply] = ply;
@@ -503,7 +577,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (ply >= MAX_PLY - 1) return Eval::evaluate(pos);
 
     bool in_check = pos.in_check();
-    if (in_check) depth++;
+    if (in_check && (!x_jaque || depth <= 0)) depth++;
     if (depth <= 0) return qsearch(pos, alpha, beta, ply);
 
     th->nodes++;
@@ -530,7 +604,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     else if (excl != NO_MOVE) eval = th->static_eval[ply];   // misma posición que antes: ya está calculada
     else {
         raw_eval = hit ? e->eval : Eval::evaluate(pos);
-        eval = th->static_eval[ply] = corregir(pos, raw_eval);
+        eval = th->static_eval[ply] = corregir(pos, raw_eval, ply);
         if (hit) {
             int s = from_tt(e->score, ply);
             if ((e->flag == TT_LOWER && s > eval) || (e->flag == TT_UPPER && s < eval) || e->flag == TT_EXACT)
@@ -549,7 +623,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
             pos.do_null();
-            int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false);
+            int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false, !corte);
             pos.undo_null();
             if (stop) return 0;
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
@@ -573,7 +647,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 th->ply_pt[ply] = pieza_destino(pos, m);
                 if (!pos.do_legal(m)) continue;
                 int s = -qsearch(pos, -rbeta, -rbeta + 1, ply + 1);
-                if (s >= rbeta) s = -search(pos, -rbeta, -rbeta + 1, depth - 4, ply + 1, true);
+                if (s >= rbeta) s = -search(pos, -rbeta, -rbeta + 1, depth - 4, ply + 1, true, !corte);
                 pos.undo_move();
                 if (stop) return 0;
                 if (s >= rbeta) {
@@ -588,6 +662,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     MoveList list;
     pos.generate(list, false);
+    if (x_amen) th->amenaza[ply] = atacadas_por_rival(pos);
     score_moves(pos, list, tt_move, ply);
 
     int best = -INF;
@@ -601,12 +676,19 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     int ncapts = 0;
 
     for (int i = 0; i < list.size; i++) {
-        Move m = pick(list, i);
+        Move m = elegir(pos, list, i, tt_move);
         if (root && root_excluir && excluida(m)) continue;
         if (m == excl) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
 
         if (!root && best > -MATE_BOUND && !in_check) {
+            if (quiet && !pv_node && (x_see_q || x_hist || x_fut)) {
+                int st = quiet_stat(pos, m, ply);
+                int dr = std::max(0, depth - 1 - LMR[std::min(depth, 63)][std::min(legal + 1, 63)] + st / lmr_hist_div);
+                if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr <= alpha) continue;
+                if (x_hist && depth <= 5 && st < -x_hist * depth) continue;
+                if (x_see_q && dr <= 8 && see(pos, m) < -x_see_q * dr) continue;
+            }
             if (quiet) {
                 if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
@@ -622,7 +704,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * th->depth_root) {
             int sbeta = tt_score - sing_mult * depth;
             th->excluded[ply] = m;
-            int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false);
+            int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false, corte);
             th->excluded[ply] = NO_MOVE;
             if (stop) return 0;
             if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? 2 : 1;
@@ -646,7 +728,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             score = 0;
             th->pv_len[ply + 1] = ply + 1;
         } else if (legal == 1) {
-            score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
+            score = -search(pos, -beta, -alpha, new_depth, ply + 1, true, !pv_node && !corte);
         } else {
             int r = 0;
             if (depth >= 3 && quiet) {
@@ -655,12 +737,25 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (!improving) r++;
                 if (m == th->killers[ply][0] || m == th->killers[ply][1]) r--;
                 if (gives_check) r--;
+                if (corte) r += x_corte;
+                if (x_pvtt && tt_flag == TT_EXACT) r -= x_pvtt;
                 r -= stat / lmr_hist_div;
                 r = std::clamp(r, 0, new_depth - 1);
+            } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2) {
+                r = LMR[std::min(depth, 63)][std::min(legal, 63)] - 1;
+                if (list.scores[i] < 0) r++;
+                if (corte) r++;
+                if (pv_node) r--;
+                if (gives_check) r--;
+                r = std::clamp(r, 0, std::max(0, new_depth - 1));
             }
-            score = -search(pos, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
-            if (score > alpha && r > 0) score = -search(pos, -alpha - 1, -alpha, new_depth, ply + 1, true);
-            if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true);
+            score = -search(pos, -alpha - 1, -alpha, new_depth - r, ply + 1, true, r > 0 || !corte);
+            if (score > alpha && r > 0) {
+                int nd = new_depth;
+                if (x_hondo && !root) nd += (score > best + x_hondo && r > 1) - (score < best + 8);
+                score = -search(pos, -alpha - 1, -alpha, nd, ply + 1, true, !corte);
+            }
+            if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true, false);
         }
         pos.undo_move();
         if (root) th->nodos_raiz[move_from(m) * 64 + move_to(m)] += th->nodes - nodos_antes;
@@ -686,10 +781,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             th->killers[ply][0] = m;
                         }
                         int bonus = std::min(depth * depth * hist_mult, hist_max);
-                        update_history(pos.side, m, bonus);
+                        update_history(pos.side, m, bonus, ply);
                         update_cont(ply, pt, bonus);
                         for (int q = 0; q < nquiets; q++) {
-                            update_history(pos.side, quiets[q], -bonus);
+                            update_history(pos.side, quiets[q], -bonus, ply);
                             update_cont(ply, quiets_pt[q], -bonus);
                         }
                         if (ply >= 1 && th->ply_pt[ply - 1] >= 0) th->countermove[th->ply_pt[ply - 1]] = m;
@@ -709,7 +804,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (!in_check && (best_move == NO_MOVE || (!is_capture(best_move) && !is_promo(best_move))) &&
         !(flag == TT_LOWER && best <= th->static_eval[ply]) && !(flag == TT_UPPER && best >= th->static_eval[ply]) &&
         std::abs(best) < MATE_BOUND)
-        actualizar_corr(pos, depth, best - th->static_eval[ply]);
+        actualizar_corr(pos, depth, best - th->static_eval[ply], ply);
     tt_store(pos.key, best_move, best, in_check ? 0 : raw_eval, depth, flag, ply);
     return best;
 }
@@ -757,7 +852,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
         int s;
         th->depth_root = depth;
         while (true) {
-            s = search(pos, alpha, beta, depth, 0, false);
+            s = search(pos, alpha, beta, depth, 0, false, false);
             if (stop) break;
             if (s <= alpha) {
                 beta = (alpha + beta) / 2;
@@ -832,7 +927,7 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
         hh.nodes = 0;
         for (auto& row : hh.history_tbl)
             for (auto& r2 : row)
-                for (auto& h : r2) h /= 4;
+                for (auto& r3 : r2) for (auto& h : r3) h /= 4;
     }
 
     SearchResult res;

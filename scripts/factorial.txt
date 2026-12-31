@@ -1,0 +1,21 @@
+# Ideas de búsqueda que se miden a la vez (scripts/factorial.py, .github/workflows/factorial.yml).
+# Cambiar este archivo en una rama claude/** lanza la medición con el motor de esa rama.
+# minutos=100
+# maquinas=12
+corte: x_corte=1
+see_quietas: x_see_q=40
+mal_historial: x_hist=4000
+futilidad_red: x_fut=6
+reducir_capt: x_lmr_c=1
+corr_piezas: x_corr=3
+corr_capturas: x_qcorr=1
+amenazas: x_amen=1
+hondo: x_hondo=40
+cont4: x_cont4=1
+linea_ppal: x_pvtt=1
+orden_vago: x_orden=1
+sin_ext_jaque: x_jaque=1
+nula4: nula_base=4
+singular6: sing_prof=6
+rfp7: rfp_prof=7 rfp_margen=130
+lmr110: lmr_base_x100=110

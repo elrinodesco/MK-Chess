@@ -1,0 +1,63 @@
+# Mide muchas ideas de búsqueda a la vez con las mismas partidas (scripts/factorial.py). Sirve para elegir cuáles
+# valen; lo elegido se confirma después contra main en probar.yml. Cambiar scripts/factorial.txt en una rama la lanza.
+name: Medir ideas de búsqueda
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/factorial.txt"]
+
+concurrency:
+  group: factorial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    outputs:
+      minutos: ${{ steps.o.outputs.minutos }}
+      maquinas: ${{ steps.o.outputs.maquinas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: o
+        run: |
+          echo "minutos=$(sed -n 's/^# minutos=//p' scripts/factorial.txt)" >> "$GITHUB_OUTPUT"
+          echo "maquinas=[$(seq -s, 1 "$(sed -n 's/^# maquinas=//p' scripts/factorial.txt)")]" >> "$GITHUB_OUTPUT"
+          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+          mkdir motor && cp mkchess weights.txt red.nnue motor/
+          ./mkchess aperturas 5000 ${{ github.run_id }} > motor/aperturas.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: motor-factorial, path: motor, retention-days: 2 }
+
+  jugar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: ${{ fromJSON(needs.compilar.outputs.maquinas) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: motor-factorial, path: motor }
+      - run: pip install -q chess==1.10.0
+      - run: |
+          chmod +x motor/mkchess
+          python3 scripts/factorial.py jugar motor/mkchess motor/aperturas.txt scripts/factorial.txt ${{ needs.compilar.outputs.minutos }} fact_${{ matrix.maquina }}.json $(nproc)
+      - uses: actions/upload-artifact@v4
+        with: { name: "fact-${{ matrix.maquina }}", path: "fact_*.json", retention-days: 7 }
+
+  sumar:
+    needs: jugar
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "fact-*", path: res }
+      - run: |
+          pip install -q numpy chess==1.10.0
+          python3 scripts/factorial.py sumar res scripts/factorial.txt | tee r.txt
+          { echo '```'; cat r.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
