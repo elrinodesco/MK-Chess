@@ -1,14 +1,11 @@
 # Ajuste automático de los números de la búsqueda (SPSA, scripts/spsa.py). Cada máquina hace su propia
 # cadena de miles de pares de partidas cortas; al final se promedian y se guardan en
 # scripts/spsa_resultado.json. Los valores nuevos solo se adoptan si después ganan en el banco de pruebas.
-# Cambiar scripts/spsa_tanda.txt en una rama lanza una tanda.
+# Se lanza a mano (workflow_dispatch) sobre la rama; qué se ajusta está en scripts/spsa_tanda.txt.
 name: Ajuste automático (SPSA)
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/**"]
-    paths: ["scripts/spsa_tanda.txt"]
 
 concurrency:
   group: spsa-${{ github.ref }}

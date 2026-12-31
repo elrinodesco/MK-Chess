@@ -1,2 +1,6 @@
 minutos=290
-tanda=1
+tanda=3
+tc=8+0.08
+tasa=0.02
+paso=1.5
+solo=rfp_margen rfp_mejora nula_div_eval razor_margen fut_base x_fut_m see_capt lmr_base_x100 lmr_div_x100 lmr_hist_div asp_delta sing_doble hist_mult hist_max qs_delta corr_peso x_hondo capt_div tiempo_cambio tiempo_caida

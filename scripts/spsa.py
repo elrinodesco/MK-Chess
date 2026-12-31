@@ -17,8 +17,21 @@ import glob, json, math, os, random, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sprt   # mismo manejo de motores y partidas que el banco de pruebas
 
-BASE, INC = 4.0, 0.04      # partidas cortas: muchas más partidas por hora
-R_FINAL = 0.002            # tasa de aprendizaje al final (fishtest)
+def opcion(nombre, si_no):
+    """Lee nombre=valor de scripts/spsa_tanda.txt."""
+    ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spsa_tanda.txt")
+    for l in open(ruta):
+        if l.startswith(nombre + "="):
+            return l.split("=", 1)[1].strip()
+    return si_no
+
+
+BASE, INC = map(float, opcion("tc", "4+0.04").split("+"))   # las cortas eligen podas demasiado agresivas: mejor 8+0.08
+# Tasa de aprendizaje al final. La de fishtest (0,002) es para una sola cadena larga: con cadenas de ~1.500 pares
+# por máquina los números casi no se movían. Al promediar las cadenas se va buena parte del ruido.
+R_FINAL = float(opcion("tasa", "0.002"))
+PASO = float(opcion("paso", "1"))                           # agranda el paso de prueba de todos los números
+SOLO = opcion("solo", "").split()                           # qué números ajustar (vacío: todos)
 A_FRAC = 0.1               # estabilidad al principio
 
 
@@ -35,14 +48,16 @@ def leer_ajustes(motor):
         if len(p) >= 10 and p[0] == "option" and p[3] == "type" and p[4] == "spin" and p[2] not in ("Hash", "Nivel", "Threads"):
             ops.append({"nombre": p[2], "valor": int(p[6]), "min": int(p[8]), "max": int(p[10])})
     m.cerrar()
-    return ops
+    faltan = set(SOLO) - {o["nombre"] for o in ops}
+    assert not faltan, f"números que el motor no tiene: {faltan}"
+    return [o for o in ops if not SOLO or o["nombre"] in SOLO]
 
 
 def pasos_desde_codigo():
     """Paso de prueba de cada número (está en src/search.cpp, en las líneas AJUSTE)."""
     import re
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "search.cpp")).read()
-    return {n: float(p) for n, p in re.findall(r"AJUSTE\((\w+),\s*-?\d+,\s*-?\d+,\s*-?\d+,\s*([\d.]+)\)", src)}
+    return {n: float(p) * PASO for n, p in re.findall(r"AJUSTE\((\w+),\s*-?\d+,\s*-?\d+,\s*-?\d+,\s*([\d.]+)\)", src)}
 
 
 def jugar(motor, ruta_ap, minutos, salida, paralelas):
