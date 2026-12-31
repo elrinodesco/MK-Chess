@@ -38,7 +38,7 @@ AJUSTE(fut_base, 100, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 2, 1, 10, 0.5);
 AJUSTE(see_capt, 60, 40, 200, 8);
-AJUSTE(lmr_base_x100, 50, 0, 150, 6);
+AJUSTE(lmr_base_x100, 25, 0, 150, 6);
 AJUSTE(lmr_div_x100, 228, 150, 350, 10);
 AJUSTE(lmr_hist_div, 7712, 3000, 20000, 600);
 AJUSTE(asp_delta, 24, 8, 60, 3);
@@ -47,7 +47,7 @@ AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 20, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
 AJUSTE(hist_max, 8074, 3000, 16000, 600);
-AJUSTE(qs_delta, 350, 80, 2000, 15);
+AJUSTE(qs_delta, 600, 80, 2000, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
@@ -79,20 +79,34 @@ AJUSTE(x_hist_ev, 0, 0, 40, 2);     // premiar la jugada anterior según cuánto
 AJUSTE(x_pvtt, 1, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
 
 // tercera tanda
-AJUSTE(x_evas, 0, 0, 1, 1);         // en capturas y en jaque: encontrada una defensa, no mirar más tranquilas
+AJUSTE(x_evas, 1, 0, 1, 1);         // en capturas y en jaque: encontrada una defensa, no mirar más tranquilas
 AJUSTE(x_qmax, 0, 0, 10, 1);        // en capturas: mirar solo las primeras N, salvo recapturas
 AJUSTE(x_qmedio, 0, 0, 1, 1);       // en capturas: si ya alcanza sin jugar, devolver un punto medio con beta
 AJUSTE(x_mezcla, 0, 0, 1, 1);       // al cortar, acercar a beta el puntaje de las búsquedas cortas
-AJUSTE(x_alfa, 0, 0, 2, 1);         // encontrada una jugada buena, mirar menos hondo las demás
-AJUSTE(x_retro, 0, 0, 1, 1);        // corregir la profundidad si la reducción anterior resultó mal elegida
+AJUSTE(x_alfa, 1, 0, 2, 1);         // encontrada una jugada buena, mirar menos hondo las demás
+AJUSTE(x_retro, 1, 0, 1, 1);        // corregir la profundidad si la reducción anterior resultó mal elegida
 AJUSTE(x_cortes, 0, 0, 10, 1);      // reducir más si las respuestas del rival ya cortaron más de N veces
-AJUSTE(x_hpeon, 0, 0, 1, 1);        // historial según la estructura de peones
+AJUSTE(x_hpeon, 1, 0, 1, 1);        // historial según la estructura de peones
 AJUSTE(x_pc_chico, 0, 0, 1000, 20); // cortar si la tabla ya supera beta por este margen con casi la misma profundidad
-AJUSTE(x_fallo, 0, 0, 1, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
+AJUSTE(x_fallo, 1, 0, 4, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
 AJUSTE(x_sing_corte, 0, 0, 2, 1);   // la jugada de la tabla no es la única buena y se espera un corte: menos hondo
-AJUSTE(x_ttcapt, 0, 0, 2, 1);       // reducir más las tranquilas si la mejor conocida es una captura
+AJUSTE(x_ttcapt, 1, 0, 2, 1);       // reducir más las tranquilas si la mejor conocida es una captura
 AJUSTE(x_nula_corte, 0, 0, 1, 1);   // jugada nula solo donde se espera un corte
-AJUSTE(x_ttpv, 0, 0, 2, 1);         // recordar en la tabla qué posiciones fueron de la línea principal
+AJUSTE(x_ttpv, 1, 0, 2, 1);         // recordar en la tabla qué posiciones fueron de la línea principal
+
+// cuarta tanda
+AJUSTE(x_tt_corte, 0, 0, 1, 1);     // cortar con la tabla solo si el resultado es el que se esperaba del nodo
+AJUSTE(x_lmr_hist, 0, 0, 1, 1);     // si al buscarla entera la reducida sirve o no, anotarlo en el historial
+AJUSTE(x_bono, 0, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
+AJUSTE(x_castigo, 100, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
+AJUSTE(x_asp_alto, 0, 0, 1, 1);     // en la raíz, si supera la ventana, repetir una menos hondo
+AJUSTE(x_nula_margen, 0, 0, 40, 3); // jugada nula aunque la evaluación quede un poco abajo de beta, si hay profundidad
+AJUSTE(x_lmr2, 0, 0, 1, 1);         // reducir también con profundidad 2, y hasta llegar a la búsqueda de capturas
+AJUSTE(x_sing_neg, 1, 1, 3, 1);     // cuánto menos mirar la jugada de la tabla si no es la única que alcanza beta
+AJUSTE(x_triple, 0, 0, 300, 10);    // tres más hondo si la jugada de la tabla es mejor que todas por este margen
+AJUSTE(x_mejora4, 0, 0, 1, 1);      // si hace 2 plies había jaque, comparar con hace 4 para saber si mejora
+AJUSTE(x_empeora, 0, 0, 1, 1);      // poda inversa con menos margen si al rival le empeoró la evaluación
+AJUSTE(x_raiz, 0, 0, 8, 1);         // historial aparte para las jugadas cerca de la raíz
 
 static void init_lmr();
 
@@ -223,6 +237,7 @@ struct Hilo {
     uint64_t nodos_raiz[4096];
     // historial de corrección por estructura de peones
     int corr_hist[2][CORR_N];
+    int16_t hist_raiz[4][64][64];
     int16_t hist_peon[HPEON_N][12 * 64];
     int cortes[MAX_PLY + 3];                    // cuántas veces cortó cada ply desde la última vez que se lo empezó
     int reduccion[MAX_PLY + 2];                 // cuánto se redujo la jugada hecha en cada ply
@@ -239,6 +254,7 @@ struct Hilo {
         std::memset(killers, 0, sizeof(killers));
         std::fill(std::begin(excluded), std::end(excluded), NO_MOVE);
         std::memset(corr_hist, 0, sizeof(corr_hist));
+        std::memset(hist_raiz, 0, sizeof(hist_raiz));
         std::memset(hist_peon, 0, sizeof(hist_peon));
         std::memset(cortes, 0, sizeof(cortes));
         std::memset(reduccion, 0, sizeof(reduccion));
@@ -474,6 +490,7 @@ static int quiet_stat(const Position& pos, Move m, int ply) {
     if (ply >= 2 && th->ply_pt[ply - 2] >= 0) s += th->cont_hist[1][th->ply_pt[ply - 2]][pt];
     if (x_cont4 && ply >= 4 && th->ply_pt[ply - 4] >= 0) s += th->cont_hist[2][th->ply_pt[ply - 4]][pt] / 2;
     if (x_hpeon) s += th->hist_peon[th->idx_peon[ply]][pt];
+    if (x_raiz && ply < 4) s += th->hist_raiz[ply][move_from(m)][move_to(m)] * x_raiz / (1 + ply);
     return s;
 }
 
@@ -526,6 +543,13 @@ static Move elegir(const Position& pos, MoveList& list, int i, Move tt_move, int
 static void update_history(int side, Move m, int bonus, int ply) {
     int& h = hist_ref(side, m, ply);
     h += bonus - h * std::abs(bonus) / 16384;
+    if (x_raiz && ply < 4) {
+        int16_t& g = th->hist_raiz[ply][move_from(m)][move_to(m)];
+        g = int16_t(g + bonus - g * std::abs(bonus) / 16384);
+    }
+}
+static inline int premio(int depth) {
+    return std::clamp(x_bono ? x_bono * depth - x_bono : depth * depth * hist_mult, 0, hist_max);
 }
 static void update_cont(int ply, int pt, int bonus) {
     if (x_hpeon) {
@@ -667,12 +691,12 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     bool tt_pv = pv_node || (hit && e->pv);
     if (x_hpeon) th->idx_peon[ply] = corr_idx(pos) & (HPEON_N - 1);
     th->cortes[ply + 2] = 0;
-    if (hit && !pv_node && e->depth >= depth) {
+    if (hit && !pv_node && e->depth >= depth && (!x_tt_corte || depth > 5 || corte == (tt_score >= beta))) {
         int s = from_tt(e->score, ply);
         if (e->flag == TT_EXACT || (e->flag == TT_LOWER && s >= beta) || (e->flag == TT_UPPER && s <= alpha)) {
             if (x_premio && s >= beta && tt_move != NO_MOVE && !is_capture(tt_move) && !is_promo(tt_move) && pos.board[move_from(tt_move)] != NO_PIECE) {
                 if (x_amen) th->amenaza[ply] = atacadas_por_rival(pos);
-                int bonus = std::min(depth * depth * hist_mult, hist_max) / 2;
+                int bonus = premio(depth) / 2;
                 update_history(pos.side, tt_move, bonus, ply);
                 update_cont(ply, pieza_destino(pos, tt_move), bonus);
             }
@@ -704,14 +728,18 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         update_history(pos.side ^ 1, th->tranquila[ply - 1], dif, ply - 1);
     }
     bool improving = !in_check && ply >= 2 && th->static_eval[ply] > th->static_eval[ply - 2];
+    if (x_mejora4 && !in_check && ply >= 2 && th->static_eval[ply - 2] == -INF)
+        improving = ply >= 4 && th->static_eval[ply - 4] != -INF && th->static_eval[ply] > th->static_eval[ply - 4];
+    bool empeora = x_empeora && !in_check && ply >= 1 && th->static_eval[ply - 1] != -INF && th->static_eval[ply] > -th->static_eval[ply - 1];
     th->killers[ply + 1][0] = th->killers[ply + 1][1] = NO_MOVE;
 
     if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
-        if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * improving) * depth >= beta && std::abs(beta) < MATE_BOUND)
+        if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * (improving + empeora)) * depth >= beta && std::abs(beta) < MATE_BOUND)
             return x_rfp_medio ? (eval + beta) / 2 : eval;
         // jugada nula
-        if (allow_null && depth >= 3 && (!x_nula_corte || corte) && eval >= beta && th->static_eval[ply] >= beta) {
+        if (allow_null && depth >= 3 && (!x_nula_corte || corte) && eval >= beta &&
+            th->static_eval[ply] >= beta - (x_nula_margen ? x_nula_margen * (depth - 6) : 0)) {
             int R = nula_base + depth / nula_div_prof + std::min((eval - beta) / nula_div_eval, 3);
             th->ply_pt[ply] = -1;
             th->reduccion[ply] = 0;
@@ -822,9 +850,9 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false, corte);
             th->excluded[ply] = NO_MOVE;
             if (stop) return 0;
-            if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? 2 : 1;
+            if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? (x_triple && quiet && ss < sbeta - x_triple ? 3 : 2) : 1;
             else if (sbeta >= beta) return sbeta;   // varias jugadas superan beta: corte seguro
-            else if (tt_score >= beta) ext = -1;
+            else if (tt_score >= beta) ext = -x_sing_neg;
             else if (x_sing_corte && corte) ext = -x_sing_corte;
         }
 
@@ -850,7 +878,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             score = -search(pos, -beta, -alpha, new_depth, ply + 1, true, !pv_node && !corte);
         } else {
             int r = 0;
-            if (depth >= 3 && quiet) {
+            if (depth >= 3 - x_lmr2 && quiet) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)];
                 if (!pv_node) r++;
                 if (!improving) r++;
@@ -862,7 +890,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_ttcapt && tt_move != NO_MOVE && is_capture(tt_move)) r += x_ttcapt;
                 if (x_cortes && th->cortes[ply + 1] > x_cortes) r++;
                 r -= stat / lmr_hist_div;
-                r = std::clamp(r, 0, new_depth - 1);
+                r = std::clamp(r, 0, std::max(0, new_depth - 1 + x_lmr2));
             } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2 && (x_lmr_c == 1 || list.scores[i] < 0)) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)] - 1;
                 if (list.scores[i] < 0) r++;
@@ -878,6 +906,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 int nd = new_depth;
                 if (x_hondo && !root) nd += (score > best + x_hondo && r > 1) - (score < best + 8);
                 score = -search(pos, -alpha - 1, -alpha, nd, ply + 1, true, !corte);
+                if (x_lmr_hist && quiet && !stop && (score <= alpha || score >= beta))
+                    update_cont(ply, pt, score <= alpha ? -premio(nd) / 2 : premio(nd) / 2);
             }
             if (score > alpha && score < beta) score = -search(pos, -beta, -alpha, new_depth, ply + 1, true, false);
         }
@@ -897,7 +927,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (score >= beta) {
                     flag = TT_LOWER;
                     th->cortes[ply]++;
-                    int bonus_c = std::min(depth * depth * hist_mult, hist_max);
+                    int bonus_c = premio(depth);
                     if (!quiet) update_capt(pos, m, bonus_c);
                     for (int q = 0; q < ncapts; q++) update_capt(pos, capts[q], -bonus_c);
                     if (quiet) {
@@ -905,12 +935,12 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             th->killers[ply][1] = th->killers[ply][0];
                             th->killers[ply][0] = m;
                         }
-                        int bonus = std::min(depth * depth * hist_mult, hist_max);
+                        int bonus = premio(depth);
                         update_history(pos.side, m, bonus, ply);
                         update_cont(ply, pt, bonus);
                         for (int q = 0; q < nquiets; q++) {
-                            update_history(pos.side, quiets[q], -bonus, ply);
-                            update_cont(ply, quiets_pt[q], -bonus);
+                            update_history(pos.side, quiets[q], -bonus * x_castigo / 100, ply);
+                            update_cont(ply, quiets_pt[q], -bonus * x_castigo / 100);
                         }
                         if (ply >= 1 && th->ply_pt[ply - 1] >= 0) th->countermove[th->ply_pt[ply - 1]] = m;
                     }
@@ -928,7 +958,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         best = (best * depth + beta) / (depth + 1);
     if (excl != NO_MOVE) return best;
     if (x_fallo && best_move == NO_MOVE && !root && th->tranquila[ply - 1] != NO_MOVE) {
-        int bonus = std::min(depth * depth * hist_mult, hist_max) / 2;
+        int bonus = premio(depth) * x_fallo / 2;
         update_history(pos.side ^ 1, th->tranquila[ply - 1], bonus, ply - 1);
         update_cont(ply - 1, th->ply_pt[ply - 1], bonus);
     }
@@ -984,13 +1014,16 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
         }
         int s;
         th->depth_root = depth;
+        int menos = 0;     // cuántas veces seguidas superó la ventana
         while (true) {
-            s = search(pos, alpha, beta, depth, 0, false, false);
+            s = search(pos, alpha, beta, std::max(1, depth - menos), 0, false, false);
             if (stop) break;
             if (s <= alpha) {
                 beta = (alpha + beta) / 2;
                 alpha = std::max(s - delta, -INF);
+                menos = 0;
             } else if (s >= beta) {
+                if (x_asp_alto && menos < 3) menos++;
                 beta = std::min(s + delta, INF);
             } else break;
             delta += delta;
