@@ -1,0 +1,50 @@
+name: Libro propio
+
+# Libro de aperturas hecho solo por la búsqueda de MK Chess: piensa a fondo (30 s por posición, 4 hilos) las
+# posiciones de apertura que más le tocaron en Lichess y guarda la jugada en data/libro_propio.txt.
+# El bot de Lichess lo usa en la tanda siguiente para no gastar reloj en la apertura (ver lichess.yml).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 10 * * *"
+
+concurrency:
+  group: libro
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  pensar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar el motor
+        run: make CXXFLAGS="-O3 -march=x86-64-v3 -std=c++17 -DNDEBUG"
+      - name: Bajar las partidas del bot
+        env:
+          TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          pip install -q chess
+          U=$(curl -s -H "Authorization: Bearer $TOKEN" https://lichess.org/api/account | python3 -c "import json,sys;print(json.load(sys.stdin)['username'])")
+          echo "U=$U" >> "$GITHUB_ENV"
+          curl -sf -H "Authorization: Bearer $TOKEN" -H "Accept: application/x-chess-pgn" \
+            "https://lichess.org/api/games/user/$U?rated=true&perfType=bullet,blitz,rapid&moves=true&tags=true&clocks=false&evals=false" -o partidas.pgn
+          echo "partidas bajadas: $(grep -c '^\[Event ' partidas.pgn)"
+      - name: Pensar las posiciones
+        run: python3 scripts/libro_propio.py pensar partidas.pgn "$U" ./mkchess 30 300
+      - name: Guardar el libro
+        run: |
+          git config user.name "mk-chess-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp data/libro_propio.txt /tmp/libro.txt
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase || true
+            cp /tmp/libro.txt data/libro_propio.txt
+            git add data/libro_propio.txt
+            git commit -qm "Libro propio $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+            git push && break
+            git reset -q --hard origin/main; sleep 10
+          done
