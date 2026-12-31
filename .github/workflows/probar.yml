@@ -20,6 +20,8 @@ jobs:
     outputs:
       solo_banco: ${{ steps.base.outputs.solo_banco }}
       repeticiones: ${{ steps.base.outputs.repeticiones }}
+      maquinas: ${{ steps.cuantas.outputs.maquinas }}
+      minutos: ${{ steps.cuantas.outputs.minutos }}
     steps:
       - uses: actions/checkout@v4
         with: { path: prueba }
@@ -35,6 +37,12 @@ jobs:
           echo "solo_banco=$N" >> "$GITHUB_OUTPUT"
           echo "repeticiones=[$(seq -s, 1 ${N:-1})]" >> "$GITHUB_OUTPUT"
           echo "corrida=$(sed -n 's/^red_corrida=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
+      - id: cuantas   # las que haya libres, dejando lugar para el bot de Lichess; con menos máquinas se juega más rato
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          L=$(bash prueba/scripts/maquinas.sh 12 5); echo "$L" >> "$GITHUB_OUTPUT"
+          N=$(echo "$L" | tr -cd , | wc -c); N=$((N + 1))
+          echo "minutos=$((MINUTOS * 12 / N))" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { ref: "${{ steps.base.outputs.ref }}", path: base }
       - if: steps.base.outputs.corrida != ''
@@ -64,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        maquina: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        maquina: ${{ fromJSON(needs.compilar.outputs.maquinas) }}
     steps:
       - uses: actions/download-artifact@v4
         with: { name: motores, path: motores }
@@ -72,7 +80,7 @@ jobs:
       - name: Partidas prueba contra base
         run: |
           chmod +x motores/*/mkchess
-          python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt $MINUTOS res_${{ matrix.maquina }}.json $(nproc)
+          python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt ${{ needs.compilar.outputs.minutos }} res_${{ matrix.maquina }}.json $(nproc)
       - uses: actions/upload-artifact@v4
         with: { name: "res-${{ matrix.maquina }}", path: "res_*.json", retention-days: 3 }
 
