@@ -1,5 +1,5 @@
 # Ideas de búsqueda que se miden a la vez (scripts/factorial.py, .github/workflows/factorial.yml).
-# Cambiar este archivo en una rama claude/** lanza la medición con el motor de esa rama.
+# Se lanza a mano: factorial.yml sobre la rama con el motor a medir.
 # minutos=120
 # maquinas=10
 rfp5: rfp_prof=5

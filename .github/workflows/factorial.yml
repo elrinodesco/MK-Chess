@@ -1,12 +1,9 @@
 # Mide muchas ideas de búsqueda a la vez con las mismas partidas (scripts/factorial.py). Sirve para elegir cuáles
-# valen; lo elegido se confirma después contra main en probar.yml. Cambiar scripts/factorial.txt en una rama la lanza.
+# valen; lo elegido se confirma después contra main en probar.yml. Se lanza a mano (workflow_dispatch) sobre la rama.
 name: Medir ideas de búsqueda
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/**"]
-    paths: ["scripts/factorial.txt"]
 
 concurrency:
   group: factorial-${{ github.ref }}
