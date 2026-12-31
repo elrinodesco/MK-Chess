@@ -8,7 +8,8 @@ Si quedó sin decidir pero cerca de ganar, escribe "seguir" y deja en tandas_pre
 de pruebas juega otra tanda y suma todo (una prueba SPRT sigue hasta decidir), hasta TANDAS tandas. Los errores graves
 también se suman entre tandas, porque la misma red resuelve unos 3 más o menos de una corrida a otra.
 Si gana las partidas pero en el banco de errores graves queda abajo por poco (hasta 5), escribe "desempatar": se repite solo el
-banco 6 veces más y se decide con la suma. La regla no cambia: para entrar tiene que resolver tantos como la actual o más.
+banco 6 veces más y se decide con la suma: entra si no resuelve más de un 2% del total por debajo de la actual (en 8 corridas de
+la misma red, la suma puede moverse más que eso por azar; exigir igual o más descartaba al azar la mitad de las mejoras).
 Toda red que termina de medirse, entre o no, queda anotada en data/redes_probadas.json (la página las muestra).
 """
 import json, os, re, sys
@@ -43,7 +44,12 @@ def anotar(adoptada):
     l.append({"fecha": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "red": ronda, "elo": e, "error": err,
               "partidas": n, "adoptada": adoptada})
     open(ruta, "w").write("[\n" + ",\n".join(json.dumps(r) for r in l[-500:]) + "\n]\n")
-if dec != "MEJORA" or b is None or p is None or p < b:
+def total_banco(f):
+    try: return int(open(f).readline().split()[1].split("/")[1])
+    except Exception: return 0
+# la tolerancia vale recién después del desempate; el total de las tandas previas no se guarda, así que se cuenta solo el último
+margen = 0.02 * total_banco(bb) if ant.get("desempate") else 0
+if dec != "MEJORA" or b is None or p is None or b - p > margen:
     print(f"no se adopta: {e:+.1f} ± {err:.1f} ({dec}), banco base {b}, prueba {p}"); anotar(False); sys.exit(0)
 anotar(True)
 ruta = "data/elo.json"
