@@ -187,6 +187,14 @@
    "delta": 8.9,
    "error": 6.1,
    "nota": "red entrenada solo con partidas recientes, aprobada con reloj 8s+0.08 (3152 partidas)"
+  },
+  {
+   "version": 26,
+   "fecha": "2026-12-31T09:20:00Z",
+   "elo": 1551.7,
+   "delta": 6.4,
+   "error": 4.4,
+   "nota": "red larga 52827251155: aprobada con reloj 8s+0.08 (6272 partidas)"
   }
  ],
  "rondas": [
