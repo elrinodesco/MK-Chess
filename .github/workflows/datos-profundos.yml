@@ -2,13 +2,10 @@
 # entrenamiento (release datos-red, evaluadas con búsquedas cortas de 5.000 nodos) y las vuelve a evaluar
 # con una búsqueda mucho más larga. El resultado queda en el release datos-profundos, un archivo por ronda
 # (prof_<ronda>.bin.gz, mismo formato de 72 bytes), para entrenar redes con un "maestro" más fuerte.
-# Las opciones están en scripts/datos_profundos.txt; cambiar ese archivo en una rama lanza una tanda.
+# Las opciones están en scripts/datos_profundos.txt; se lanza a mano (workflow_dispatch).
 name: Datos profundos
 
 on:
-  push:
-    branches: ["claude/**", "nnue/**"]
-    paths: ["scripts/datos_profundos.txt"]
   workflow_dispatch:
 
 concurrency:

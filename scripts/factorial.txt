@@ -1,0 +1,22 @@
+# Ideas de búsqueda que se miden a la vez (scripts/factorial.py, .github/workflows/factorial.yml).
+# Se lanza a mano: factorial.yml sobre la rama con el motor a medir.
+# minutos=120
+# maquinas=10
+rfp5: rfp_prof=5
+rfp_medio: x_rfp_medio=1
+razor500: razor_margen=500
+linea_ppal2: x_pvtt=2
+corte2: x_corte=2
+futilidad9: x_fut=9
+see_quietas60: x_see_q=60
+lmr50: lmr_base_x100=50
+singular_m1: sing_mult=1
+corr_jugadas: x_corr=2
+lmp6: lmp_base=6
+see_capt60: see_capt=60
+delta350: qs_delta=350
+capt_malas: x_lmr_c=2
+iir: x_iir=1
+premio_tabla: x_premio=1
+hist_eval: x_hist_ev=10
+nula_eval150: nula_div_eval=150
