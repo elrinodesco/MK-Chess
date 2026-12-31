@@ -10,6 +10,9 @@
 #ifndef __wasm__
 #include <thread>   // en el navegador (WebAssembly) se busca con un solo hilo
 #endif
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 #include <vector>
 #include "eval.h"
 #include "nnue.h"
@@ -117,6 +120,15 @@ static uint8_t tt_gen = 0;
 void set_hash(int mb) {
     size_t n = TT_GRUPO;
     while (n * 2 * sizeof(TTEntry) <= size_t(mb) * 1024 * 1024) n *= 2;
+#ifdef __linux__
+    // páginas grandes de memoria: con tablas de cientos de MB, buscar la dirección de cada página cuesta más que leerla
+    std::vector<TTEntry>().swap(tt);
+    tt.reserve(n);
+    if (n >= 65536) {
+        const uintptr_t a = (reinterpret_cast<uintptr_t>(tt.data()) + 4095) & ~uintptr_t(4095);
+        madvise(reinterpret_cast<void*>(a), n * sizeof(TTEntry) - 4096, MADV_HUGEPAGE);
+    }
+#endif
     tt.assign(n, TTEntry{});
     tt_mask = n / TT_GRUPO - 1;
 }
@@ -125,6 +137,9 @@ static int to_tt(int s, int ply) { return s >= MATE_BOUND ? s + ply : s <= -MATE
 static int from_tt(int s, int ply) { return s >= MATE_BOUND ? s - ply : s <= -MATE_BOUND ? s + ply : s; }
 
 static inline TTEntry* tt_grupo(U64 key) { return &tt[(key & tt_mask) * TT_GRUPO]; }
+
+// pedir la entrada antes de necesitarla: mientras llega de la memoria se sigue trabajando
+static inline void tt_adelantar(U64 key) { __builtin_prefetch(tt_grupo(key)); }
 
 static TTEntry* tt_probe(U64 key, bool& hit) {
     TTEntry* g = tt_grupo(key);
@@ -434,6 +449,8 @@ static int quiet_stat(const Position& pos, Move m, int ply) {
     return s;
 }
 
+// las tranquilas se puntúan recién cuando les toca: muchas veces la jugada de la tabla o una captura ya corta antes
+constexpr int PENDIENTE = 80000000;
 static void score_moves(const Position& pos, MoveList& list, Move tt_move, int ply) {
     Move counter = ply >= 1 && th->ply_pt[ply - 1] >= 0 ? th->countermove[th->ply_pt[ply - 1]] : NO_MOVE;
     for (int i = 0; i < list.size; i++) {
@@ -449,7 +466,7 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
         else if (m == th->killers[ply][0]) s = 90000000;
         else if (m == th->killers[ply][1]) s = 89000000;
         else if (m == counter) s = 88000000;
-        else s = quiet_stat(pos, m, ply);
+        else s = PENDIENTE;
         list.scores[i] = s;
     }
 }
@@ -464,10 +481,15 @@ static Move pick(MoveList& list, int i) {
 }
 
 // como pick, pero las capturas que pierden material se descubren cuando les toca y pasan al final
-static Move elegir(const Position& pos, MoveList& list, int i, Move tt_move) {
+static Move elegir(const Position& pos, MoveList& list, int i, Move tt_move, int ply) {
     Move m = pick(list, i);
     while (x_orden && m != tt_move && is_capture(m) && list.scores[i] >= 95000000 && see(pos, m) < 0) {
         list.scores[i] -= 200000000;
+        m = pick(list, i);
+    }
+    if (list.scores[i] == PENDIENTE) {
+        for (int j = i; j < list.size; j++)
+            if (list.scores[j] == PENDIENTE) list.scores[j] = quiet_stat(pos, list.moves[j], ply);
         m = pick(list, i);
     }
     return m;
@@ -532,7 +554,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
     score_moves(pos, list, tt_move, ply);
     int legal = 0;
     for (int i = 0; i < list.size; i++) {
-        Move m = elegir(pos, list, i, tt_move);
+        Move m = elegir(pos, list, i, tt_move, ply);
         if (!in_check) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
             int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
@@ -546,6 +568,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         }
         if (x_qcorr) th->ply_pt[ply] = pieza_destino(pos, m);
         if (!pos.do_legal(m)) continue;
+        tt_adelantar(pos.key);
         legal++;
         int score = -qsearch(pos, -beta, -alpha, ply + 1);
         pos.undo_move();
@@ -647,6 +670,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             th->ply_pt[ply] = -1;
             th->tranquila[ply] = NO_MOVE;
             pos.do_null();
+            tt_adelantar(pos.key);
             int s = -search(pos, -beta, -beta + 1, depth - 1 - R, ply + 1, false, !corte);
             pos.undo_null();
             if (stop) return 0;
@@ -670,6 +694,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (see(pos, m) < rbeta - eval) continue;
                 th->ply_pt[ply] = pieza_destino(pos, m);
                 if (!pos.do_legal(m)) continue;
+                tt_adelantar(pos.key);
                 int s = -qsearch(pos, -rbeta, -rbeta + 1, ply + 1);
                 if (s >= rbeta) s = -search(pos, -rbeta, -rbeta + 1, depth - 4, ply + 1, true, !corte);
                 pos.undo_move();
@@ -701,14 +726,16 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     int ncapts = 0;
 
     for (int i = 0; i < list.size; i++) {
-        Move m = elegir(pos, list, i, tt_move);
+        Move m = elegir(pos, list, i, tt_move, ply);
         if (root && root_excluir && excluida(m)) continue;
         if (m == excl) continue;
         bool quiet = !is_capture(m) && !is_promo(m);
+        // historial de la jugada tranquila: es su puntaje, salvo las que se ordenan por otro motivo (tabla, killers)
+        int puntaje = !quiet ? 0 : std::abs(list.scores[i]) < PENDIENTE ? list.scores[i] : quiet_stat(pos, m, ply);
 
         if (!root && best > -MATE_BOUND && !in_check) {
             if (quiet && !pv_node && (x_see_q || x_hist || x_fut)) {
-                int st = quiet_stat(pos, m, ply);
+                int st = puntaje;
                 int dr = std::max(0, depth - 1 - LMR[std::min(depth, 63)][std::min(legal + 1, 63)] + st / lmr_hist_div);
                 if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr <= alpha) {
                     if (x_cota) best = std::max(best, th->static_eval[ply] + fut_base + x_fut_m * dr);
@@ -718,7 +745,17 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_see_q && dr <= 8 && see(pos, m) < -x_see_q * dr) continue;
             }
             if (quiet) {
-                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) continue;
+                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) {
+                    // de acá en más se saltean todas las tranquilas: se sacan de la lista para no seguir ordenándolas
+                    int q = i + 1;
+                    for (int j = i + 1; j < list.size; j++)
+                        if (is_capture(list.moves[j]) || is_promo(list.moves[j])) {
+                            list.moves[q] = list.moves[j];
+                            list.scores[q++] = list.scores[j];
+                        }
+                    list.size = q;
+                    continue;
+                }
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
             } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
                 continue;
@@ -741,11 +778,12 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
 
         int pt = pieza_destino(pos, m);
-        int stat = quiet ? quiet_stat(pos, m, ply) : 0;
+        int stat = puntaje;
         th->ply_pt[ply] = pt;
         th->tranquila[ply] = quiet ? m : NO_MOVE;
         uint64_t nodos_antes = th->nodes;
         if (!pos.do_legal(m)) continue;
+        tt_adelantar(pos.key);
         legal++;
         bool gives_check = pos.in_check();
         int new_depth = depth - 1 + ext;

@@ -56,6 +56,7 @@ struct Net {
     int32_t d2[NB][N2];
     alignas(64) int16_t c3[NB][N2];
     int32_t d3[NB];
+    uint64_t id = 0;          // número de carga: distingue una red de otra en la memoria de refresh_lado
     int h = H;                // neuronas por lado que usa esta red
     int kb = 1;               // cuántos cubos de rey
     bool espejo = true;       // reflejar el tablero con el rey en e-h (las redes viejas no)
