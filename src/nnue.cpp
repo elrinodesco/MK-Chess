@@ -157,7 +157,11 @@ struct Recuerdo {
     alignas(64) int16_t v[H];
 };
 void refresh_lado(const int board[64], Acc& a, int persp) {
+#ifdef __wasm__
+    static std::vector<Recuerdo>& memoria = *new std::vector<Recuerdo>(2 * KBMAX * 2);   // el navegador usa un solo hilo
+#else
     static thread_local std::vector<Recuerdo> memoria(2 * KBMAX * 2);
+#endif
     const int h = cur->h;
     int ksq = 0;
     for (int sq = 0; sq < 64; sq++)
