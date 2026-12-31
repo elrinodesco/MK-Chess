@@ -7,6 +7,8 @@ agrega la versión nueva a data/elo.json (con el ELO medido con reloj) y escribe
 Si quedó sin decidir pero cerca de ganar, escribe "seguir" y deja en tandas_previas.json lo jugado hasta ahora: el banco
 de pruebas juega otra tanda y suma todo (una prueba SPRT sigue hasta decidir), hasta TANDAS tandas. Los errores graves
 también se suman entre tandas, porque la misma red resuelve unos 3 más o menos de una corrida a otra.
+Si gana las partidas pero en el banco de errores graves queda abajo por poco (hasta 5), escribe "desempatar": se repite solo el
+banco 6 veces más y se decide con la suma. La regla no cambia: para entrar tiene que resolver tantos como la actual o más.
 Toda red que termina de medirse, entre o no, queda anotada en data/redes_probadas.json (la página las muestra).
 """
 import json, os, re, sys
@@ -31,6 +33,10 @@ if b is not None and p is not None:
         json.dump({**json.load(open(total)), "tandas": ant["tandas"] + 1, "banco": [b, p]}, open(previas, "w"))
         print(f"sin decidir pero cerca: {e:+.1f} ± {err:.1f}, LLR {llr:.2f}, banco base {b}, prueba {p}")
         print("seguir"); sys.exit(0)
+    if dec == "MEJORA" and 0 < b - p <= 5 and not ant.get("desempate"):
+        json.dump({**json.load(open(total)), "tandas": ant["tandas"] + 1, "banco": [b, p], "desempate": True}, open(previas, "w"))
+        print(f"gana ({e:+.1f} ± {err:.1f}) pero el banco queda abajo por poco: base {b}, prueba {p}")
+        print("desempatar"); sys.exit(0)
 def anotar(adoptada):
     ruta = "data/redes_probadas.json"
     l = json.load(open(ruta)) if os.path.exists(ruta) else []
