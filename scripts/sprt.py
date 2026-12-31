@@ -11,7 +11,8 @@ mejora con 95% de confianza; si LLR <= -2,94, no lo es.
 """
 import glob, json, math, os, random, subprocess, sys, threading, time
 
-BASE, INC = 8.0, 0.08
+BASE, INC = map(float, os.environ.get("TC", "8+0.08").split("+"))
+HILOS = int(os.environ.get("HILOS", "1"))
 
 
 class Motor:
@@ -20,7 +21,9 @@ class Motor:
         self.p = subprocess.Popen([ruta], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
                                   cwd=os.path.dirname(os.path.abspath(ruta)))
         self.mandar("uci"); self.esperar("uciok")
-        self.mandar("setoption name Hash value 16")
+        self.mandar(f"setoption name Hash value {16 if HILOS == 1 else 256}")
+        if HILOS > 1:
+            self.mandar(f"setoption name Threads value {HILOS}")
         self.mandar("isready"); self.esperar("readyok")
 
     def mandar(self, s):

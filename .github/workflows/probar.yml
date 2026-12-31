@@ -21,6 +21,8 @@ jobs:
       solo_banco: ${{ steps.base.outputs.solo_banco }}
       repeticiones: ${{ steps.base.outputs.repeticiones }}
       maquinas: ${{ steps.cuantas.outputs.maquinas }}
+      hilos: ${{ steps.base.outputs.hilos }}
+      tc: ${{ steps.base.outputs.tc }}
       minutos: ${{ steps.cuantas.outputs.minutos }}
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +34,9 @@ jobs:
           echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
           echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
           # "red_corrida=N": la prueba juega con la red candidata de la ronda N de Entrenar (artefacto "candidato")
+          # "hilos=4" y "tc=20+0.2": jugar con esos hilos por motor y ese tiempo (el bot de Lichess usa 4 hilos y 5+3)
+          H=$(sed -n 's/^hilos=//p' prueba/scripts/base_prueba.txt 2>/dev/null); echo "hilos=${H:-1}" >> "$GITHUB_OUTPUT"
+          T=$(sed -n 's/^tc=//p' prueba/scripts/base_prueba.txt 2>/dev/null); echo "tc=${T:-8+0.08}" >> "$GITHUB_OUTPUT"
           # "solo_banco=N": no se juegan partidas, solo se repite N veces el banco de errores graves (una máquina cada una)
           N=$(sed -n 's/^solo_banco=//p' prueba/scripts/base_prueba.txt 2>/dev/null)
           echo "solo_banco=$N" >> "$GITHUB_OUTPUT"
@@ -80,7 +85,8 @@ jobs:
       - name: Partidas prueba contra base
         run: |
           chmod +x motores/*/mkchess
-          python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt ${{ needs.compilar.outputs.minutos }} res_${{ matrix.maquina }}.json $(nproc)
+          export HILOS=${{ needs.compilar.outputs.hilos }} TC=${{ needs.compilar.outputs.tc }}
+          python3 motores/sprt.py jugar motores/base/mkchess motores/prueba/mkchess motores/aperturas.txt ${{ needs.compilar.outputs.minutos }} res_${{ matrix.maquina }}.json $(( $(nproc) / HILOS ))
       - uses: actions/upload-artifact@v4
         with: { name: "res-${{ matrix.maquina }}", path: "res_*.json", retention-days: 3 }
 
