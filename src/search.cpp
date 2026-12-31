@@ -41,13 +41,13 @@ AJUSTE(see_capt, 60, 40, 200, 8);
 AJUSTE(lmr_base_x100, 25, 0, 150, 6);
 AJUSTE(lmr_div_x100, 228, 150, 350, 10);
 AJUSTE(lmr_hist_div, 7712, 3000, 20000, 600);
-AJUSTE(asp_delta, 24, 8, 60, 3);
+AJUSTE(asp_delta, 14, 8, 60, 3);
 AJUSTE(sing_prof, 8, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 20, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
 AJUSTE(hist_max, 8074, 3000, 16000, 600);
-AJUSTE(qs_delta, 600, 80, 2000, 15);
+AJUSTE(qs_delta, 2000, 80, 2000, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
@@ -97,11 +97,11 @@ AJUSTE(x_ttpv, 1, 0, 2, 1);         // recordar en la tabla qué posiciones fuer
 // cuarta tanda
 AJUSTE(x_tt_corte, 0, 0, 1, 1);     // cortar con la tabla solo si el resultado es el que se esperaba del nodo
 AJUSTE(x_lmr_hist, 0, 0, 1, 1);     // si al buscarla entera la reducida sirve o no, anotarlo en el historial
-AJUSTE(x_bono, 0, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
+AJUSTE(x_bono, 300, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
 AJUSTE(x_castigo, 100, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
 AJUSTE(x_asp_alto, 0, 0, 1, 1);     // en la raíz, si supera la ventana, repetir una menos hondo
 AJUSTE(x_nula_margen, 0, 0, 40, 3); // jugada nula aunque la evaluación quede un poco abajo de beta, si hay profundidad
-AJUSTE(x_lmr2, 0, 0, 1, 1);         // reducir también con profundidad 2, y hasta llegar a la búsqueda de capturas
+AJUSTE(x_lmr2, 1, 0, 1, 1);         // reducir también con profundidad 2, y hasta llegar a la búsqueda de capturas
 AJUSTE(x_sing_neg, 1, 1, 3, 1);     // cuánto menos mirar la jugada de la tabla si no es la única que alcanza beta
 AJUSTE(x_triple, 0, 0, 300, 10);    // tres más hondo si la jugada de la tabla es mejor que todas por este margen
 AJUSTE(x_mejora4, 0, 0, 1, 1);      // si hace 2 plies había jaque, comparar con hace 4 para saber si mejora
