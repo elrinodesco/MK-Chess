@@ -342,6 +342,24 @@ def leer_nnue(ruta):
     return {"neuronas": h, "tandas": 0, "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
 
 
+def crecer(red, h):
+    """La misma red con más neuronas: las nuevas arrancan al azar y sin peso en la salida, así al principio
+    evalúa igual que antes y el entrenamiento las va usando."""
+    v = red["b1"].numel()
+    n = h - v
+    assert n > 0 and "c1" not in red, "--crecer: más neuronas que la red de --desde, y sin --capas"
+    g = torch.Generator().manual_seed(1)
+    r = {k: x.cpu() for k, x in red.items()}
+    for k in ("w1.weight", "f1.weight"):
+        nuevas = torch.empty(len(r[k]), n).uniform_(-0.04, 0.04, generator=g)
+        nuevas[-1] = 0                             # fila de relleno
+        r[k] = torch.cat([r[k], nuevas], 1)
+    r["b1"] = torch.cat([r["b1"], torch.full((n,), 0.1)])
+    cero = torch.zeros(NB, n)
+    r["w2"] = torch.cat([r["w2"][:, :v], cero, r["w2"][:, v:], cero], 1)
+    return r
+
+
 def bajar_si_es_web(ruta):
     return urllib.request.urlretrieve(ruta)[0] if ruta.startswith("https://") else ruta
 
@@ -411,11 +429,13 @@ def main():
     ap.add_argument("--lote", type=int, default=16384)
     ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")
     ap.add_argument("--desde", default="", help="archivo .pt (o dirección web) de una tanda anterior")
+    ap.add_argument("--crecer", type=int, default=0, help="seguir la red de --desde con más neuronas (hasta 512)")
     ap.add_argument("--capas", action="store_true", help="sumar dos capas chicas a la red (formato 5)")
     ap.add_argument("--maestra", default="", help="neuronas de la red grande que enseña, o su .pt de otra tanda")
     ap.add_argument("--horas-maestra", type=float, default=0)
     ap.add_argument("--peso-maestra", type=float, default=0.7)
     a = ap.parse_args()
+    assert not a.crecer or a.desde, "--crecer necesita --desde"
     assert 0 <= a.peso_maestra <= 1, "--peso-maestra va de 0 a 1"
     assert a.neuronas % 16 == 0 and a.neuronas <= 512, "neuronas: múltiplo de 16, como mucho 512"
     assert a.max or not a.sin_guardar, "--sin-guardar necesita --max"
@@ -429,6 +449,8 @@ def main():
         with open(a.desde, "rb") as f:
             es_nnue = f.read(4) == b"MKNN"
         previa = leer_nnue(a.desde) if es_nnue else torch.load(a.desde, map_location=dev, weights_only=True)
+        if a.crecer:
+            previa = {"neuronas": a.crecer, "tandas": 0, "red": crecer(previa["red"], a.crecer)}
         a.neuronas = previa["neuronas"]
     a.lr = a.lr or (3e-4 if previa else 1e-3)
     tandas = previa["tandas"] + 1 if previa else 1

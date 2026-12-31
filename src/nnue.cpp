@@ -51,6 +51,8 @@ static bool leer_vieja(const unsigned char* d, size_t n, Net& net, uint32_t ver,
 // Formato 5: lo mismo que el 4 + N1(4) + N2(4) + las capas de más: C1 (NB*N1*H int16) + D1 (NB*N1 int32)
 //            + C2 (NB*N2*2N1 int16) + D2 (NB*N2 int32) + C3 (NB*N2 int16) + D3 (NB int32)
 bool leer_red(const unsigned char* d, size_t n, Net& net) {
+    static uint64_t cargadas = 0;
+    net.id = ++cargadas;
     if (n < 16 || std::memcmp(d, "MKNN", 4) != 0) return false;
     uint32_t ver, h, kb, act;
     std::memcpy(&ver, d + 4, 4);
@@ -146,7 +148,20 @@ static inline const int16_t* fila(const Acc& a, int persp, int piece, int sq) {
     return &cur->w1[(size_t(a.kb[persp]) * 768 + ((c != persp) * 6 + pt) * 64 + s) * cur->h];
 }
 
+// Memoria de cada hilo: para cada bando, cubo de rey y reflejo, la última mitad calculada y el tablero que tenía.
+// Rehacer una mitad desde cero (el rey cambió de cubo) es sumar unas 30 filas; desde acá son solo las piezas que
+// cambiaron, que casi siempre son pocas. El resultado es exactamente el mismo: son sumas de enteros.
+struct Recuerdo {
+    uint64_t red = 0;        // con qué red se calculó (0 = vacío)
+    int8_t board[64];
+    alignas(64) int16_t v[H];
+};
 void refresh_lado(const int board[64], Acc& a, int persp) {
+#ifdef __wasm__
+    static std::vector<Recuerdo>& memoria = *new std::vector<Recuerdo>(2 * KBMAX * 2);   // el navegador usa un solo hilo
+#else
+    static thread_local std::vector<Recuerdo> memoria(2 * KBMAX * 2);
+#endif
     const int h = cur->h;
     int ksq = 0;
     for (int sq = 0; sq < 64; sq++)
@@ -155,13 +170,28 @@ void refresh_lado(const int board[64], Acc& a, int persp) {
     cubo_rey(persp, ksq, kb, mir);
     a.kb[persp] = uint8_t(kb);
     a.mir[persp] = uint8_t(mir);
-    int16_t* v = a.v[persp];
-    std::memcpy(v, cur->b1, cur->h * 2);
-    for (int sq = 0; sq < 64; sq++) {
-        if (board[sq] == 12) continue;
-        const int16_t* w = fila(a, persp, board[sq], sq);
-        for (int i = 0; i < h; i++) v[i] += w[i];
+    Recuerdo& r = memoria[(size_t(kb) * 2 + mir) * 2 + persp];
+    if (r.red != cur->id) {
+        r.red = cur->id;
+        std::memset(r.board, 12, sizeof(r.board));
+        std::memcpy(r.v, cur->b1, h * 2);
     }
+    const int16_t *mas[64], *menos[64];
+    int nm = 0, nn = 0;
+    for (int sq = 0; sq < 64; sq++) {
+        int antes = r.board[sq], ahora = board[sq];
+        if (antes == ahora) continue;
+        if (antes != 12) menos[nn++] = fila(a, persp, antes, sq);
+        if (ahora != 12) mas[nm++] = fila(a, persp, ahora, sq);
+        r.board[sq] = int8_t(ahora);
+    }
+    int16_t* v = r.v;
+    int k = 0;
+    for (; k < nm && k < nn; k++)
+        for (int i = 0; i < h; i++) v[i] += mas[k][i] - menos[k][i];
+    for (int q = k; q < nm; q++) for (int i = 0; i < h; i++) v[i] += mas[q][i];
+    for (int q = k; q < nn; q++) for (int i = 0; i < h; i++) v[i] -= menos[q][i];
+    std::memcpy(a.v[persp], v, h * 2);
 }
 
 void refresh(const int board[64], Acc& a) {
