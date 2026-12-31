@@ -1,2 +1,1 @@
-b84d34072cbab3235f59a38f92fead7409acfd59
-solo_banco=6
+725b0f151d20dd8c0fe9ccbd9481f878fda16ad3
