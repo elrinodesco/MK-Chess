@@ -38,7 +38,7 @@ AJUSTE(fut_base, 100, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 2, 1, 10, 0.5);
 AJUSTE(see_capt, 60, 40, 200, 8);
-AJUSTE(lmr_base_x100, 50, 0, 150, 6);
+AJUSTE(lmr_base_x100, 25, 0, 150, 6);
 AJUSTE(lmr_div_x100, 228, 150, 350, 10);
 AJUSTE(lmr_hist_div, 7712, 3000, 20000, 600);
 AJUSTE(asp_delta, 24, 8, 60, 3);
@@ -47,7 +47,7 @@ AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 20, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
 AJUSTE(hist_max, 8074, 3000, 16000, 600);
-AJUSTE(qs_delta, 350, 80, 2000, 15);
+AJUSTE(qs_delta, 600, 80, 2000, 15);
 AJUSTE(corr_peso, 16, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
 AJUSTE(tiempo_cambio, 120, 40, 250, 15);
@@ -79,20 +79,20 @@ AJUSTE(x_hist_ev, 0, 0, 40, 2);     // premiar la jugada anterior según cuánto
 AJUSTE(x_pvtt, 1, 0, 3, 1);         // I: reducir menos en posiciones que fueron de la línea principal
 
 // tercera tanda
-AJUSTE(x_evas, 0, 0, 1, 1);         // en capturas y en jaque: encontrada una defensa, no mirar más tranquilas
+AJUSTE(x_evas, 1, 0, 1, 1);         // en capturas y en jaque: encontrada una defensa, no mirar más tranquilas
 AJUSTE(x_qmax, 0, 0, 10, 1);        // en capturas: mirar solo las primeras N, salvo recapturas
 AJUSTE(x_qmedio, 0, 0, 1, 1);       // en capturas: si ya alcanza sin jugar, devolver un punto medio con beta
 AJUSTE(x_mezcla, 0, 0, 1, 1);       // al cortar, acercar a beta el puntaje de las búsquedas cortas
-AJUSTE(x_alfa, 0, 0, 2, 1);         // encontrada una jugada buena, mirar menos hondo las demás
-AJUSTE(x_retro, 0, 0, 1, 1);        // corregir la profundidad si la reducción anterior resultó mal elegida
+AJUSTE(x_alfa, 1, 0, 2, 1);         // encontrada una jugada buena, mirar menos hondo las demás
+AJUSTE(x_retro, 1, 0, 1, 1);        // corregir la profundidad si la reducción anterior resultó mal elegida
 AJUSTE(x_cortes, 0, 0, 10, 1);      // reducir más si las respuestas del rival ya cortaron más de N veces
-AJUSTE(x_hpeon, 0, 0, 1, 1);        // historial según la estructura de peones
+AJUSTE(x_hpeon, 1, 0, 1, 1);        // historial según la estructura de peones
 AJUSTE(x_pc_chico, 0, 0, 1000, 20); // cortar si la tabla ya supera beta por este margen con casi la misma profundidad
-AJUSTE(x_fallo, 0, 0, 1, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
+AJUSTE(x_fallo, 1, 0, 1, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
 AJUSTE(x_sing_corte, 0, 0, 2, 1);   // la jugada de la tabla no es la única buena y se espera un corte: menos hondo
-AJUSTE(x_ttcapt, 0, 0, 2, 1);       // reducir más las tranquilas si la mejor conocida es una captura
+AJUSTE(x_ttcapt, 1, 0, 2, 1);       // reducir más las tranquilas si la mejor conocida es una captura
 AJUSTE(x_nula_corte, 0, 0, 1, 1);   // jugada nula solo donde se espera un corte
-AJUSTE(x_ttpv, 0, 0, 2, 1);         // recordar en la tabla qué posiciones fueron de la línea principal
+AJUSTE(x_ttpv, 1, 0, 2, 1);         // recordar en la tabla qué posiciones fueron de la línea principal
 
 static void init_lmr();
 
