@@ -14,13 +14,15 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       minutos: ${{ steps.o.outputs.minutos }}
-      maquinas: ${{ steps.o.outputs.maquinas }}
+      maquinas: ${{ steps.cuantas.outputs.maquinas }}
     steps:
       - uses: actions/checkout@v4
+      - id: cuantas   # las que haya libres, dejando siempre lugar para el bot de Lichess
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/maquinas.sh "$(sed -n 's/^# maquinas=//p' scripts/factorial.txt)" 4 >> "$GITHUB_OUTPUT"
       - id: o
         run: |
           echo "minutos=$(sed -n 's/^# minutos=//p' scripts/factorial.txt)" >> "$GITHUB_OUTPUT"
-          echo "maquinas=[$(seq -s, 1 "$(sed -n 's/^# maquinas=//p' scripts/factorial.txt)")]" >> "$GITHUB_OUTPUT"
           make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
           mkdir motor && cp mkchess weights.txt red.nnue motor/
           ./mkchess aperturas 5000 ${{ github.run_id }} > motor/aperturas.txt
