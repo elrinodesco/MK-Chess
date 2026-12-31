@@ -95,7 +95,9 @@ def pensar(pgn, usuario, motor, segundos, minutos, path):
         # primero las que faltan (las más jugadas y más cerca del principio); después las pensadas con otra red
         faltan = [c for c in veces if veces[c] >= VECES_MIN and c not in libro]
         viejas = [c for c in veces if veces[c] >= VECES_MIN and c in libro and libro[c][3] != version]
-        cola = faltan or viejas
+        # si sobra tiempo, también las que le tocaron una sola vez (pueden volver a salir)
+        una = [c for c in veces if c not in libro and info[c][1] <= JUGADAS_MAX - 8]
+        cola = faltan or viejas or una
         if not cola:
             break
         clave = min(cola, key=lambda c: (-veces[c], info[c][1]))
