@@ -17,6 +17,9 @@ env:
 jobs:
   compilar:
     runs-on: ubuntu-24.04
+    outputs:
+      solo_banco: ${{ steps.base.outputs.solo_banco }}
+      repeticiones: ${{ steps.base.outputs.repeticiones }}
     steps:
       - uses: actions/checkout@v4
         with: { path: prueba }
@@ -27,6 +30,10 @@ jobs:
           echo "ref=$(head -1 prueba/scripts/base_prueba.txt 2>/dev/null || echo main)" >> "$GITHUB_OUTPUT"
           echo "red=$(sed -n 's/^red=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
           # "red_corrida=N": la prueba juega con la red candidata de la ronda N de Entrenar (artefacto "candidato")
+          # "solo_banco=N": no se juegan partidas, solo se repite N veces el banco de errores graves (una máquina cada una)
+          N=$(sed -n 's/^solo_banco=//p' prueba/scripts/base_prueba.txt 2>/dev/null)
+          echo "solo_banco=$N" >> "$GITHUB_OUTPUT"
+          echo "repeticiones=[$(seq -s, 1 ${N:-1})]" >> "$GITHUB_OUTPUT"
           echo "corrida=$(sed -n 's/^red_corrida=//p' prueba/scripts/base_prueba.txt 2>/dev/null)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { ref: "${{ steps.base.outputs.ref }}", path: base }
@@ -53,6 +60,7 @@ jobs:
 
   jugar:
     needs: compilar
+    if: needs.compilar.outputs.solo_banco == ''
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -72,6 +80,9 @@ jobs:
   banco:
     needs: compilar
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        repeticion: ${{ fromJSON(needs.compilar.outputs.repeticiones) }}
     steps:
       - uses: actions/download-artifact@v4
         with: { name: motores, path: motores }
@@ -91,22 +102,35 @@ jobs:
             echo "== $d"; cat banco_$d.txt
           done
       - uses: actions/upload-artifact@v4
-        with: { name: banco, path: "banco_*.txt", retention-days: 3 }
+        with: { name: "banco-${{ matrix.repeticion }}", path: "banco_*.txt", retention-days: 3 }
 
   resultado:
-    needs: [jugar, banco]
+    needs: [compilar, jugar, banco]
     # el resultado de las partidas se muestra aunque el banco haya fallado
-    if: always() && needs.jugar.result == 'success'
+    if: always() && (needs.jugar.result == 'success' || (needs.compilar.outputs.solo_banco != '' && needs.banco.result == 'success'))
     runs-on: ubuntu-24.04
     permissions: { contents: write, actions: write }
     steps:
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with: { pattern: "res-*", path: res }
       - uses: actions/download-artifact@v4
         with: { name: motores, path: motores }
       - uses: actions/download-artifact@v4
         continue-on-error: true
-        with: { name: banco, path: banco }
+        with: { pattern: "banco-*", path: bancos }
+      - name: Sumar las repeticiones del banco
+        run: |
+          mkdir -p res banco
+          python3 - <<'PY'
+          import glob
+          for d in ("base", "prueba"):
+              l = [open(f).read() for f in sorted(glob.glob(f"bancos/banco-*/banco_{d}.txt"))]
+              if not l: continue
+              n = [[int(x) for x in t.split("\n")[0].split()[1].split("/")] for t in l]
+              print(d, " ".join(f"{a}/{b}" for a, b in n))
+              open(f"banco/banco_{d}.txt", "w").write(f"BANCO {sum(a for a, b in n)}/{sum(b for a, b in n)}\n" + "\n".join(l))
+          PY
       # si es la segunda o tercera tanda de una ronda, se suma lo que ya se jugó
       - if: startsWith(github.ref_name, 'prueba/ronda-')
         env:
@@ -117,7 +141,8 @@ jobs:
           else
             rm -f previas.json
           fi
-      - run: python3 motores/sprt.py sumar res total.json | tee resumen.txt
+      - if: needs.jugar.result == 'success' || hashFiles('res/previas.json') != ''
+        run: python3 motores/sprt.py sumar res total.json | tee resumen.txt
       - name: Banco de errores graves
         if: needs.banco.result == 'success'
         run: |
@@ -141,11 +166,12 @@ jobs:
             touch ../banco/banco_base.txt ../banco/banco_prueba.txt 2>/dev/null || true
             python3 ../motores/adoptar_ronda.py ../resumen.txt ${R#prueba/ronda-} ../banco/banco_base.txt ../banco/banco_prueba.txt ../total.json ../previas.json | tee ../adopcion.txt
             git config user.name "mk-chess-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if grep -qx seguir ../adopcion.txt; then
+            if grep -qx "seguir\|desempatar" ../adopcion.txt; then
               git checkout -q -B otra FETCH_HEAD
               cp ../previas.json scripts/tandas_previas.json
-              git add -f scripts/tandas_previas.json
-              git commit -qm "Falta decidir: otra tanda de partidas"
+              if grep -qx desempatar ../adopcion.txt; then echo "solo_banco=6" >> scripts/base_prueba.txt; fi
+              git add -f scripts/tandas_previas.json scripts/base_prueba.txt
+              git commit -qm "Falta decidir: $(tail -1 ../adopcion.txt)"
               # esto corta la corrida de ahora, que ya terminó su trabajo (son del mismo grupo)
               if git push -q origin "HEAD:$R" && gh workflow run probar.yml -R ${{ github.repository }} --ref "$R"; then exit 0; fi
               echo "no se pudo seguir: la prueba queda como está"; git checkout -q main
