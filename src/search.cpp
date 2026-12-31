@@ -71,7 +71,7 @@ AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia
 AJUSTE(x_orden, 1, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
 AJUSTE(x_jaque, 1, 0, 1, 1);        // N: no extender siempre al estar en jaque
 AJUSTE(x_qcorr, 1, 0, 1, 1);        // W: en la búsqueda de capturas, evaluación corregida y ajustada con la tabla
-AJUSTE(x_cota, 0, 0, 1, 1);         // lo podado en capturas y por futilidad cuenta en la cota que se devuelve
+AJUSTE(x_cota, 1, 0, 1, 1);         // lo podado en capturas y por futilidad cuenta en la cota que se devuelve
 AJUSTE(x_rfp_medio, 0, 0, 1, 1);    // la poda inversa devuelve un punto medio entre la evaluación y beta
 AJUSTE(x_iir, 0, 0, 1, 1);          // donde se espera un corte y la tabla sabe poco, buscar una menos
 AJUSTE(x_premio, 0, 0, 1, 1);       // si la tabla ya corta, premiar también la jugada tranquila guardada
