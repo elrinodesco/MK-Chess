@@ -26,47 +26,47 @@ std::vector<Ajuste>& ajustes() {
 namespace Search {
 
 // números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
-AJUSTE(rfp_margen, 80, 30, 160, 6);
+AJUSTE(rfp_margen, 79, 30, 160, 6);
 AJUSTE(rfp_mejora, 24, 0, 60, 4);
 AJUSTE(rfp_prof, 2, 1, 12, 0.5);
 AJUSTE(nula_base, 4, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
-AJUSTE(nula_div_eval, 196, 80, 400, 15);
+AJUSTE(nula_div_eval, 222, 80, 400, 15);
 AJUSTE(razor_margen, 904, 100, 2000, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
-AJUSTE(fut_base, 106, 30, 250, 10);
+AJUSTE(fut_base, 104, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 2, 1, 10, 0.5);
-AJUSTE(see_capt, 66, 40, 200, 8);
-AJUSTE(lmr_base_x100, 25, 0, 150, 6);
-AJUSTE(lmr_div_x100, 231, 150, 350, 10);
-AJUSTE(lmr_hist_div, 7493, 3000, 20000, 600);
+AJUSTE(see_capt, 56, 40, 200, 8);
+AJUSTE(lmr_base_x100, 27, 0, 150, 6);
+AJUSTE(lmr_div_x100, 229, 150, 350, 10);
+AJUSTE(lmr_hist_div, 7251, 3000, 20000, 600);
 AJUSTE(asp_delta, 15, 8, 60, 3);
 AJUSTE(sing_prof, 8, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
-AJUSTE(sing_doble, 19, 5, 60, 4);
+AJUSTE(sing_doble, 17, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
-AJUSTE(hist_max, 8092, 3000, 16000, 600);
+AJUSTE(hist_max, 8374, 3000, 16000, 600);
 AJUSTE(qs_delta, 2000, 80, 2000, 15);
 AJUSTE(corr_peso, 15, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
-AJUSTE(tiempo_cambio, 135, 40, 250, 15);
-AJUSTE(tiempo_caida, 173, 60, 400, 20);
+AJUSTE(tiempo_cambio, 136, 40, 250, 15);
+AJUSTE(tiempo_caida, 149, 60, 400, 20);
 // ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
-AJUSTE(probcut_margen, 200, 80, 400, 15);
+AJUSTE(probcut_margen, 196, 80, 400, 15);
 AJUSTE(probcut_prof, 7, 3, 100, 0.5);   // midió -25 con las cotas falsas de la búsqueda de capturas; corregidas, suma
 // historial de capturas: cuánto pesa en el orden de las capturas (dividido por esto)
 AJUSTE(capt_div, 4, 1, 16, 1);
 // interruptores de lo que se está midiendo (0 = apagado)
 AJUSTE(x_corte, 1, 0, 3, 1);        // A: nodos donde se espera un corte: reducir más
-AJUSTE(x_see_q, 70, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
+AJUSTE(x_see_q, 73, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
 AJUSTE(x_hist, 0, 0, 20000, 500);   // C: podar jugadas tranquilas con mal historial
 AJUSTE(x_fut, 6, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
-AJUSTE(x_fut_m, 104, 20, 300, 8);
+AJUSTE(x_fut_m, 109, 20, 300, 8);
 AJUSTE(x_lmr_c, 0, 0, 2, 1);        // E: reducir también las capturas tardías
 AJUSTE(x_corr, 3, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
 AJUSTE(x_amen, 1, 0, 1, 1);         // G: historial según si origen y destino están atacados
-AJUSTE(x_hondo, 36, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
+AJUSTE(x_hondo, 28, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
 AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia de 4 plies antes
 AJUSTE(x_orden, 1, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
 AJUSTE(x_jaque, 1, 0, 1, 1);        // N: no extender siempre al estar en jaque
@@ -97,8 +97,8 @@ AJUSTE(x_ttpv, 1, 0, 2, 1);         // recordar en la tabla qué posiciones fuer
 // cuarta tanda
 AJUSTE(x_tt_corte, 0, 0, 1, 1);     // cortar con la tabla solo si el resultado es el que se esperaba del nodo
 AJUSTE(x_lmr_hist, 0, 0, 1, 1);     // si al buscarla entera la reducida sirve o no, anotarlo en el historial
-AJUSTE(x_bono, 330, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
-AJUSTE(x_castigo, 180, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
+AJUSTE(x_bono, 333, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
+AJUSTE(x_castigo, 173, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
 AJUSTE(x_asp_alto, 0, 0, 1, 1);     // en la raíz, si supera la ventana, repetir una menos hondo
 AJUSTE(x_nula_margen, 0, 0, 40, 3); // jugada nula aunque la evaluación quede un poco abajo de beta, si hay profundidad
 AJUSTE(x_lmr2, 1, 0, 1, 1);         // reducir también con profundidad 2, y hasta llegar a la búsqueda de capturas
@@ -111,7 +111,7 @@ AJUSTE(x_raiz, 0, 0, 8, 1);         // historial aparte para las jugadas cerca d
 // quinta tanda
 AJUSTE(x_frac, 1, 0, 1, 1);         // sumar las reducciones con decimales y redondear recién al final
 AJUSTE(x_fut_c, 0, 0, 800, 20);     // futilidad también para las capturas: margen además del valor de la pieza
-AJUSTE(x_corr_lmr, 30, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
+AJUSTE(x_corr_lmr, 28, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
 AJUSTE(x_edad, 8, 1, 16, 1);        // tabla: cuánto pesa la antigüedad al elegir qué entrada reemplazar
 AJUSTE(x_alfa_max, 14, 5, 100, 3);  // hasta qué profundidad vale x_alfa
 AJUSTE(x_bono_ev, 1, 0, 1, 1);      // premio mayor si la evaluación no veía venir el corte
@@ -120,12 +120,12 @@ AJUSTE(x_razor_prof, 2, 1, 6, 1);   // profundidad máxima del razoring
 AJUSTE(x_hist_c, 1, 0, 1, 1);       // podar capturas por intercambio según su historial
 
 // sexta tanda
-AJUSTE(tiempo_jugadas, 25, 10, 60, 2);  // para cuántas jugadas más se reparte el reloj
-AJUSTE(tiempo_vuelta, 80, 30, 100, 4);  // no empezar otra vuelta pasado este % del tiempo de la jugada
+AJUSTE(tiempo_jugadas, 22, 10, 60, 2);  // para cuántas jugadas más se reparte el reloj
+AJUSTE(tiempo_vuelta, 78, 30, 100, 4);  // no empezar otra vuelta pasado este % del tiempo de la jugada
 AJUSTE(tiempo_duro, 4, 2, 10, 0.5);     // límite duro: cuántas veces el tiempo de la jugada
-AJUSTE(x_memoria, 60, 0, 100, 5);       // qué % del historial se conserva de una jugada a la siguiente
-AJUSTE(x_sing_mitad, 40, 25, 75, 3);    // a qué % de la profundidad se comprueba si la jugada es la única buena
-AJUSTE(x_corr_rfp, 100, 0, 200, 10);      // poda inversa con más margen donde la corrección es grande (%)
+AJUSTE(x_memoria, 62, 0, 100, 5);       // qué % del historial se conserva de una jugada a la siguiente
+AJUSTE(x_sing_mitad, 39, 25, 75, 3);    // a qué % de la profundidad se comprueba si la jugada es la única buena
+AJUSTE(x_corr_rfp, 112, 0, 200, 10);      // poda inversa con más margen donde la corrección es grande (%)
 AJUSTE(x_nula_hist, 1, 0, 1, 1);        // si sin jugar nos dan mate, mirar una más hondo
 AJUSTE(x_rfp_tt, 0, 0, 1, 1);           // poda inversa solo si la jugada conocida no es tranquila o no hay
 
