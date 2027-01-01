@@ -119,6 +119,16 @@ AJUSTE(x_asp_paso, 100, 20, 200, 10); // cuánto se agranda la ventana de la ra�
 AJUSTE(x_razor_prof, 2, 1, 6, 1);   // profundidad máxima del razoring
 AJUSTE(x_hist_c, 1, 0, 1, 1);       // podar capturas por intercambio según su historial
 
+// sexta tanda
+AJUSTE(tiempo_jugadas, 25, 10, 60, 2);  // para cuántas jugadas más se reparte el reloj
+AJUSTE(tiempo_vuelta, 60, 30, 100, 4);  // no empezar otra vuelta pasado este % del tiempo de la jugada
+AJUSTE(tiempo_duro, 4, 2, 10, 0.5);     // límite duro: cuántas veces el tiempo de la jugada
+AJUSTE(x_memoria, 25, 0, 100, 5);       // qué % del historial se conserva de una jugada a la siguiente
+AJUSTE(x_sing_mitad, 50, 25, 75, 3);    // a qué % de la profundidad se comprueba si la jugada es la única buena
+AJUSTE(x_corr_rfp, 0, 0, 200, 10);      // poda inversa con más margen donde la corrección es grande (%)
+AJUSTE(x_nula_hist, 0, 0, 1, 1);        // si sin jugar nos dan mate, mirar una más hondo
+AJUSTE(x_rfp_tt, 0, 0, 1, 1);           // poda inversa solo si la jugada conocida no es tranquila o no hay
+
 static void init_lmr();
 
 }  // namespace Search
@@ -747,7 +757,8 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
 
     if (!pv_node && !in_check && excl == NO_MOVE) {
         // poda de futilidad inversa
-        if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * (improving + empeora)) * depth >= beta && std::abs(beta) < MATE_BOUND)
+        if (depth <= rfp_prof && eval - (rfp_margen - rfp_mejora * (improving + empeora)) * depth - std::abs(th->static_eval[ply] - cruda) * x_corr_rfp / 100 >= beta &&
+            (!x_rfp_tt || tt_move == NO_MOVE || is_capture(tt_move)) && std::abs(beta) < MATE_BOUND)
             return x_rfp_medio ? (eval + beta) / 2 : eval;
         // jugada nula
         if (allow_null && depth >= 3 && (!x_nula_corte || corte) && eval >= beta &&
@@ -762,6 +773,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             pos.undo_null();
             if (stop) return 0;
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
+            if (x_nula_hist && s <= -MATE_BOUND) depth++;   // el rival amenaza mate
         }
         // razoring
         if (depth <= x_razor_prof && eval + razor_margen * depth < alpha) {
@@ -862,7 +874,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             (tt_flag == TT_LOWER || tt_flag == TT_EXACT) && std::abs(tt_score) < MATE_BOUND && ply < 2 * th->depth_root) {
             int sbeta = tt_score - sing_mult * depth;
             th->excluded[ply] = m;
-            int ss = search(pos, sbeta - 1, sbeta, (depth - 1) / 2, ply, false, corte);
+            int ss = search(pos, sbeta - 1, sbeta, (depth - 1) * x_sing_mitad / 100, ply, false, corte);
             th->excluded[ply] = NO_MOVE;
             if (stop) return 0;
             if (ss < sbeta) ext = (!pv_node && ss < sbeta - sing_doble) ? (x_triple && quiet && ss < sbeta - x_triple ? 3 : 2) : 1;
@@ -1076,7 +1088,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
             // no empezar una vuelta nueva si ya pasó el 60% del tiempo pensado para esta jugada; y nunca
             // empezarla pasada la mitad del límite duro (una vuelta nueva suele costar más que todas las anteriores)
             int64_t t = elapsed();
-            if (t >= soft_ms * factor * 0.6 || (!lim.movetime && t >= hard_ms / 2)) break;
+            if (t >= soft_ms * factor * tiempo_vuelta / 100 || (!lim.movetime && t >= hard_ms / 2)) break;
         }
         if (legal.size == 1 && soft_ms > 0 && depth >= 4) break;
         if (std::abs(s) >= MATE_BOUND && !lim.infinite && depth > 2 * (MATE - std::abs(s)) + 4) break;
@@ -1099,11 +1111,11 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     if (lim.movetime > 0) {
         soft_ms = hard_ms = std::max<int64_t>(1, lim.movetime - 20);
     } else if (mytime > 0 && !lim.infinite) {
-        int mtg = lim.movestogo > 0 ? std::min(lim.movestogo, 40) : 25;
+        int mtg = lim.movestogo > 0 ? std::min(lim.movestogo, 40) : tiempo_jugadas;
         int64_t base = mytime / mtg + myinc * 3 / 4;
         int64_t cap = std::max<int64_t>(1, mytime - 50);
         soft_ms = std::min(base, cap);
-        hard_ms = std::min(std::max<int64_t>(soft_ms, base * 4), std::max<int64_t>(1, mytime / 3));
+        hard_ms = std::min(std::max<int64_t>(soft_ms, base * tiempo_duro), std::max<int64_t>(1, mytime / 3));
         hard_ms = std::max(hard_ms, soft_ms);
     }
     for (int k = 0; k < num_hilos; k++) {
@@ -1111,7 +1123,7 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
         hh.nodes = 0;
         for (auto& row : hh.history_tbl)
             for (auto& r2 : row)
-                for (auto& r3 : r2) for (auto& h : r3) h /= 4;
+                for (auto& r3 : r2) for (auto& h : r3) h = h * x_memoria / 100;
     }
 
     SearchResult res;
