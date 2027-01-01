@@ -108,6 +108,17 @@ AJUSTE(x_mejora4, 0, 0, 1, 1);      // si hace 2 plies había jaque, comparar co
 AJUSTE(x_empeora, 0, 0, 1, 1);      // poda inversa con menos margen si al rival le empeoró la evaluación
 AJUSTE(x_raiz, 0, 0, 8, 1);         // historial aparte para las jugadas cerca de la raíz
 
+// quinta tanda
+AJUSTE(x_frac, 0, 0, 1, 1);         // sumar las reducciones con decimales y redondear recién al final
+AJUSTE(x_fut_c, 0, 0, 800, 20);     // futilidad también para las capturas: margen además del valor de la pieza
+AJUSTE(x_corr_lmr, 0, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
+AJUSTE(x_edad, 8, 1, 16, 1);        // tabla: cuánto pesa la antigüedad al elegir qué entrada reemplazar
+AJUSTE(x_alfa_max, 14, 5, 100, 3);  // hasta qué profundidad vale x_alfa
+AJUSTE(x_bono_ev, 0, 0, 1, 1);      // premio mayor si la evaluación no veía venir el corte
+AJUSTE(x_asp_paso, 100, 20, 200, 10); // cuánto se agranda la ventana de la raíz en cada repetición (%)
+AJUSTE(x_razor_prof, 2, 1, 6, 1);   // profundidad máxima del razoring
+AJUSTE(x_hist_c, 0, 0, 1, 1);       // podar capturas por intercambio según su historial
+
 static void init_lmr();
 
 }  // namespace Search
@@ -181,7 +192,7 @@ static TTEntry* tt_probe(U64 key, bool& hit) {
 }
 
 // valor de una entrada para decidir cuál se reemplaza: profundidad, menos 8 por cada búsqueda de antigüedad
-static inline int tt_valor(const TTEntry& e) { return e.depth - 8 * ((tt_gen - e.gen) & 31); }
+static inline int tt_valor(const TTEntry& e) { return e.depth - x_edad * ((tt_gen - e.gen) & 31); }
 
 static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, int ply, bool pv = false) {
     TTEntry* g = tt_grupo(key);
@@ -208,7 +219,7 @@ static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, 
 }
 
 // ---------------------------------------------------------------- estado de busqueda
-static int LMR[64][64];
+static int LMR[64][64], LMR_F[64][64];   // LMR_F: en 1024avos
 static uint64_t node_limit;
 // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
 static int pieza_destino(const Position& pos, Move m) { return pos.board[move_from(m)] * 64 + move_to(m); }
@@ -339,7 +350,8 @@ static int64_t elapsed() {
 static void init_lmr() {
     for (int d = 0; d < 64; d++)
         for (int m = 0; m < 64; m++)
-            LMR[d][m] = (d && m) ? int(lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0)) : 0;
+            LMR[d][m] = (d && m) ? int(lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0)) : 0,
+            LMR_F[d][m] = (d && m) ? int(1024 * (lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0))) : 0;
 }
 void init_lmr_publico() { init_lmr(); }
 
@@ -704,11 +716,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
     }
 
-    int eval, raw_eval = 0;
+    int eval, raw_eval = 0, cruda = 0;
     if (in_check) eval = th->static_eval[ply] = -INF;
     else if (excl != NO_MOVE) eval = th->static_eval[ply];   // misma posición que antes: ya está calculada
     else {
-        raw_eval = hit ? e->eval : Eval::evaluate(pos);
+        cruda = raw_eval = hit ? e->eval : Eval::evaluate(pos);
         eval = th->static_eval[ply] = corregir(pos, raw_eval, ply);
         if (hit) {
             int s = from_tt(e->score, ply);
@@ -752,7 +764,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
         }
         // razoring
-        if (depth <= 2 && eval + razor_margen * depth < alpha) {
+        if (depth <= x_razor_prof && eval + razor_margen * depth < alpha) {
             int s = qsearch(pos, alpha, beta, ply);
             if (s < alpha) return s;
         }
@@ -793,7 +805,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (x_amen) th->amenaza[ply] = atacadas_por_rival(pos);
     score_moves(pos, list, tt_move, ply);
 
-    int best = -INF;
+    int best = -INF, alpha0 = alpha;
     Move best_move = NO_MOVE;
     int flag = TT_UPPER;
     int legal = 0;
@@ -835,8 +847,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                     continue;
                 }
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
-            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
+            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth - (x_hist_c && is_capture(m) ? capt_ref(pos, m) / 64 : 0)) {
                 continue;
+            } else if (x_fut_c && !pv_node && depth <= 6 && is_capture(m) && !is_promo(m)) {
+                int tope = th->static_eval[ply] + SEE_V(victima(pos, m)) + x_fut_c + x_fut_m * depth;
+                if (tope <= alpha) { best = std::max(best, tope); continue; }
             }
         }
 
@@ -889,7 +904,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_ttpv && tt_pv) r -= x_ttpv;
                 if (x_ttcapt && tt_move != NO_MOVE && is_capture(tt_move)) r += x_ttcapt;
                 if (x_cortes && th->cortes[ply + 1] > x_cortes) r++;
-                r -= stat / lmr_hist_div;
+                if (x_frac) r += (LMR_F[std::min(depth, 63)][std::min(legal, 63)] - LMR[std::min(depth, 63)][std::min(legal, 63)] * 1024
+                                  - stat * 1024 / lmr_hist_div) >> 10;
+                else r -= stat / lmr_hist_div;
+                if (x_corr_lmr && !in_check && excl == NO_MOVE && std::abs(th->static_eval[ply] - cruda) >= x_corr_lmr) r--;
                 r = std::clamp(r, 0, std::max(0, new_depth - 1 + x_lmr2));
             } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2 && (x_lmr_c == 1 || list.scores[i] < 0)) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)] - 1;
@@ -927,7 +945,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (score >= beta) {
                     flag = TT_LOWER;
                     th->cortes[ply]++;
-                    int bonus_c = premio(depth);
+                    int bonus_c = premio(depth + (x_bono_ev && !in_check && th->static_eval[ply] <= alpha0));
                     if (!quiet) update_capt(pos, m, bonus_c);
                     for (int q = 0; q < ncapts; q++) update_capt(pos, capts[q], -bonus_c);
                     if (quiet) {
@@ -935,7 +953,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             th->killers[ply][1] = th->killers[ply][0];
                             th->killers[ply][0] = m;
                         }
-                        int bonus = premio(depth);
+                        int bonus = bonus_c;
                         update_history(pos.side, m, bonus, ply);
                         update_cont(ply, pt, bonus);
                         for (int q = 0; q < nquiets; q++) {
@@ -946,7 +964,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                     }
                     break;
                 }
-                if (x_alfa && depth > 3 && depth < 14 && std::abs(score) < MATE_BOUND) depth -= x_alfa;
+                if (x_alfa && depth > 3 && depth < x_alfa_max && std::abs(score) < MATE_BOUND) depth -= x_alfa;
             }
         }
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
@@ -1026,7 +1044,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
                 if (x_asp_alto && menos < 3) menos++;
                 beta = std::min(s + delta, INF);
             } else break;
-            delta += delta;
+            delta += std::max(1, delta * x_asp_paso / 100);
         }
         if (th->pv_len[0] > 0 && th->pv_table[0][0] != NO_MOVE) {
             res.best = th->pv_table[0][0];
