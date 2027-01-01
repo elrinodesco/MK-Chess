@@ -26,32 +26,32 @@ std::vector<Ajuste>& ajustes() {
 namespace Search {
 
 // números de la búsqueda (ajustables con SPSA). Los que llevan x100 son decimales multiplicados por 100.
-AJUSTE(rfp_margen, 79, 30, 160, 6);
-AJUSTE(rfp_mejora, 22, 0, 60, 4);
+AJUSTE(rfp_margen, 80, 30, 160, 6);
+AJUSTE(rfp_mejora, 24, 0, 60, 4);
 AJUSTE(rfp_prof, 2, 1, 12, 0.5);
 AJUSTE(nula_base, 4, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
-AJUSTE(nula_div_eval, 200, 80, 400, 15);
-AJUSTE(razor_margen, 900, 100, 2000, 25);
+AJUSTE(nula_div_eval, 196, 80, 400, 15);
+AJUSTE(razor_margen, 904, 100, 2000, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
-AJUSTE(fut_base, 100, 30, 250, 10);
+AJUSTE(fut_base, 106, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 2, 1, 10, 0.5);
-AJUSTE(see_capt, 60, 40, 200, 8);
+AJUSTE(see_capt, 66, 40, 200, 8);
 AJUSTE(lmr_base_x100, 25, 0, 150, 6);
-AJUSTE(lmr_div_x100, 228, 150, 350, 10);
-AJUSTE(lmr_hist_div, 7712, 3000, 20000, 600);
-AJUSTE(asp_delta, 14, 8, 60, 3);
+AJUSTE(lmr_div_x100, 231, 150, 350, 10);
+AJUSTE(lmr_hist_div, 7493, 3000, 20000, 600);
+AJUSTE(asp_delta, 15, 8, 60, 3);
 AJUSTE(sing_prof, 8, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
-AJUSTE(sing_doble, 20, 5, 60, 4);
+AJUSTE(sing_doble, 19, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
-AJUSTE(hist_max, 8074, 3000, 16000, 600);
+AJUSTE(hist_max, 8092, 3000, 16000, 600);
 AJUSTE(qs_delta, 2000, 80, 2000, 15);
-AJUSTE(corr_peso, 16, 4, 32, 1.5);
+AJUSTE(corr_peso, 15, 4, 32, 1.5);
 // manejo del tiempo: cuánto más piensa por cada cambio de mejor jugada (%) y cuántos cp de caída lo duplican
-AJUSTE(tiempo_cambio, 120, 40, 250, 15);
-AJUSTE(tiempo_caida, 150, 60, 400, 20);
+AJUSTE(tiempo_cambio, 135, 40, 250, 15);
+AJUSTE(tiempo_caida, 173, 60, 400, 20);
 // ProbCut: si una captura buena supera beta por este margen con una búsqueda corta, se corta el nodo
 AJUSTE(probcut_margen, 200, 80, 400, 15);
 AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revisarlo)
@@ -62,11 +62,11 @@ AJUSTE(x_corte, 1, 0, 3, 1);        // A: nodos donde se espera un corte: reduci
 AJUSTE(x_see_q, 0, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
 AJUSTE(x_hist, 0, 0, 20000, 500);   // C: podar jugadas tranquilas con mal historial
 AJUSTE(x_fut, 6, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
-AJUSTE(x_fut_m, 100, 20, 300, 8);
+AJUSTE(x_fut_m, 104, 20, 300, 8);
 AJUSTE(x_lmr_c, 0, 0, 2, 1);        // E: reducir también las capturas tardías
 AJUSTE(x_corr, 2, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
 AJUSTE(x_amen, 1, 0, 1, 1);         // G: historial según si origen y destino están atacados
-AJUSTE(x_hondo, 40, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
+AJUSTE(x_hondo, 36, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
 AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia de 4 plies antes
 AJUSTE(x_orden, 1, 0, 1, 1);        // L: calcular el intercambio (SEE) recién cuando le toca a la captura
 AJUSTE(x_jaque, 1, 0, 1, 1);        // N: no extender siempre al estar en jaque
@@ -97,8 +97,8 @@ AJUSTE(x_ttpv, 1, 0, 2, 1);         // recordar en la tabla qué posiciones fuer
 // cuarta tanda
 AJUSTE(x_tt_corte, 0, 0, 1, 1);     // cortar con la tabla solo si el resultado es el que se esperaba del nodo
 AJUSTE(x_lmr_hist, 0, 0, 1, 1);     // si al buscarla entera la reducida sirve o no, anotarlo en el historial
-AJUSTE(x_bono, 300, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
-AJUSTE(x_castigo, 100, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
+AJUSTE(x_bono, 330, 0, 1000, 30);     // premio del historial lineal en la profundidad (0: al cuadrado)
+AJUSTE(x_castigo, 135, 20, 300, 10); // castigo de las tranquilas que no sirvieron (% del premio)
 AJUSTE(x_asp_alto, 0, 0, 1, 1);     // en la raíz, si supera la ventana, repetir una menos hondo
 AJUSTE(x_nula_margen, 0, 0, 40, 3); // jugada nula aunque la evaluación quede un poco abajo de beta, si hay profundidad
 AJUSTE(x_lmr2, 1, 0, 1, 1);         // reducir también con profundidad 2, y hasta llegar a la búsqueda de capturas
@@ -107,6 +107,17 @@ AJUSTE(x_triple, 0, 0, 300, 10);    // tres más hondo si la jugada de la tabla 
 AJUSTE(x_mejora4, 0, 0, 1, 1);      // si hace 2 plies había jaque, comparar con hace 4 para saber si mejora
 AJUSTE(x_empeora, 0, 0, 1, 1);      // poda inversa con menos margen si al rival le empeoró la evaluación
 AJUSTE(x_raiz, 0, 0, 8, 1);         // historial aparte para las jugadas cerca de la raíz
+
+// quinta tanda
+AJUSTE(x_frac, 0, 0, 1, 1);         // sumar las reducciones con decimales y redondear recién al final
+AJUSTE(x_fut_c, 0, 0, 800, 20);     // futilidad también para las capturas: margen además del valor de la pieza
+AJUSTE(x_corr_lmr, 0, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
+AJUSTE(x_edad, 8, 1, 16, 1);        // tabla: cuánto pesa la antigüedad al elegir qué entrada reemplazar
+AJUSTE(x_alfa_max, 14, 5, 100, 3);  // hasta qué profundidad vale x_alfa
+AJUSTE(x_bono_ev, 0, 0, 1, 1);      // premio mayor si la evaluación no veía venir el corte
+AJUSTE(x_asp_paso, 100, 20, 200, 10); // cuánto se agranda la ventana de la raíz en cada repetición (%)
+AJUSTE(x_razor_prof, 2, 1, 6, 1);   // profundidad máxima del razoring
+AJUSTE(x_hist_c, 0, 0, 1, 1);       // podar capturas por intercambio según su historial
 
 static void init_lmr();
 
@@ -181,7 +192,7 @@ static TTEntry* tt_probe(U64 key, bool& hit) {
 }
 
 // valor de una entrada para decidir cuál se reemplaza: profundidad, menos 8 por cada búsqueda de antigüedad
-static inline int tt_valor(const TTEntry& e) { return e.depth - 8 * ((tt_gen - e.gen) & 31); }
+static inline int tt_valor(const TTEntry& e) { return e.depth - x_edad * ((tt_gen - e.gen) & 31); }
 
 static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, int ply, bool pv = false) {
     TTEntry* g = tt_grupo(key);
@@ -208,7 +219,7 @@ static void tt_store(U64 key, Move m, int score, int eval, int depth, int flag, 
 }
 
 // ---------------------------------------------------------------- estado de busqueda
-static int LMR[64][64];
+static int LMR[64][64], LMR_F[64][64];   // LMR_F: en 1024avos
 static uint64_t node_limit;
 // historia continua: que tan buena fue una jugada (pieza+destino) despues de la jugada de 1 y 2 plies antes
 static int pieza_destino(const Position& pos, Move m) { return pos.board[move_from(m)] * 64 + move_to(m); }
@@ -339,7 +350,8 @@ static int64_t elapsed() {
 static void init_lmr() {
     for (int d = 0; d < 64; d++)
         for (int m = 0; m < 64; m++)
-            LMR[d][m] = (d && m) ? int(lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0)) : 0;
+            LMR[d][m] = (d && m) ? int(lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0)) : 0,
+            LMR_F[d][m] = (d && m) ? int(1024 * (lmr_base_x100 / 100.0 + std::log(double(d)) * std::log(double(m)) / (lmr_div_x100 / 100.0))) : 0;
 }
 void init_lmr_publico() { init_lmr(); }
 
@@ -704,11 +716,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
     }
 
-    int eval, raw_eval = 0;
+    int eval, raw_eval = 0, cruda = 0;
     if (in_check) eval = th->static_eval[ply] = -INF;
     else if (excl != NO_MOVE) eval = th->static_eval[ply];   // misma posición que antes: ya está calculada
     else {
-        raw_eval = hit ? e->eval : Eval::evaluate(pos);
+        cruda = raw_eval = hit ? e->eval : Eval::evaluate(pos);
         eval = th->static_eval[ply] = corregir(pos, raw_eval, ply);
         if (hit) {
             int s = from_tt(e->score, ply);
@@ -752,7 +764,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
         }
         // razoring
-        if (depth <= 2 && eval + razor_margen * depth < alpha) {
+        if (depth <= x_razor_prof && eval + razor_margen * depth < alpha) {
             int s = qsearch(pos, alpha, beta, ply);
             if (s < alpha) return s;
         }
@@ -793,7 +805,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     if (x_amen) th->amenaza[ply] = atacadas_por_rival(pos);
     score_moves(pos, list, tt_move, ply);
 
-    int best = -INF;
+    int best = -INF, alpha0 = alpha;
     Move best_move = NO_MOVE;
     int flag = TT_UPPER;
     int legal = 0;
@@ -835,8 +847,11 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                     continue;
                 }
                 if (!pv_node && depth <= fut_prof && eval + fut_base + fut_mult * depth <= alpha) continue;
-            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth) {
+            } else if (depth <= 4 && list.scores[i] < 0 && see(pos, m) < -see_capt * depth - (x_hist_c && is_capture(m) ? capt_ref(pos, m) / 64 : 0)) {
                 continue;
+            } else if (x_fut_c && !pv_node && depth <= 6 && is_capture(m) && !is_promo(m)) {
+                int tope = th->static_eval[ply] + SEE_V(victima(pos, m)) + x_fut_c + x_fut_m * depth;
+                if (tope <= alpha) { best = std::max(best, tope); continue; }
             }
         }
 
@@ -889,7 +904,10 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_ttpv && tt_pv) r -= x_ttpv;
                 if (x_ttcapt && tt_move != NO_MOVE && is_capture(tt_move)) r += x_ttcapt;
                 if (x_cortes && th->cortes[ply + 1] > x_cortes) r++;
-                r -= stat / lmr_hist_div;
+                if (x_frac) r += (LMR_F[std::min(depth, 63)][std::min(legal, 63)] - LMR[std::min(depth, 63)][std::min(legal, 63)] * 1024
+                                  - stat * 1024 / lmr_hist_div) >> 10;
+                else r -= stat / lmr_hist_div;
+                if (x_corr_lmr && !in_check && excl == NO_MOVE && std::abs(th->static_eval[ply] - cruda) >= x_corr_lmr) r--;
                 r = std::clamp(r, 0, std::max(0, new_depth - 1 + x_lmr2));
             } else if (x_lmr_c && depth >= 3 && !quiet && legal > 2 && (x_lmr_c == 1 || list.scores[i] < 0)) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)] - 1;
@@ -927,7 +945,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (score >= beta) {
                     flag = TT_LOWER;
                     th->cortes[ply]++;
-                    int bonus_c = premio(depth);
+                    int bonus_c = premio(depth + (x_bono_ev && !in_check && th->static_eval[ply] <= alpha0));
                     if (!quiet) update_capt(pos, m, bonus_c);
                     for (int q = 0; q < ncapts; q++) update_capt(pos, capts[q], -bonus_c);
                     if (quiet) {
@@ -935,7 +953,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                             th->killers[ply][1] = th->killers[ply][0];
                             th->killers[ply][0] = m;
                         }
-                        int bonus = premio(depth);
+                        int bonus = bonus_c;
                         update_history(pos.side, m, bonus, ply);
                         update_cont(ply, pt, bonus);
                         for (int q = 0; q < nquiets; q++) {
@@ -946,7 +964,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                     }
                     break;
                 }
-                if (x_alfa && depth > 3 && depth < 14 && std::abs(score) < MATE_BOUND) depth -= x_alfa;
+                if (x_alfa && depth > 3 && depth < x_alfa_max && std::abs(score) < MATE_BOUND) depth -= x_alfa;
             }
         }
         if (quiet && nquiets < 256) { quiets_pt[nquiets] = pt; quiets[nquiets++] = m; }
@@ -1026,7 +1044,7 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
                 if (x_asp_alto && menos < 3) menos++;
                 beta = std::min(s + delta, INF);
             } else break;
-            delta += delta;
+            delta += std::max(1, delta * x_asp_paso / 100);
         }
         if (th->pv_len[0] > 0 && th->pv_table[0][0] != NO_MOVE) {
             res.best = th->pv_table[0][0];
