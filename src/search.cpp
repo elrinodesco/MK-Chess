@@ -59,12 +59,12 @@ AJUSTE(probcut_prof, 100, 3, 100, 0.5);   // apagado: midió -25 ELO (falta revi
 AJUSTE(capt_div, 4, 1, 16, 1);
 // interruptores de lo que se está midiendo (0 = apagado)
 AJUSTE(x_corte, 1, 0, 3, 1);        // A: nodos donde se espera un corte: reducir más
-AJUSTE(x_see_q, 0, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
+AJUSTE(x_see_q, 40, 0, 200, 5);      // B: podar jugadas tranquilas que pierden material (margen por profundidad)
 AJUSTE(x_hist, 0, 0, 20000, 500);   // C: podar jugadas tranquilas con mal historial
 AJUSTE(x_fut, 6, 0, 12, 1);         // D: futilidad según la profundidad ya reducida
 AJUSTE(x_fut_m, 104, 20, 300, 8);
 AJUSTE(x_lmr_c, 0, 0, 2, 1);        // E: reducir también las capturas tardías
-AJUSTE(x_corr, 2, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
+AJUSTE(x_corr, 3, 0, 3, 1);         // F: corrección por piezas (1) y por las jugadas anteriores (2)
 AJUSTE(x_amen, 1, 0, 1, 1);         // G: historial según si origen y destino están atacados
 AJUSTE(x_hondo, 36, 0, 200, 5);      // J: después de reducir y superar alfa, mirar más o menos hondo
 AJUSTE(x_cont4, 0, 0, 1, 1);        // K: historia continua con la jugada propia de 4 plies antes
@@ -109,15 +109,15 @@ AJUSTE(x_empeora, 0, 0, 1, 1);      // poda inversa con menos margen si al rival
 AJUSTE(x_raiz, 0, 0, 8, 1);         // historial aparte para las jugadas cerca de la raíz
 
 // quinta tanda
-AJUSTE(x_frac, 0, 0, 1, 1);         // sumar las reducciones con decimales y redondear recién al final
+AJUSTE(x_frac, 1, 0, 1, 1);         // sumar las reducciones con decimales y redondear recién al final
 AJUSTE(x_fut_c, 0, 0, 800, 20);     // futilidad también para las capturas: margen además del valor de la pieza
-AJUSTE(x_corr_lmr, 0, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
+AJUSTE(x_corr_lmr, 30, 0, 100, 5);   // reducir menos donde la corrección de la evaluación es grande (cp)
 AJUSTE(x_edad, 8, 1, 16, 1);        // tabla: cuánto pesa la antigüedad al elegir qué entrada reemplazar
 AJUSTE(x_alfa_max, 14, 5, 100, 3);  // hasta qué profundidad vale x_alfa
-AJUSTE(x_bono_ev, 0, 0, 1, 1);      // premio mayor si la evaluación no veía venir el corte
+AJUSTE(x_bono_ev, 1, 0, 1, 1);      // premio mayor si la evaluación no veía venir el corte
 AJUSTE(x_asp_paso, 100, 20, 200, 10); // cuánto se agranda la ventana de la raíz en cada repetición (%)
 AJUSTE(x_razor_prof, 2, 1, 6, 1);   // profundidad máxima del razoring
-AJUSTE(x_hist_c, 0, 0, 1, 1);       // podar capturas por intercambio según su historial
+AJUSTE(x_hist_c, 1, 0, 1, 1);       // podar capturas por intercambio según su historial
 
 static void init_lmr();
 
