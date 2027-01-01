@@ -1,8 +1,8 @@
 {
  "nota": "ELO interno: se mide jugando cada versión nueva contra la anterior, partiendo de la versión 0 = 1000. No es comparable con el ELO FIDE ni con listas de otros motores.",
- "ultima_actualizacion": "2026-12-31T23:59:10Z",
- "partidas_selfplay_total": 187238126,
- "posiciones_total": 1855620791,
+ "ultima_actualizacion": "2027-01-01T01:00:37Z",
+ "partidas_selfplay_total": 187456586,
+ "posiciones_total": 1857744321,
  "versiones": [
   {
    "version": 0,
@@ -198,17 +198,6 @@
   }
  ],
  "rondas": [
-  {
-   "fecha": "2026-12-02T20:01:09Z",
-   "partidas_selfplay": 310711,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 37756,
-   "elo": -4.5,
-   "error": 4.3,
-   "elo_decision": -4.7,
-   "aceptada": false
-  },
   {
    "fecha": "2026-12-02T21:20:39Z",
    "partidas_selfplay": 324792,
@@ -5665,6 +5654,13 @@
    "partidas_voluntarios": 0,
    "partidas_humanas": 0,
    "posiciones": 2301214
+  },
+  {
+   "fecha": "2027-01-01T01:00:37Z",
+   "partidas_selfplay": 218460,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 2123530
   }
  ],
  "partidas_voluntarios_total": 10610,
