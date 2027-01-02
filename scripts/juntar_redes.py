@@ -8,7 +8,7 @@ La última línea que escribe es "probar" si se equivoca menos que la de main, o
 Solo sirve para redes del formato 4. Las rondas de medición no tienen que haberse usado para entrenarlas
 (scripts/entrenar_gpu.py --medir 4).
 """
-import itertools, sys
+import itertools, struct, sys
 import numpy as np, torch
 import entrenar_gpu as eg
 
@@ -16,6 +16,12 @@ import entrenar_gpu as eg
 # una mezcla que bajó 0,00007 dio +1,3 ± 6,0
 MINIMO = 0.00005
 LOTE = 16384
+
+
+def forma(ruta):
+    """Neuronas, cubos de rey y activación (1 = al cuadrado): para juntarlas, las redes tienen que coincidir."""
+    with open(ruta, "rb") as f:
+        return struct.unpack("<IIII", f.read(20)[4:])[1:]
 
 
 def leer(ruta):
@@ -31,20 +37,22 @@ def mezclar(redes, pesos):
     return [sum(k * r[i] for k, r in zip(pesos, redes)) for i in range(4)]
 
 
-def error(red, lotes):
+def error(red, lotes, cuadrado):
     w, b1, w2, b2 = red
     tot = n = 0
     with torch.no_grad():
         for vistas, cub, y in lotes:
             h = torch.cat([torch.clamp(torch.nn.functional.embedding_bag(f, w, mode="sum") + b1, 0, 1) for f, _ in vistas], 1)
+            if cuadrado:
+                h = h * h
             tot += ((torch.sigmoid((h * w2[cub]).sum(1) + b2[cub]) - y) ** 2).sum().item()
             n += len(y)
     return tot / n
 
 
-def guardar(red, ruta):
+def guardar(red, ruta, cuadrado):
     w, b1, w2, b2 = red
-    m = eg.Red(w.shape[1])
+    m = eg.Red(w.shape[1], cuadrado=cuadrado)
     m.load_state_dict({"w1.weight": w, "f1.weight": torch.zeros(769, w.shape[1]), "b1": b1, "w2": w2, "b2": b2})
     eg.exportar(m, ruta)
 
@@ -60,21 +68,23 @@ def candidatas(n):
 def main():
     salida, rutas = sys.argv[1], sys.argv[2:]
     assert 2 <= len(rutas) <= 5, "hacen falta la red de main y entre 1 y 4 redes nuevas"
-    redes = [leer(r) for r in rutas]
-    if len({r[0].shape[1] for r in redes}) > 1:   # main cambió de tamaño de red mientras se entrenaban estas
-        print("las redes tienen distinta cantidad de neuronas: no se pueden juntar")
+    if len({forma(r) for r in rutas}) > 1:   # main cambió de tipo de red mientras se entrenaban estas
+        print("las redes son de distinto tipo: no se pueden juntar")
         print("igual"); return
+    _, cubos, cuadrado = forma(rutas[0])
+    eg.usar_cubos(cubos)
+    redes = [leer(r) for r in rutas]
     rondas = sorted(eg.bajar_lista("datos-red"), key=lambda x: int(x[0].split("_")[1].split(".")[0]))[-4:]
     d = eg.cargar_directo(rondas, 20_000_000)
     d = d[::max(1, len(d) // 800_000)].copy()
     lotes = [eg.a_tensores(d[i:i + LOTE], "cpu") for i in range(0, len(d), LOTE)]
     elegir, medir = lotes[::2], lotes[1::2]
     for ruta, red in zip(rutas, redes):
-        print(f"{ruta}: error {error(red, medir):.6f}", flush=True)
-    e, pesos = min((error(mezclar(redes, p), elegir), p) for p in candidatas(len(redes) - 1))
+        print(f"{ruta}: error {error(red, medir, cuadrado):.6f}", flush=True)
+    e, pesos = min((error(mezclar(redes, p), elegir, cuadrado), p) for p in candidatas(len(redes) - 1))
     print("mezcla elegida:", ", ".join(f"{p:.2f} de {r}" for p, r in zip(pesos, rutas) if p), flush=True)
-    guardar(mezclar(redes, pesos), salida)
-    antes, ahora = error(redes[0], medir), error(leer(salida), medir)
+    guardar(mezclar(redes, pesos), salida, cuadrado)
+    antes, ahora = error(redes[0], medir, cuadrado), error(leer(salida), medir, cuadrado)
     print(f"error de main {antes:.6f}, de la mezcla {ahora:.6f}")
     print("probar" if antes - ahora >= MINIMO else "igual")
 

@@ -104,6 +104,10 @@ bool leer_red(const unsigned char* d, size_t n, Net& net) {
     }
     net.kb = int(kb);
     net.act = int(act);
+    net.w2_ancho = false;
+    for (int b = 0; b < NB; b++)
+        for (int k = 0; k < 2; k++)
+            for (uint32_t i = 0; i < h; i++) if (net.w2[b][k][i] > 127 || net.w2[b][k][i] < -127) net.w2_ancho = true;
     net.espejo = true;
     return true;
 }
@@ -293,9 +297,49 @@ static inline int32_t crelu_dot(const int16_t* x, const int16_t* w) {
 }
 #endif
 
-// SCReLU: (recorte entre 0 y QA)^2; el resultado queda en escala QA*QA*QB
+// SCReLU: (recorte entre 0 y QA)^2; el resultado queda en escala QA*QA*QB.
+// Con pesos de hasta ±127, peso * neurona entra en 16 bits, y se multiplica otra vez por la neurona de a pares.
 static inline int64_t screlu_dot(const int16_t* x, const int16_t* w) {
     const int h = cur->h;
+#if defined(__AVX2__)
+    if (!cur->w2_ancho) {
+        const __m256i cero = _mm256_setzero_si256(), tope = _mm256_set1_epi16(QA);
+        __m256i s = _mm256_setzero_si256();
+        for (int i = 0; i < h; i += 16) {
+            __m256i v = _mm256_min_epi16(_mm256_max_epi16(_mm256_loadu_si256((const __m256i*)(x + i)), cero), tope);
+            __m256i p = _mm256_mullo_epi16(v, _mm256_loadu_si256((const __m256i*)(w + i)));
+            s = _mm256_add_epi32(s, _mm256_madd_epi16(p, v));
+        }
+        __m128i r = _mm_add_epi32(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+        r = _mm_add_epi32(r, _mm_shuffle_epi32(r, 0x4E));
+        r = _mm_add_epi32(r, _mm_shuffle_epi32(r, 0xB1));
+        return _mm_cvtsi128_si32(r);
+    }
+#elif defined(__SSE2__)
+    if (!cur->w2_ancho) {
+        const __m128i cero = _mm_setzero_si128(), tope = _mm_set1_epi16(QA);
+        __m128i s = _mm_setzero_si128();
+        for (int i = 0; i < h; i += 8) {
+            __m128i v = _mm_min_epi16(_mm_max_epi16(_mm_loadu_si128((const __m128i*)(x + i)), cero), tope);
+            __m128i p = _mm_mullo_epi16(v, _mm_loadu_si128((const __m128i*)(w + i)));
+            s = _mm_add_epi32(s, _mm_madd_epi16(p, v));
+        }
+        s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0x4E));
+        s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xB1));
+        return _mm_cvtsi128_si32(s);
+    }
+#elif defined(__wasm_simd128__)
+    if (!cur->w2_ancho) {
+        const v128_t cero = wasm_i16x8_splat(0), tope = wasm_i16x8_splat(QA);
+        v128_t s = wasm_i32x4_splat(0);
+        for (int i = 0; i < h; i += 8) {
+            v128_t v = wasm_i16x8_min(wasm_i16x8_max(wasm_v128_load(x + i), cero), tope);
+            s = wasm_i32x4_add(s, wasm_i32x4_dot_i16x8(wasm_i16x8_mul(v, wasm_v128_load(w + i)), v));
+        }
+        return wasm_i32x4_extract_lane(s, 0) + wasm_i32x4_extract_lane(s, 1) + wasm_i32x4_extract_lane(s, 2) +
+               wasm_i32x4_extract_lane(s, 3);
+    }
+#endif
     int64_t s = 0;
     for (int i = 0; i < h; i++) {
         int v = x[i] < 0 ? 0 : x[i] > QA ? QA : x[i];

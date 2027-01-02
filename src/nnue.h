@@ -49,6 +49,7 @@ struct Net {
     alignas(64) int16_t b1[H];
     alignas(64) int16_t w2[NB][2][H];
     int32_t b2[NB];
+    bool w2_ancho = false;    // activación al cuadrado con pesos de salida que no entran en la cuenta rápida
     bool capas = false;       // formato 5: tiene las capas de más
     alignas(64) int16_t c1[NB][H][N1];   // por entrada: casi todas valen cero y se saltean
     int32_t d1[NB][N1];
