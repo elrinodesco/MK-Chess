@@ -4,6 +4,7 @@
   kaggle_red.py lanzar <commit> <horas> <opciones de entrenar_gpu.py...>
   kaggle_red.py estado            imprime: nada | corriendo | lista | fallo
   kaggle_red.py bajar <carpeta>   deja ahí red_gpu.nnue, red_gpu.pt y el registro del entrenamiento
+                                  (y red_gpu_b.* si se entrenaron dos redes a la vez)
 
 Necesita la variable KAGGLE_API_TOKEN y los programas `kaggle` (pip install kaggle) y `gh`.
 """
@@ -21,9 +22,23 @@ with open("/tmp/listas.json", "w") as f:
     f.write({listas!r})
 os.environ["MKCHESS_LISTAS"] = "/tmp/listas.json"
 urllib.request.urlretrieve("https://raw.githubusercontent.com/{repo}/{sha}/scripts/entrenar_gpu.py", "/tmp/entrenar_gpu.py")
-subprocess.run([sys.executable, "-u", "/tmp/entrenar_gpu.py", *{opciones!r},
-                "--salida", "/kaggle/working/red_gpu.nnue"], check=True)
+# Kaggle da dos placas: con "--y" en las opciones se entrenan dos redes a la vez, una en cada una
+recetas = {recetas!r}
+ps = [subprocess.Popen([sys.executable, "-u", "/tmp/entrenar_gpu.py", *o, "--salida", "/kaggle/working/" + n],
+                       env=dict(os.environ, CUDA_VISIBLE_DEVICES=str(i)))
+      for i, (o, n) in enumerate(zip(recetas, ("red_gpu.nnue", "red_gpu_b.nnue")))]
+if max([p.wait() for p in ps]):
+    sys.exit("un entrenamiento no termino bien")
 '''
+
+
+def separar(opciones, horas):
+    """Una o dos recetas (separadas por "--y"), todas con las mismas horas."""
+    recetas = [[]]
+    for o in opciones:
+        recetas.append([]) if o == "--y" else recetas[-1].append(o)
+    assert len(recetas) <= 2, "Kaggle da dos placas: como mucho dos recetas"
+    return [["--horas", str(horas), *r] for r in recetas]
 
 
 def kaggle(*a, check=True):
@@ -52,7 +67,7 @@ def listas():
 
 def preparar(carpeta, ident, sha, opciones, lista):
     with open(os.path.join(carpeta, "entrenar.py"), "w") as f:
-        f.write(DENTRO.format(repo=REPO, sha=sha, opciones=opciones, listas=lista))
+        f.write(DENTRO.format(repo=REPO, sha=sha, recetas=opciones, listas=lista))
     with open(os.path.join(carpeta, "kernel-metadata.json"), "w") as f:
         json.dump({"id": ident, "title": "MK Chess entrenar red", "code_file": "entrenar.py",
                    "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True,
@@ -89,7 +104,7 @@ def main():
         if estado() == "corriendo":
             sys.exit("Ya hay un entrenamiento corriendo en Kaggle")
         with tempfile.TemporaryDirectory() as c:
-            preparar(c, programa(), sha, ["--horas", str(horas), *opciones], listas())
+            preparar(c, programa(), sha, separar(opciones, horas), listas())
             # dos horas de margen para bajar los datos; Kaggle corta a las 12
             tope = int(min(12, horas + 2) * 3600)
             print(kaggle("kernels", "push", "-p", c, "-t", str(tope), "--accelerator", "NvidiaTeslaT4").stdout)

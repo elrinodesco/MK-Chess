@@ -50,8 +50,19 @@ except ImportError:
 REPO = "elrinodesco/MK-Chess"
 QA, QB, SCALE, NB = 255, 64, 400, 8
 LAMBDA = 0.75
-MAPA = np.array([0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3] + [3] * 20, np.int64)
+# cubo de cada casilla del rey (columnas a-d, fila por fila). Cada mapa parte en más pedazos al anterior, así una red
+# con menos cubos se puede seguir con más (--cubos-rey)
+MAPAS = {4: [0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3] + [3] * 20,
+         10: [0, 1, 2, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8] + [9] * 16}
+MAPA = np.array(MAPAS[4], np.int64)
 KB = int(MAPA.max()) + 1
+
+
+def usar_cubos(n):
+    global MAPA, KB
+    MAPA = np.array(MAPAS[n], np.int64); KB = n
+
+
 N1, N2, QC, QO = 8, 16, 1024, 4080       # capas de más del formato 5, iguales que en src/nnue.h
 QC1 = QC * 256 / 255                      # el motor divide los productos por 256 y no por 255
 TOPE_C1, TOPE_C = 7.9, 7.9              # tope de sus pesos, para que las cuentas enteras del motor no desborden
@@ -190,10 +201,11 @@ def a_tensores(d, dev):
 
 
 class Red(torch.nn.Module):
-    def __init__(self, h, capas=False):
+    def __init__(self, h, capas=False, cuadrado=False):
         super().__init__()
         self.h = h
         self.capas = capas
+        self.cuadrado = cuadrado      # las neuronas salen al cuadrado (activación 1 del motor)
         self.w1 = torch.nn.Embedding(KB * 768 + 1, h, padding_idx=KB * 768)
         self.f1 = torch.nn.Embedding(768 + 1, h, padding_idx=768)       # peso común a todos los cubos
         self.b1 = torch.nn.Parameter(torch.full((h,), 0.1))
@@ -214,10 +226,13 @@ class Red(torch.nn.Module):
                 self.d2.fill_(0.2)
 
     def forward(self, vistas, cub):
-        hs = []
-        for f, g in vistas:
-            hs.append(torch.clamp(self.w1(f).sum(1) + self.f1(g).sum(1) + self.b1, 0, 1))
+        # se suman una sola vez el peso común y el de cada cubo, y de ahí salen las dos vistas
+        w = self.w1.weight[:KB * 768] + self.f1.weight[:768].repeat(KB, 1)
+        w = torch.cat([w, w.new_zeros(1, self.h)])       # fila de relleno
+        hs = [torch.clamp(torch.nn.functional.embedding_bag(f, w, mode="sum") + self.b1, 0, 1) for f, _ in vistas]
         h = torch.cat(hs, 1)
+        if self.cuadrado:
+            h = h * h
         s = (h * self.w2[cub]).sum(1) + self.b2[cub]
         if self.capas:
             n = torch.arange(len(cub), device=cub.device)
@@ -231,7 +246,7 @@ class Red(torch.nn.Module):
 
     def recortar(self):
         with torch.no_grad():
-            self.w1.weight.clamp_(-0.99, 0.99); self.f1.weight.clamp_(-0.99, 0.99); self.w2.clamp_(-500, 500)
+            self.w1.weight.clamp_(-0.99, 0.99); self.f1.weight.clamp_(-0.99, 0.99); self.w2.clamp_(*((-1.98, 1.98) if self.cuadrado else (-500, 500)))   # al cuadrado, 127/64 es lo que entra en 16 bits
             if self.capas:
                 self.c1.clamp_(-TOPE_C1, TOPE_C1); self.c2.clamp_(-TOPE_C, TOPE_C); self.c3.clamp_(-TOPE_C, TOPE_C)
 
@@ -266,7 +281,7 @@ def exportar(red, ruta):
     f1 = red.f1.weight.detach().cpu().numpy()[:768]
     w1 = (w1 + f1[None]).reshape(KB * 768, h)
     with open(ruta, "wb") as f:
-        f.write(b"MKNN" + struct.pack("<IIII", 5 if red.capas else 4, h, KB, 0))
+        f.write(b"MKNN" + struct.pack("<IIII", 5 if red.capas else 4, h, KB, int(red.cuadrado)))
         f.write(MAPA[:32].astype(np.uint8).tobytes())
         f.write(q(w1, QA).tobytes()); f.write(q(red.b1.detach().cpu().numpy(), QA).tobytes())
         f.write(q(red.w2.detach().cpu().numpy(), QB).tobytes())
@@ -310,7 +325,7 @@ def error_medicion(red, val, dev, lote=65536):
 
 def guardar(red, opt, tandas, ruta):
     exportar(red, ruta)
-    torch.save({"neuronas": red.h, "tandas": tandas, "red": red.state_dict(), "opt": opt.state_dict()},
+    torch.save({"neuronas": red.h, "tandas": tandas, "cubos": KB, "cuadrado": red.cuadrado, "red": red.state_dict(), "opt": opt.state_dict()},
                os.path.splitext(ruta)[0] + ".pt")
 
 
@@ -319,11 +334,12 @@ def leer_nnue(ruta):
     el punto medio entre cubos como peso común, así cada parte queda dentro de ±0,99 y el recorte no rompe nada."""
     raw = open(ruta, "rb").read()
     ver, h, kb, act = struct.unpack("<IIII", raw[4:20])
-    assert raw[:4] == b"MKNN" and ver in (4, 5) and (kb, act) == (KB, 0), "red con formato distinto"
-    assert np.array_equal(np.frombuffer(raw, np.uint8, 32, 20), MAPA[:32]), "red con otros cubos de rey"
+    assert raw[:4] == b"MKNN" and ver in (4, 5) and kb in MAPAS and kb <= KB, "red con formato distinto"
+    viejo = np.frombuffer(raw, np.uint8, 32, 20)
+    assert np.array_equal(viejo, MAPAS[kb]), "red con otros cubos de rey"
     o = 52
     partes = []
-    bloques = [("<i2", (KB, 768, h), QA), ("<i2", (h,), QA), ("<i2", (NB, 2 * h), QB), ("<i4", (NB,), QA * QB)]
+    bloques = [("<i2", (kb, 768, h), QA), ("<i2", (h,), QA), ("<i2", (NB, 2 * h), QB), ("<i4", (NB,), QA * QB)]
     if ver == 5:
         bloques += [("<u4", (2,), 1), ("<i2", (NB, N1, h), QC1), ("<i4", (NB, N1), QA * QC),
                     ("<i2", (NB, N2, 2 * N1), QC), ("<i4", (NB, N2), QO * QC), ("<i2", (NB, N2), QC), ("<i4", (NB,), QO * QC)]
@@ -332,6 +348,7 @@ def leer_nnue(ruta):
         partes.append((np.frombuffer(raw, tipo, n, o) / escala).astype(np.float32).reshape(forma))
         o += n * int(tipo[2])
     w1, b1, w2, b2 = partes[:4]
+    w1 = w1[[int(viejo[np.flatnonzero(MAPA == k)[0]]) for k in range(KB)]]   # cada cubo nuevo arranca como el que lo contenía
     f1 = np.clip((w1.max(0) + w1.min(0)) / 2, -0.99, 0.99)
     cero = np.zeros((1, h), np.float32)            # fila de relleno
     red = {"w1.weight": np.concatenate([(w1 - f1[None]).reshape(KB * 768, h), cero]),
@@ -339,7 +356,7 @@ def leer_nnue(ruta):
     if ver == 5:
         assert tuple(partes[4]) == (N1, N2), "red con otras capas"
         red.update(zip(("c1", "d1", "c2", "d2", "c3", "d3"), partes[5:]))
-    return {"neuronas": h, "tandas": 0, "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
+    return {"neuronas": h, "tandas": 0, "cuadrado": bool(act), "red": {k: torch.from_numpy(v.copy()) for k, v in red.items()}}
 
 
 def crecer(red, h):
@@ -430,6 +447,9 @@ def main():
     ap.add_argument("--lr", type=float, default=0, help="por defecto 0.001, o 0.0003 al seguir una red con --desde")
     ap.add_argument("--desde", default="", help="archivo .pt (o dirección web) de una tanda anterior")
     ap.add_argument("--crecer", type=int, default=0, help="seguir la red de --desde con más neuronas (hasta 512)")
+    ap.add_argument("--cubos-rey", type=int, default=0, choices=sorted(MAPAS),
+                    help="cubos de rey (4 si no se dice); seguir una red con más cubos no cambia lo que evalúa")
+    ap.add_argument("--cuadrado", action="store_true", help="neuronas al cuadrado (red desde cero)")
     ap.add_argument("--capas", action="store_true", help="sumar dos capas chicas a la red (formato 5)")
     ap.add_argument("--maestra", default="", help="neuronas de la red grande que enseña, o su .pt de otra tanda")
     ap.add_argument("--horas-maestra", type=float, default=0)
@@ -447,11 +467,21 @@ def main():
     if a.desde:
         a.desde = bajar_si_es_web(a.desde)
         with open(a.desde, "rb") as f:
-            es_nnue = f.read(4) == b"MKNN"
+            cabeza = f.read(20)
+        es_nnue = cabeza[:4] == b"MKNN"
+        if es_nnue:
+            usar_cubos(a.cubos_rey or struct.unpack("<I", cabeza[12:16])[0])
         previa = leer_nnue(a.desde) if es_nnue else torch.load(a.desde, map_location=dev, weights_only=True)
+        if not es_nnue:
+            usar_cubos(previa.get("cubos", 4))
+            assert a.cubos_rey in (0, KB), "para agregar cubos de rey, seguir desde el .nnue"
+        assert previa.get("cuadrado", False) or not a.cuadrado, "--cuadrado necesita una red desde cero"
+        a.cuadrado = previa.get("cuadrado", False)
         if a.crecer:
             previa = {"neuronas": a.crecer, "tandas": 0, "red": crecer(previa["red"], a.crecer)}
         a.neuronas = previa["neuronas"]
+    elif a.cubos_rey:
+        usar_cubos(a.cubos_rey)
     a.lr = a.lr or (3e-4 if previa else 1e-3)
     tandas = previa["tandas"] + 1 if previa else 1
     d, val, val_prof = cargar(a)
@@ -459,7 +489,7 @@ def main():
     if val is None:
         val, d = apartar_medicion(d)
     ya_tiene = bool(previa) and "c1" in previa["red"]
-    red = Red(a.neuronas, a.capas or ya_tiene).to(dev)
+    red = Red(a.neuronas, a.capas or ya_tiene, a.cuadrado).to(dev)
     opt = torch.optim.Adam(red.parameters(), lr=a.lr)
     if previa:
         red.load_state_dict(previa["red"], strict=ya_tiene or not a.capas)

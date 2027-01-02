@@ -102,6 +102,10 @@ jobs:
           # la red grande que enseña (--maestra), para usarla en otra tanda sin volver a entrenarla
           if [ -f salida/maestra.pt ]; then gh release upload redes-gpu salida/maestra.pt --clobber; fi
           gh release upload redes-gpu "red_$GITHUB_RUN_ID.nnue" "red_$GITHUB_RUN_ID.pt" "registro_$GITHUB_RUN_ID.txt" --clobber
+          # segunda red, entrenada en la otra placa: queda guardada y se prueba aparte
+          for x in nnue pt; do
+            if [ -f salida/red_gpu_b.$x ]; then cp salida/red_gpu_b.$x "red_${GITHUB_RUN_ID}_b.$x"; gh release upload redes-gpu "red_${GITHUB_RUN_ID}_b.$x" --clobber; fi
+          done
           RAMA="prueba/kaggle-$GITHUB_RUN_ID"
           git config user.name "mk-chess-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
