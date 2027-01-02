@@ -28,7 +28,7 @@ jobs:
           # "# hilos=4" y "# tc=8+0.08" (opcionales): hilos por motor y tiempo por partida
           H=$(sed -n 's/^# hilos=//p' scripts/factorial.txt); echo "hilos=${H:-1}" >> "$GITHUB_OUTPUT"
           T=$(sed -n 's/^# tc=//p' scripts/factorial.txt); echo "tc=${T:-8+0.08}" >> "$GITHUB_OUTPUT"
-          make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+          make CXXFLAGS="-O3 -march=x86-64-v3 -std=c++17 -DNDEBUG"
           mkdir motor && cp mkchess weights.txt red.nnue motor/
           ./mkchess aperturas 5000 ${{ github.run_id }} > motor/aperturas.txt
       - uses: actions/upload-artifact@v4

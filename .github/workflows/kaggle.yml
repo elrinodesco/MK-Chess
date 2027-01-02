@@ -106,7 +106,8 @@ jobs:
           git config user.name "mk-chess-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q -b "$RAMA"
-          git add -f red.nnue
+          git rev-parse HEAD > scripts/base_prueba.txt   # contra el main de hoy: la línea guardada puede ser de un main viejo
+          git add -f red.nnue scripts/base_prueba.txt
           git commit -qm "Red entrenada en Kaggle ($(cat pendiente.txt))"
           git push -q origin "$RAMA"
           # un push hecho por GitHub Actions no dispara otros flujos: el banco se lanza a mano
