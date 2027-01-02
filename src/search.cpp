@@ -31,7 +31,7 @@ AJUSTE(rfp_mejora, 24, 0, 60, 4);
 AJUSTE(rfp_prof, 2, 1, 12, 0.5);
 AJUSTE(nula_base, 4, 1, 6, 0.4);
 AJUSTE(nula_div_prof, 4, 2, 8, 0.4);
-AJUSTE(nula_div_eval, 196, 80, 400, 15);
+AJUSTE(nula_div_eval, 240, 80, 400, 15);
 AJUSTE(razor_margen, 904, 100, 2000, 25);
 AJUSTE(lmp_base, 3, 1, 8, 0.5);
 AJUSTE(fut_base, 106, 30, 250, 10);
@@ -40,9 +40,9 @@ AJUSTE(fut_prof, 2, 1, 10, 0.5);
 AJUSTE(see_capt, 66, 40, 200, 8);
 AJUSTE(lmr_base_x100, 25, 0, 150, 6);
 AJUSTE(lmr_div_x100, 231, 150, 350, 10);
-AJUSTE(lmr_hist_div, 7493, 3000, 20000, 600);
+AJUSTE(lmr_hist_div, 6000, 3000, 20000, 600);
 AJUSTE(asp_delta, 15, 8, 60, 3);
-AJUSTE(sing_prof, 8, 5, 10, 0.5);
+AJUSTE(sing_prof, 6, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 19, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
@@ -136,7 +136,7 @@ AJUSTE(x_lmp_empeora, 0, 0, 1, 1);      // saltear menos tranquilas si al rival 
 AJUSTE(x_fut_hist, 0, 0, 200, 10);      // futilidad: margen según el historial de la jugada
 AJUSTE(x_contra, 100, 0, 200, 10);      // peso de la continuación con la jugada del rival (%)
 AJUSTE(x_propia, 100, 0, 200, 10);      // peso de la continuación con la jugada propia anterior (%)
-AJUSTE(x_peones, 100, 0, 200, 10);      // peso del historial por estructura de peones (%)
+AJUSTE(x_peones, 60, 0, 200, 10);      // peso del historial por estructura de peones (%)
 AJUSTE(x_killers, 1, 0, 1, 1);          // killers y contrajugada antes que las demás tranquilas
 AJUSTE(x_lmr_div_pv, 1, 0, 2, 1);       // cuánto más se reduce fuera de la línea principal
 AJUSTE(x_qs_hondo, 0, 0, 1, 1);         // en capturas: las de mal historial se miran solo si alcanzan por intercambio
