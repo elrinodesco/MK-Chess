@@ -142,9 +142,9 @@ AJUSTE(x_lmr_div_pv, 1, 0, 2, 1);       // cuánto más se reduce fuera de la l�
 AJUSTE(x_qs_hondo, 0, 0, 1, 1);         // en capturas: las de mal historial se miran solo si alcanzan por intercambio
 
 // con varios hilos
-AJUSTE(x_salto, 1, 0, 1, 1);            // los ayudantes se saltean profundidades
-AJUSTE(x_comp, 0, 0, 1, 1);             // todos los hilos comparten lo aprendido sobre los errores de la evaluación
-AJUSTE(x_vent_hilos, 0, 0, 100, 10);    // cada ayudante arranca con una ventana más ancha que el anterior (%)
+AJUSTE(x_salto, 0, 0, 1, 1);            // los ayudantes se saltean profundidades
+AJUSTE(x_comp, 1, 0, 1, 1);             // todos los hilos comparten lo aprendido sobre los errores de la evaluación
+AJUSTE(x_vent_hilos, 50, 0, 100, 10);    // cada ayudante arranca con una ventana más ancha que el anterior (%)
 
 static void init_lmr();
 
