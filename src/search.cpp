@@ -129,6 +129,23 @@ AJUSTE(x_corr_rfp, 100, 0, 200, 10);      // poda inversa con más margen donde 
 AJUSTE(x_nula_hist, 1, 0, 1, 1);        // si sin jugar nos dan mate, mirar una más hondo
 AJUSTE(x_rfp_tt, 0, 0, 1, 1);           // poda inversa solo si la jugada conocida no es tranquila o no hay
 
+// séptima tanda
+AJUSTE(x_voto, 0, 0, 1, 1);             // con varios hilos, jugar lo que eligen entre todos según profundidad y puntaje
+AJUSTE(x_pv_menos, 0, 0, 1, 1);         // en la línea principal sin jugada conocida, mirar una menos
+AJUSTE(x_lmp_empeora, 0, 0, 1, 1);      // saltear menos tranquilas si al rival le empeoró la evaluación
+AJUSTE(x_fut_hist, 0, 0, 200, 10);      // futilidad: margen según el historial de la jugada
+AJUSTE(x_contra, 100, 0, 200, 10);      // peso de la continuación con la jugada del rival (%)
+AJUSTE(x_propia, 100, 0, 200, 10);      // peso de la continuación con la jugada propia anterior (%)
+AJUSTE(x_peones, 100, 0, 200, 10);      // peso del historial por estructura de peones (%)
+AJUSTE(x_killers, 1, 0, 1, 1);          // killers y contrajugada antes que las demás tranquilas
+AJUSTE(x_lmr_div_pv, 1, 0, 2, 1);       // cuánto más se reduce fuera de la línea principal
+AJUSTE(x_qs_hondo, 0, 0, 1, 1);         // en capturas: las de mal historial se miran solo si alcanzan por intercambio
+
+// con varios hilos
+AJUSTE(x_salto, 1, 0, 1, 1);            // los ayudantes se saltean profundidades
+AJUSTE(x_comp, 0, 0, 1, 1);             // todos los hilos comparten lo aprendido sobre los errores de la evaluación
+AJUSTE(x_vent_hilos, 0, 0, 100, 10);    // cada ayudante arranca con una ventana más ancha que el anterior (%)
+
 static void init_lmr();
 
 }  // namespace Search
@@ -313,13 +330,14 @@ static inline int corr_idx_piezas(const Position& pos, int color) {
     k *= 0xE7037ED1A0B428DBULL;
     return int(k >> 50);
 }
+static inline Hilo* th_corr() { return x_comp ? hilos[0].get() : th; }
 static inline int* corr_de_jugadas(const Position& pos, int ply) {
     if (ply < 2 || th->ply_pt[ply - 1] < 0 || th->ply_pt[ply - 2] < 0) return nullptr;
-    return &th->corr_cont[pos.side][th->ply_pt[ply - 2]][th->ply_pt[ply - 1]];
+    return &th_corr()->corr_cont[pos.side][th->ply_pt[ply - 2]][th->ply_pt[ply - 1]];
 }
 static inline int corregir(const Position& pos, int ev, int ply) {
-    int c = th->corr_hist[pos.side][corr_idx(pos)];
-    if (x_corr & 1) c += (th->corr_piezas[pos.side][0][corr_idx_piezas(pos, 0)] + th->corr_piezas[pos.side][1][corr_idx_piezas(pos, 1)]) * 2 / 3;
+    int c = th_corr()->corr_hist[pos.side][corr_idx(pos)];
+    if (x_corr & 1) c += (th_corr()->corr_piezas[pos.side][0][corr_idx_piezas(pos, 0)] + th_corr()->corr_piezas[pos.side][1][corr_idx_piezas(pos, 1)]) * 2 / 3;
     if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) c += *p * 2 / 3;
     return std::clamp(ev + c / CORR_GRANO, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
@@ -329,8 +347,8 @@ static inline void sumar_corr(int& h, int depth, int diff) {
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff, int ply) {
-    sumar_corr(th->corr_hist[pos.side][corr_idx(pos)], depth, diff);
-    if (x_corr & 1) for (int c = 0; c < 2; c++) sumar_corr(th->corr_piezas[pos.side][c][corr_idx_piezas(pos, c)], depth, diff);
+    sumar_corr(th_corr()->corr_hist[pos.side][corr_idx(pos)], depth, diff);
+    if (x_corr & 1) for (int c = 0; c < 2; c++) sumar_corr(th_corr()->corr_piezas[pos.side][c][corr_idx_piezas(pos, c)], depth, diff);
     if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) sumar_corr(*p, depth, diff);
 }
 // casillas que ataca el rival del que mueve
@@ -508,10 +526,10 @@ static inline int& hist_ref(int side, Move m, int ply) {
 }
 static int quiet_stat(const Position& pos, Move m, int ply) {
     int pt = pieza_destino(pos, m), s = hist_ref(pos.side, m, ply);
-    if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt];
-    if (ply >= 2 && th->ply_pt[ply - 2] >= 0) s += th->cont_hist[1][th->ply_pt[ply - 2]][pt];
+    if (ply >= 1 && th->ply_pt[ply - 1] >= 0) s += th->cont_hist[0][th->ply_pt[ply - 1]][pt] * x_contra / 100;
+    if (ply >= 2 && th->ply_pt[ply - 2] >= 0) s += th->cont_hist[1][th->ply_pt[ply - 2]][pt] * x_propia / 100;
     if (x_cont4 && ply >= 4 && th->ply_pt[ply - 4] >= 0) s += th->cont_hist[2][th->ply_pt[ply - 4]][pt] / 2;
-    if (x_hpeon) s += th->hist_peon[th->idx_peon[ply]][pt];
+    if (x_hpeon) s += th->hist_peon[th->idx_peon[ply]][pt] * x_peones / 100;
     if (x_raiz && ply < 4) s += th->hist_raiz[ply][move_from(m)][move_to(m)] * x_raiz / (1 + ply);
     return s;
 }
@@ -530,6 +548,7 @@ static void score_moves(const Position& pos, MoveList& list, Move tt_move, int p
             s = (x_orden || see(pos, m) >= 0 ? 100000000 : -100000000) + mvv;
             if (is_promo(m)) s += 50000;
         } else if (is_promo(m)) s = promo_type(m) == QUEEN ? 95000000 : -110000000;
+        else if (!x_killers) s = PENDIENTE;
         else if (m == th->killers[ply][0]) s = 90000000;
         else if (m == th->killers[ply][1]) s = 89000000;
         else if (m == counter) s = 88000000;
@@ -638,6 +657,7 @@ static int qsearch(Position& pos, int alpha, int beta, int ply) {
         Move m = elegir(pos, list, i, tt_move, ply);
         if (!in_check) {
             if (list.scores[i] < 0) continue;  // capturas perdedoras
+            if (x_qs_hondo && m != tt_move && is_capture(m) && capt_ref(pos, m) < -4000 && see(pos, m) < see_peon) continue;
             int gain = move_flag(m) == EP_CAPTURE ? see_peon : (pos.board[move_to(m)] == NO_PIECE ? 0 : SEE_V(ptype(pos.board[move_to(m)])));
             if (is_promo(m)) gain += 800;
             if (stand + gain + qs_delta <= alpha) {          // poda delta
@@ -752,6 +772,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
     bool improving = !in_check && ply >= 2 && th->static_eval[ply] > th->static_eval[ply - 2];
     if (x_mejora4 && !in_check && ply >= 2 && th->static_eval[ply - 2] == -INF)
         improving = ply >= 4 && th->static_eval[ply - 4] != -INF && th->static_eval[ply] > th->static_eval[ply - 4];
+    bool empeora_rival = !in_check && ply >= 1 && th->static_eval[ply - 1] != -INF && th->static_eval[ply] > -th->static_eval[ply - 1];
     bool empeora = x_empeora && !in_check && ply >= 1 && th->static_eval[ply - 1] != -INF && th->static_eval[ply] > -th->static_eval[ply - 1];
     th->killers[ply + 1][0] = th->killers[ply + 1][1] = NO_MOVE;
 
@@ -809,7 +830,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
         }
     }
     // reduccion iterativa interna: sin jugada de la tabla, buscar menos
-    if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth--;
+    if (depth >= 4 && tt_move == NO_MOVE && excl == NO_MOVE) depth -= 1 + (x_pv_menos && pv_node && depth >= 6);
     else if (x_iir && corte && depth >= 7 && excl == NO_MOVE && tt_depth + 4 <= depth) depth--;
 
     MoveList list;
@@ -839,7 +860,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             if (quiet && !pv_node && (x_see_q || x_hist || x_fut)) {
                 int st = puntaje;
                 int dr = std::max(0, depth - 1 - LMR[std::min(depth, 63)][std::min(legal + 1, 63)] + st / lmr_hist_div);
-                if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr <= alpha) {
+                if (x_fut && dr <= x_fut && th->static_eval[ply] + fut_base + x_fut_m * dr + st * x_fut_hist / 16384 <= alpha) {
                     if (x_cota) best = std::max(best, th->static_eval[ply] + fut_base + x_fut_m * dr);
                     continue;
                 }
@@ -847,7 +868,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
                 if (x_see_q && dr <= 8 && see(pos, m) < -x_see_q * dr) continue;
             }
             if (quiet) {
-                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - improving)) {
+                if (!pv_node && depth <= 8 && nquiets > lmp_base + depth * depth / (2 - (improving || (x_lmp_empeora && empeora_rival)))) {
                     // de acá en más se saltean todas las tranquilas: se sacan de la lista para no seguir ordenándolas
                     int q = i + 1;
                     for (int j = i + 1; j < list.size; j++)
@@ -907,7 +928,7 @@ static int search(Position& pos, int alpha, int beta, int depth, int ply, bool a
             int r = 0;
             if (depth >= 3 - x_lmr2 && quiet) {
                 r = LMR[std::min(depth, 63)][std::min(legal, 63)];
-                if (!pv_node) r++;
+                if (!pv_node) r += x_lmr_div_pv;
                 if (!improving) r++;
                 if (m == th->killers[ply][0] || m == th->killers[ply][1]) r--;
                 if (gives_check) r--;
@@ -1032,12 +1053,12 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
     static const int SALTO_TAM[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
     static const int SALTO_FASE[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
     for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
-        if (id > 0) {
+        if (id > 0 && x_salto) {
             int k = (id - 1) % 20;
             if (((depth + SALTO_FASE[k]) / SALTO_TAM[k]) % 2) continue;
         }
         th->seldepth = 0;
-        int alpha = -INF, beta = INF, delta = asp_delta;
+        int alpha = -INF, beta = INF, delta = asp_delta * (100 + x_vent_hilos * id) / 100;
         if (depth >= 5) {
             alpha = std::max(score - delta, -INF);
             beta = std::min(score + delta, INF);
@@ -1156,6 +1177,22 @@ SearchResult think(Position& pos, const SearchLimits& lim, bool verbose) {
     stop = true;   // el hilo principal terminó: los ayudantes también paran
 #ifndef __wasm__
     for (auto& t : ayudantes) t.join();
+    if (x_voto && num_hilos > 1 && !root_excluir) {
+        // cada hilo vota su jugada con más peso cuanto más hondo llegó y mejor la ve; gana la más votada
+        res_ayud[0] = res;
+        int peor = INF;
+        for (auto& a : res_ayud) if (a.depth > 0) peor = std::min(peor, a.score);
+        auto votos = [&](Move m) {
+            int64_t v = 0;
+            for (auto& a : res_ayud) if (a.depth > 0 && a.best == m) v += int64_t(a.score - peor + 15) * a.depth;
+            return v;
+        };
+        int g = 0;
+        if (std::abs(res.score) < MATE_BOUND)
+            for (int k = 1; k < num_hilos; k++)
+                if (res_ayud[k].depth > 0 && std::abs(res_ayud[k].score) < MATE_BOUND && res_ayud[k].best != NO_MOVE && votos(res_ayud[k].best) > votos(res_ayud[g].best)) g = k;
+        if (g) { SearchResult x = res_ayud[g]; x.nodes = res.nodes; res = x; if (verbose) { th = &hilo(0); } }
+    }
 #endif
     res.nodes = 0;
     for (int k = 0; k < num_hilos; k++) res.nodes += hilo(k).nodes;

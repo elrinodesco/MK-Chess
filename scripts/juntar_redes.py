@@ -61,6 +61,9 @@ def main():
     salida, rutas = sys.argv[1], sys.argv[2:]
     assert 2 <= len(rutas) <= 5, "hacen falta la red de main y entre 1 y 4 redes nuevas"
     redes = [leer(r) for r in rutas]
+    if len({r[0].shape[1] for r in redes}) > 1:   # main cambió de tamaño de red mientras se entrenaban estas
+        print("las redes tienen distinta cantidad de neuronas: no se pueden juntar")
+        print("igual"); return
     rondas = sorted(eg.bajar_lista("datos-red"), key=lambda x: int(x[0].split("_")[1].split(".")[0]))[-4:]
     d = eg.cargar_directo(rondas, 20_000_000)
     d = d[::max(1, len(d) // 800_000)].copy()
