@@ -1,6 +1,6 @@
 minutos=290
-tanda=3
+tanda=4
 tc=8+0.08
 tasa=0.02
 paso=1.5
-solo=rfp_margen rfp_mejora nula_div_eval razor_margen fut_base x_fut_m see_capt lmr_base_x100 lmr_div_x100 lmr_hist_div asp_delta sing_doble x_bono x_castigo hist_max corr_peso x_hondo capt_div tiempo_cambio tiempo_caida
+solo=rfp_margen nula_div_eval fut_base x_fut_m see_capt x_see_q lmr_base_x100 lmr_div_x100 lmr_hist_div sing_doble x_sing_mitad x_bono x_castigo hist_max x_hondo x_corr_lmr x_corr_rfp probcut_margen x_memoria tiempo_cambio tiempo_caida tiempo_jugadas tiempo_vuelta

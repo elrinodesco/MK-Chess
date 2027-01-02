@@ -48,7 +48,7 @@ jobs:
         ronda: ${{ fromJson(needs.preparar.outputs.rondas) }}
     steps:
       - uses: actions/checkout@v4
-      - run: make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
+      - run: make CXXFLAGS="-O3 -march=x86-64-v3 -std=c++17 -DNDEBUG"
       - name: Bajar la ronda ${{ matrix.ronda }}
         env:
           GH_TOKEN: ${{ github.token }}
