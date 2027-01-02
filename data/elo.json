@@ -1,8 +1,8 @@
 {
  "nota": "ELO interno: se mide jugando cada versión nueva contra la anterior, partiendo de la versión 0 = 1000. No es comparable con el ELO FIDE ni con listas de otros motores.",
- "ultima_actualizacion": "2027-01-01T20:28:56Z",
- "partidas_selfplay_total": 191678163,
- "posiciones_total": 1898805364,
+ "ultima_actualizacion": "2027-01-02T02:37:50Z",
+ "partidas_selfplay_total": 192809028,
+ "posiciones_total": 1909821906,
  "versiones": [
   {
    "version": 0,
@@ -195,75 +195,17 @@
    "delta": 6.4,
    "error": 4.4,
    "nota": "red larga 52827251155: aprobada con reloj 8s+0.08 (6272 partidas)"
+  },
+  {
+   "version": 27,
+   "fecha": "2027-01-02T01:32:42Z",
+   "elo": 1561.6,
+   "delta": 9.9,
+   "error": 5.9,
+   "nota": "ronda 53195212550: aprobada con reloj 8s+0.08 (2956 partidas)"
   }
  ],
  "rondas": [
-  {
-   "fecha": "2026-12-03T22:30:00Z",
-   "partidas_selfplay": 332183,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 32732,
-   "elo": -15.8,
-   "error": 5.4,
-   "elo_decision": -10.7,
-   "aceptada": false
-  },
-  {
-   "fecha": "2026-12-03T23:49:03Z",
-   "partidas_selfplay": 308777,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 34926,
-   "elo": -23.7,
-   "error": 4.6,
-   "elo_decision": -20.8,
-   "aceptada": false
-  },
-  {
-   "fecha": "2026-12-04T01:12:51Z",
-   "partidas_selfplay": 346173,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 31506,
-   "elo": -12.0,
-   "error": 5.0,
-   "elo_decision": -8.5,
-   "aceptada": false
-  },
-  {
-   "fecha": "2026-12-04T02:38:07Z",
-   "partidas_selfplay": 295169,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 35026,
-   "elo": -10.6,
-   "error": 4.5,
-   "elo_decision": -13.3,
-   "aceptada": false
-  },
-  {
-   "fecha": "2026-12-04T03:57:03Z",
-   "partidas_selfplay": 315372,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 39288,
-   "elo": -27.3,
-   "error": 4.4,
-   "elo_decision": -30.8,
-   "aceptada": false
-  },
-  {
-   "fecha": "2026-12-04T05:16:04Z",
-   "partidas_selfplay": 327695,
-   "partidas_voluntarios": 0,
-   "partidas_humanas": 0,
-   "partidas": 37620,
-   "elo": -16.1,
-   "error": 4.6,
-   "elo_decision": -17.6,
-   "aceptada": false
-  },
   {
    "fecha": "2026-12-04T06:35:07Z",
    "partidas_selfplay": 304355,
@@ -5585,6 +5527,48 @@
    "partidas_voluntarios": 0,
    "partidas_humanas": 0,
    "posiciones": 1907294
+  },
+  {
+   "fecha": "2027-01-01T21:30:55Z",
+   "partidas_selfplay": 97435,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 954146
+  },
+  {
+   "fecha": "2027-01-01T22:32:25Z",
+   "partidas_selfplay": 254709,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 2482162
+  },
+  {
+   "fecha": "2027-01-01T23:33:54Z",
+   "partidas_selfplay": 163678,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 1593458
+  },
+  {
+   "fecha": "2027-01-02T00:35:12Z",
+   "partidas_selfplay": 166107,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 1615886
+  },
+  {
+   "fecha": "2027-01-02T01:36:31Z",
+   "partidas_selfplay": 221713,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 2161613
+  },
+  {
+   "fecha": "2027-01-02T02:37:50Z",
+   "partidas_selfplay": 227223,
+   "partidas_voluntarios": 0,
+   "partidas_humanas": 0,
+   "posiciones": 2209277
   }
  ],
  "partidas_voluntarios_total": 10610,
