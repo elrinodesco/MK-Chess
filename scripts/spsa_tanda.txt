@@ -1,5 +1,5 @@
 minutos=200
-tanda=4
+tanda=5
 tc=8+0.08
 tasa=0.02
 paso=1.5
