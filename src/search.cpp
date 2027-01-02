@@ -37,12 +37,12 @@ AJUSTE(lmp_base, 3, 1, 8, 0.5);
 AJUSTE(fut_base, 104, 30, 250, 10);
 AJUSTE(fut_mult, 100, 40, 200, 8);
 AJUSTE(fut_prof, 2, 1, 10, 0.5);
-AJUSTE(see_capt, 56, 40, 200, 8);
+AJUSTE(see_capt, 45, 40, 200, 8);
 AJUSTE(lmr_base_x100, 27, 0, 150, 6);
 AJUSTE(lmr_div_x100, 229, 150, 350, 10);
 AJUSTE(lmr_hist_div, 7251, 3000, 20000, 600);
 AJUSTE(asp_delta, 15, 8, 60, 3);
-AJUSTE(sing_prof, 8, 5, 10, 0.5);
+AJUSTE(sing_prof, 6, 5, 10, 0.5);
 AJUSTE(sing_mult, 2, 1, 4, 0.3);
 AJUSTE(sing_doble, 17, 5, 60, 4);
 AJUSTE(hist_mult, 16, 6, 32, 1.5);
@@ -88,7 +88,7 @@ AJUSTE(x_retro, 1, 0, 1, 1);        // corregir la profundidad si la reducción 
 AJUSTE(x_cortes, 0, 0, 10, 1);      // reducir más si las respuestas del rival ya cortaron más de N veces
 AJUSTE(x_hpeon, 1, 0, 1, 1);        // historial según la estructura de peones
 AJUSTE(x_pc_chico, 0, 0, 1000, 20); // cortar si la tabla ya supera beta por este margen con casi la misma profundidad
-AJUSTE(x_fallo, 1, 0, 4, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
+AJUSTE(x_fallo, 2, 0, 4, 1);        // si ninguna jugada sirvió, premiar la tranquila anterior del rival
 AJUSTE(x_sing_corte, 0, 0, 2, 1);   // la jugada de la tabla no es la única buena y se espera un corte: menos hondo
 AJUSTE(x_ttcapt, 1, 0, 2, 1);       // reducir más las tranquilas si la mejor conocida es una captura
 AJUSTE(x_nula_corte, 0, 0, 1, 1);   // jugada nula solo donde se espera un corte
@@ -123,7 +123,7 @@ AJUSTE(x_hist_c, 1, 0, 1, 1);       // podar capturas por intercambio según su 
 AJUSTE(tiempo_jugadas, 22, 10, 60, 2);  // para cuántas jugadas más se reparte el reloj
 AJUSTE(tiempo_vuelta, 78, 30, 100, 4);  // no empezar otra vuelta pasado este % del tiempo de la jugada
 AJUSTE(tiempo_duro, 4, 2, 10, 0.5);     // límite duro: cuántas veces el tiempo de la jugada
-AJUSTE(x_memoria, 62, 0, 100, 5);       // qué % del historial se conserva de una jugada a la siguiente
+AJUSTE(x_memoria, 75, 0, 100, 5);       // qué % del historial se conserva de una jugada a la siguiente
 AJUSTE(x_sing_mitad, 39, 25, 75, 3);    // a qué % de la profundidad se comprueba si la jugada es la única buena
 AJUSTE(x_corr_rfp, 112, 0, 200, 10);      // poda inversa con más margen donde la corrección es grande (%)
 AJUSTE(x_nula_hist, 1, 0, 1, 1);        // si sin jugar nos dan mate, mirar una más hondo
