@@ -195,6 +195,14 @@
    "delta": 6.4,
    "error": 4.4,
    "nota": "red larga 52827251155: aprobada con reloj 8s+0.08 (6272 partidas)"
+  },
+  {
+   "version": 27,
+   "fecha": "2027-01-02T01:32:42Z",
+   "elo": 1561.6,
+   "delta": 9.9,
+   "error": 5.9,
+   "nota": "ronda 53195212550: aprobada con reloj 8s+0.08 (2956 partidas)"
   }
  ],
  "rondas": [
