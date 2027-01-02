@@ -203,6 +203,14 @@
    "delta": 9.9,
    "error": 5.9,
    "nota": "ronda 53195212550: aprobada con reloj 8s+0.08 (2956 partidas)"
+  },
+  {
+   "version": 28,
+   "fecha": "2027-01-02T14:41:00Z",
+   "elo": 1571.6,
+   "delta": 10.0,
+   "error": 6.1,
+   "nota": "red de 512 neuronas entrenada en Kaggle 53295438523: aprobada con reloj 8s+0.08 (3012 partidas)"
   }
  ],
  "rondas": [
