@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       minutos: ${{ steps.o.outputs.minutos }}
+      hilos: ${{ steps.o.outputs.hilos }}
+      tc: ${{ steps.o.outputs.tc }}
       maquinas: ${{ steps.cuantas.outputs.maquinas }}
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +25,9 @@ jobs:
       - id: o
         run: |
           echo "minutos=$(sed -n 's/^# minutos=//p' scripts/factorial.txt)" >> "$GITHUB_OUTPUT"
+          # "# hilos=4" y "# tc=8+0.08" (opcionales): hilos por motor y tiempo por partida
+          H=$(sed -n 's/^# hilos=//p' scripts/factorial.txt); echo "hilos=${H:-1}" >> "$GITHUB_OUTPUT"
+          T=$(sed -n 's/^# tc=//p' scripts/factorial.txt); echo "tc=${T:-8+0.08}" >> "$GITHUB_OUTPUT"
           make CXXFLAGS="-O3 -march=x86-64-v2 -std=c++17 -DNDEBUG"
           mkdir motor && cp mkchess weights.txt red.nnue motor/
           ./mkchess aperturas 5000 ${{ github.run_id }} > motor/aperturas.txt
@@ -44,7 +49,8 @@ jobs:
       - run: pip install -q chess==1.10.0
       - run: |
           chmod +x motor/mkchess
-          python3 scripts/factorial.py jugar motor/mkchess motor/aperturas.txt scripts/factorial.txt ${{ needs.compilar.outputs.minutos }} fact_${{ matrix.maquina }}.json $(nproc)
+          export HILOS=${{ needs.compilar.outputs.hilos }} TC=${{ needs.compilar.outputs.tc }}
+          python3 scripts/factorial.py jugar motor/mkchess motor/aperturas.txt scripts/factorial.txt ${{ needs.compilar.outputs.minutos }} fact_${{ matrix.maquina }}.json $(( $(nproc) / HILOS ))
       - uses: actions/upload-artifact@v4
         with: { name: "fact-${{ matrix.maquina }}", path: "fact_*.json", retention-days: 7 }
 

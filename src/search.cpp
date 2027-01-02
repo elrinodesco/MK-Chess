@@ -141,6 +141,11 @@ AJUSTE(x_killers, 1, 0, 1, 1);          // killers y contrajugada antes que las 
 AJUSTE(x_lmr_div_pv, 1, 0, 2, 1);       // cuánto más se reduce fuera de la línea principal
 AJUSTE(x_qs_hondo, 0, 0, 1, 1);         // en capturas: las de mal historial se miran solo si alcanzan por intercambio
 
+// con varios hilos
+AJUSTE(x_salto, 1, 0, 1, 1);            // los ayudantes se saltean profundidades
+AJUSTE(x_comp, 0, 0, 1, 1);             // todos los hilos comparten lo aprendido sobre los errores de la evaluación
+AJUSTE(x_vent_hilos, 0, 0, 100, 10);    // cada ayudante arranca con una ventana más ancha que el anterior (%)
+
 static void init_lmr();
 
 }  // namespace Search
@@ -325,13 +330,14 @@ static inline int corr_idx_piezas(const Position& pos, int color) {
     k *= 0xE7037ED1A0B428DBULL;
     return int(k >> 50);
 }
+static inline Hilo* th_corr() { return x_comp ? hilos[0].get() : th; }
 static inline int* corr_de_jugadas(const Position& pos, int ply) {
     if (ply < 2 || th->ply_pt[ply - 1] < 0 || th->ply_pt[ply - 2] < 0) return nullptr;
-    return &th->corr_cont[pos.side][th->ply_pt[ply - 2]][th->ply_pt[ply - 1]];
+    return &th_corr()->corr_cont[pos.side][th->ply_pt[ply - 2]][th->ply_pt[ply - 1]];
 }
 static inline int corregir(const Position& pos, int ev, int ply) {
-    int c = th->corr_hist[pos.side][corr_idx(pos)];
-    if (x_corr & 1) c += (th->corr_piezas[pos.side][0][corr_idx_piezas(pos, 0)] + th->corr_piezas[pos.side][1][corr_idx_piezas(pos, 1)]) * 2 / 3;
+    int c = th_corr()->corr_hist[pos.side][corr_idx(pos)];
+    if (x_corr & 1) c += (th_corr()->corr_piezas[pos.side][0][corr_idx_piezas(pos, 0)] + th_corr()->corr_piezas[pos.side][1][corr_idx_piezas(pos, 1)]) * 2 / 3;
     if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) c += *p * 2 / 3;
     return std::clamp(ev + c / CORR_GRANO, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
@@ -341,8 +347,8 @@ static inline void sumar_corr(int& h, int depth, int diff) {
     h = std::clamp(h, -CORR_MAX, CORR_MAX);
 }
 static inline void actualizar_corr(const Position& pos, int depth, int diff, int ply) {
-    sumar_corr(th->corr_hist[pos.side][corr_idx(pos)], depth, diff);
-    if (x_corr & 1) for (int c = 0; c < 2; c++) sumar_corr(th->corr_piezas[pos.side][c][corr_idx_piezas(pos, c)], depth, diff);
+    sumar_corr(th_corr()->corr_hist[pos.side][corr_idx(pos)], depth, diff);
+    if (x_corr & 1) for (int c = 0; c < 2; c++) sumar_corr(th_corr()->corr_piezas[pos.side][c][corr_idx_piezas(pos, c)], depth, diff);
     if (x_corr & 2) if (int* p = corr_de_jugadas(pos, ply)) sumar_corr(*p, depth, diff);
 }
 // casillas que ataca el rival del que mueve
@@ -1047,12 +1053,12 @@ static void iterar(Position& pos, const SearchLimits& lim, bool verbose, int id,
     static const int SALTO_TAM[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
     static const int SALTO_FASE[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
     for (int depth = 1; depth <= std::min(lim.depth, MAX_PLY - 1); depth++) {
-        if (id > 0) {
+        if (id > 0 && x_salto) {
             int k = (id - 1) % 20;
             if (((depth + SALTO_FASE[k]) / SALTO_TAM[k]) % 2) continue;
         }
         th->seldepth = 0;
-        int alpha = -INF, beta = INF, delta = asp_delta;
+        int alpha = -INF, beta = INF, delta = asp_delta * (100 + x_vent_hilos * id) / 100;
         if (depth >= 5) {
             alpha = std::max(score - delta, -INF);
             beta = std::min(score + delta, INF);

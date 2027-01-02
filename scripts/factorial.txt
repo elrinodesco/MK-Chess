@@ -1,19 +1,11 @@
 # Ideas de búsqueda que se miden a la vez (scripts/factorial.py, .github/workflows/factorial.yml).
 # Se lanza a mano: factorial.yml sobre la rama con el motor a medir.
 # Ojo: una idea muy mala (x_fut_hist restó 345) tuerce lo que se mide de las que dependen de lo mismo. Sacarla y repetir.
+# hilos=4
+# tc=8+0.08
 # minutos=150
 # maquinas=10
-fallo2: x_fallo=2
-sin_killers: x_killers=0
-fuera_linea2: x_lmr_div_pv=2
-singular6: sing_prof=6
-lmp_empeora: x_lmp_empeora=1
-contra150: x_contra=150
-propia150: x_propia=150
-peones150: x_peones=150
-capt_mal_hist: x_qs_hondo=1
-memoria80: x_memoria=80
-ttcapt2: x_ttcapt=2
-asp10: asp_delta=10
-hondo20: x_hondo=20
-see_capt40: see_capt=40
+voto: x_voto=1
+sin_salto: x_salto=0
+compartir: x_comp=1
+ventana_hilos: x_vent_hilos=50
